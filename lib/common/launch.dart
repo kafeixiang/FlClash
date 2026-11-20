@@ -18,14 +18,14 @@ class _SystemAutostartEntry implements AutostartEntry {
 
   @override
   Future<bool> isEnabled() => AutoLaunch.isAutostartEnabled(
-    id: appName,
+    id: sideBySideName,
     executable: Platform.resolvedExecutable,
   );
 
   @override
   Future<bool> setEnabled(bool enabled) => AutoLaunch.setAutostart(
-    id: appName,
-    displayName: appName,
+    id: sideBySideName,
+    displayName: packageDisplayName,
     executable: Platform.resolvedExecutable,
     enabled: enabled,
   );
