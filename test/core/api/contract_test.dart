@@ -1,13 +1,11 @@
 import 'dart:async';
 
 import 'package:fl_clash/core/api/core_api.dart';
-import 'package:fl_clash/core/api/core_client.dart';
 import 'package:fl_clash/core/api/dto.dart';
 import 'package:fl_clash/core/api/rpc_core_api.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'fake_channel.dart';
 import 'schema_core.dart';
 
 /// Methods of the schema this app never calls: the Kotlin service owns the
@@ -22,10 +20,6 @@ const _notCalledByDart = {
   'provider.healthCheck',
   'proxy.states',
 };
-
-/// The schema types its answer as optional where the core always fills it, so
-/// an answer without it is not one the app is asked to read.
-const _alwaysFilled = {'mitm.generateCertificate'};
 
 typedef _Call = Future<Object?> Function(CoreApi api);
 
@@ -206,6 +200,17 @@ final Map<String, _Call> _calls = {
 void main() {
   final schema = ApiSchema.load();
 
+  /// The schema types this certificate as optional; the Core always makes it.
+  final adjust = {
+    'mitm.generateCertificate': (Object? _) => {
+      'certificate': schema.generate(
+        {r'$ref': r'#/$defs/MitmCertificateInfo'},
+        full: false,
+        rotation: Rotation(),
+      ),
+    },
+  };
+
   test('every method of the schema is called by Dart or named as not', () {
     final names = schema.methods.map((method) => method['name']).toSet();
     expect(
@@ -224,25 +229,20 @@ void main() {
   for (final full in [true, false]) {
     group(full ? 'against full answers' : 'against minimal answers', () {
       for (final MapEntry(key: name, value: call) in _calls.entries) {
-        if (!full && _alwaysFilled.contains(name)) {
-          continue;
-        }
         test(name, () async {
-          final channel = FakeFrameChannel();
-          final core = SchemaCore(channel, schema, full: full);
-          final client = CoreClient(channel, debug: true);
-          final api = RpcCoreApi(client);
-          channel.connect();
-          addTearDown(() async {
-            await client.close();
-            await channel.close();
-          });
-          await call(api).timeout(const Duration(seconds: 5));
-          expect(core.problems, isEmpty);
-          expect(
-            core.called,
-            contains(name),
-            reason: 'the call did not reach $name',
+          await answerEveryChoice(
+            schema,
+            call,
+            full: full,
+            adjust: adjust,
+            check: (_, core) {
+              expect(core.problems, isEmpty);
+              expect(
+                core.called,
+                contains(name),
+                reason: 'the call did not reach $name',
+              );
+            },
           );
         });
       }

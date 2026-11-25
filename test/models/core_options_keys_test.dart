@@ -14,7 +14,7 @@ void main() {
     'the setup params Android sends spell what applyConfig writes',
     () async {
       final channel = FakeFrameChannel();
-      SchemaCore(channel, ApiSchema.load(), full: false);
+      SchemaCore(channel, ApiSchema.load(), full: false, rotation: Rotation());
       final client = CoreClient(channel);
       channel.connect();
       addTearDown(() async {
