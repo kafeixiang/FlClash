@@ -413,21 +413,32 @@ void main() {
       for (var index = 0; index < 5000; index++)
         _connection('c$index', second: index),
     ];
-    var update = 1 << 62;
-    var replace = 1 << 62;
-    for (var round = 0; round < 3; round++) {
-      var log = ConnectionLog(connections.length).open(connections);
-      final rows = ConnectionRows()..follow(log);
-      log = log.closeAll(_t0);
-      final watch = Stopwatch()..start();
-      rows.update(log);
-      update = min(update, watch.elapsedMicroseconds);
-      watch.reset();
-      rows.showWhere(null);
-      replace = min(replace, watch.elapsedMicroseconds);
-      expect(rows.countOf(ConnectionStatus.active), 0);
-      rows.dispose();
-    }
-    expect(update, lessThan(4 * replace));
+
+    var allLog = ConnectionLog(connections.length).open(connections);
+    final allRows = ConnectionRows()..follow(allLog);
+    addTearDown(allRows.dispose);
+    allLog = allLog.closeAll(_t0);
+    allRows.resetShownCounters();
+    allRows.update(allLog);
+    final updateEdits = allRows.shownEdits;
+    final updateShifts = allRows.shownShifts;
+    expect(allRows.countOf(ConnectionStatus.active), 0);
+
+    allRows.resetShownCounters();
+    allRows.showWhere(null);
+    expect(updateEdits, lessThanOrEqualTo(allRows.shownEdits));
+    expect(updateShifts, 0);
+
+    var activeLog = ConnectionLog(connections.length).open(connections);
+    final activeRows = ConnectionRows()
+      ..follow(activeLog)
+      ..showWhere((info) => info.isActive);
+    addTearDown(activeRows.dispose);
+    activeLog = activeLog.closeAll(_t0);
+    activeRows.resetShownCounters();
+    activeRows.update(activeLog);
+    expect(activeRows.shownCount, 0);
+    expect(activeRows.shownEdits, 0);
+    expect(activeRows.shownShifts, 0);
   });
 }

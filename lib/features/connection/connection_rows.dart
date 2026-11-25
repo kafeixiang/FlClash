@@ -64,6 +64,20 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<String> {
   final _runs = HashMap<Object, List<String>>();
   final _repeats = <String, int>{};
   Map<String, int>? _repeatsView;
+  var _shownEdits = 0;
+  var _shownShifts = 0;
+
+  @visibleForTesting
+  int get shownEdits => _shownEdits;
+
+  @visibleForTesting
+  int get shownShifts => _shownShifts;
+
+  @visibleForTesting
+  void resetShownCounters() {
+    _shownEdits = 0;
+    _shownShifts = 0;
+  }
 
   bool get following => _following;
 
@@ -437,6 +451,11 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<String> {
       _shown.length,
       (index) => _compare(_shown[index], held),
     );
+    assert(() {
+      _shownEdits++;
+      _shownShifts += _shown.length - at;
+      return true;
+    }());
     _shown.insert(at, held);
     _shownIds.add(held.info.id);
     final minute = _minuteOf(held.start);
@@ -451,6 +470,11 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<String> {
 
   void _remove(_Held held) {
     final at = _shownIndexOf(held.info.id)!;
+    assert(() {
+      _shownEdits++;
+      _shownShifts += _shown.length - 1 - at;
+      return true;
+    }());
     _shown.removeAt(at);
     _shownIds.remove(held.info.id);
     final index = _minuteIndexOf(_minuteOf(held.start));
