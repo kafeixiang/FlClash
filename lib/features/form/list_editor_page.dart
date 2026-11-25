@@ -244,7 +244,7 @@ class _ListEditorPageState<T, K> extends ConsumerState<ListEditorPage<T, K>> {
       ],
       selectionActions: isSelecting ? selectionActions : const [],
       body: _SectionsGate(
-        deferred: sectionsOf != null,
+        deferred: sectionsOf != null && items.isNotEmpty,
         read: builtSections != null,
         builder: (showsSections) {
           final sectionsOrNull = showsSections ? builtSections : null;
@@ -509,9 +509,9 @@ class _RowsAfterPushState extends State<_RowsAfterPush> {
   );
 }
 
-/// Holds the push for sections not read yet and mounts ones read after it
-/// once the route has settled, so a screen of rows never lands in a moving
-/// frame. It keeps what it built while only the route changes.
+/// Mounts sections read after the page mounted once the route has settled,
+/// so a screen of rows never lands in a moving frame. It keeps what it built
+/// while only the route changes.
 class _SectionsGate extends StatefulWidget {
   const _SectionsGate({
     required this.deferred,
@@ -529,7 +529,7 @@ class _SectionsGate extends StatefulWidget {
 
 class _SectionsGateState extends State<_SectionsGate>
     with RouteMotionHoldMixin<_SectionsGate> {
-  late var _shows = !widget.deferred;
+  late var _shows = !widget.deferred || widget.read;
   var _requested = false;
   Widget? _built;
 
@@ -546,7 +546,7 @@ class _SectionsGateState extends State<_SectionsGate>
     _requested = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        showFirstContent(
+        updateWhenRouteSettled(
           () => setState(() {
             _shows = true;
             _built = null;
@@ -561,6 +561,6 @@ class _SectionsGateState extends State<_SectionsGate>
     if (widget.read && !_shows) {
       _request();
     }
-    return _built ??= ArrivalHold(ready: _shows, child: widget.builder(_shows));
+    return _built ??= widget.builder(_shows);
   }
 }
