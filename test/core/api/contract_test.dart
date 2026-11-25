@@ -200,17 +200,6 @@ final Map<String, _Call> _calls = {
 void main() {
   final schema = ApiSchema.load();
 
-  /// The schema types this certificate as optional; the Core always makes it.
-  final adjust = {
-    'mitm.generateCertificate': (Object? _) => {
-      'certificate': schema.generate(
-        {r'$ref': r'#/$defs/MitmCertificateInfo'},
-        full: false,
-        rotation: Rotation(),
-      ),
-    },
-  };
-
   test('every method of the schema is called by Dart or named as not', () {
     final names = schema.methods.map((method) => method['name']).toSet();
     expect(
@@ -234,7 +223,7 @@ void main() {
             schema,
             call,
             full: full,
-            adjust: adjust,
+            adjust: coreFills(schema),
             check: (_, core) {
               expect(core.problems, isEmpty);
               expect(

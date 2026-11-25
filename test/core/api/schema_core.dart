@@ -336,6 +336,17 @@ class SchemaCore {
 
 Object? _same(Object? answer) => answer;
 
+/// Answers the schema types as optional where the Core always fills them.
+Map<String, Object? Function(Object? answer)> coreFills(ApiSchema schema) => {
+  'mitm.generateCertificate': (_) => {
+    'certificate': schema.generate(
+      {r'$ref': r'#/$defs/MitmCertificateInfo'},
+      full: false,
+      rotation: Rotation(),
+    ),
+  },
+};
+
 const _maxRounds = 200;
 
 /// Calls [call] on a fresh client per round until the answers hit every choice.

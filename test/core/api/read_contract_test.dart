@@ -451,13 +451,7 @@ void main() {
   });
 
   final adjust = {
-    'mitm.generateCertificate': (Object? _) => {
-      'certificate': schema.generate(
-        {r'$ref': r'#/$defs/MitmCertificateInfo'},
-        full: false,
-        rotation: Rotation(),
-      ),
-    },
+    ...coreFills(schema),
     'mitm.validate': _underList,
     'mitm.readModule': _underList,
   };
