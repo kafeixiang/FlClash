@@ -34,28 +34,24 @@ class Request {
   }
 
   Request() {
-    dio = Dio(BaseOptions(headers: {'User-Agent': browserUa}))
-      ..httpClientAdapter = _verifyingAdapter();
+    dio = Dio(BaseOptions(headers: {'User-Agent': browserUa}));
+    dio.httpClientAdapter = _OverridesAwareAdapter(_verifyingClient);
     _clashDio = Dio();
-    _clashDio.httpClientAdapter = IOHttpClientAdapter(
-      createHttpClient: () {
-        final client = HttpClient();
-        client.findProxy = (Uri uri) {
-          client.userAgent = globalState.ua;
-          return _findProxy(uri);
-        };
-        return client;
-      },
-    );
-    releaseDio = Dio(BaseOptions(headers: {'User-Agent': browserUa}))
-      ..httpClientAdapter = _verifyingAdapter();
+    _clashDio.httpClientAdapter = _OverridesAwareAdapter(() {
+      final client = HttpClient();
+      client.findProxy = (Uri uri) {
+        client.userAgent = globalState.ua;
+        return _findProxy(uri);
+      };
+      return client;
+    });
+    releaseDio = Dio(BaseOptions(headers: {'User-Agent': browserUa}));
+    releaseDio.httpClientAdapter = _OverridesAwareAdapter(_verifyingClient);
   }
 
-  IOHttpClientAdapter _verifyingAdapter() => IOHttpClientAdapter(
-    createHttpClient: () => HttpClient()
-      ..badCertificateCallback = ((_, _, _) => false)
-      ..findProxy = _findProxy,
-  );
+  HttpClient _verifyingClient() => HttpClient()
+    ..badCertificateCallback = ((_, _, _) => false)
+    ..findProxy = _findProxy;
 
   String _findProxy(Uri uri) {
     final read = _read;
@@ -296,6 +292,47 @@ Future<T> _releaseFile<T>(String name, Future<T> Function() fetch) async {
 }
 
 final request = Request();
+
+class _OverridesAwareAdapter implements HttpClientAdapter {
+  _OverridesAwareAdapter([this._createHttpClient]);
+
+  final HttpClient Function()? _createHttpClient;
+  HttpOverrides? _overrides;
+  IOHttpClientAdapter? _inner;
+  var _closed = false;
+
+  IOHttpClientAdapter _adapter() {
+    final current = HttpOverrides.current;
+    final existing = _inner;
+    if (existing != null && identical(_overrides, current)) {
+      return existing;
+    }
+    existing?.close();
+    _overrides = current;
+    return _inner = IOHttpClientAdapter(createHttpClient: _createHttpClient);
+  }
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) {
+    if (_closed) {
+      throw StateError(
+        "Can't establish connection after the adapter was closed.",
+      );
+    }
+    return _adapter().fetch(options, requestStream, cancelFuture);
+  }
+
+  @override
+  void close({bool force = false}) {
+    _closed = true;
+    _inner?.close(force: force);
+    _inner = null;
+  }
+}
 
 final _feedLink = RegExp(r'<link\b[^>]*\bhref="([^"]+)"');
 
