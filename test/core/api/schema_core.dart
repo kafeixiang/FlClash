@@ -120,6 +120,50 @@ class ApiSchema {
     _ => true,
   };
 
+  Set<String>? closedStrings(Object? schema) {
+    final resolved = resolve(schema);
+    if (resolved is! Map) {
+      return null;
+    }
+    final alternatives = resolved['oneOf'] ?? resolved['anyOf'];
+    if (alternatives is List) {
+      final values = <String>{};
+      for (final alternative in alternatives) {
+        final branch = closedStrings(alternative);
+        if (branch == null) {
+          return null;
+        }
+        values.addAll(branch);
+      }
+      return values;
+    }
+    return switch (resolved) {
+      {'enum': final List values} => {...values.cast<String>()},
+      {'const': final String value} => {value},
+      _ => null,
+    };
+  }
+
+  ({Set<String> closed, Set<String> unions}) get choiceDefinitions {
+    final closed = <String>{};
+    final unions = <String>{};
+    for (final MapEntry(:key, :value) in _defs.entries) {
+      if ((closedStrings(value)?.length ?? 0) > 1) {
+        closed.add(key);
+      } else if (alternativesOf(key).length > 1) {
+        unions.add(key);
+      }
+    }
+    return (closed: closed, unions: unions);
+  }
+
+  List<Object?> alternativesOf(String definition) =>
+      switch (resolve(_defs[definition])) {
+        {'oneOf': final List alternatives} => alternatives,
+        {'anyOf': final List alternatives} => alternatives,
+        _ => const [],
+      };
+
   /// An instance holding to [schema]: every property when [full], only the
   /// required ones otherwise, and a null for each required nullable one.
   Object? generate(
@@ -232,6 +276,7 @@ class SchemaCore {
   final List<String> problems = [];
   final Set<String> called = {};
   final Map<String, Object?> params = {};
+  final Map<String, Object?> answers = {};
   int _sub = 100;
 
   void _onSent(Json message) {
@@ -272,7 +317,9 @@ class SchemaCore {
       });
       return;
     }
-    channel.answer(id, (adjust[name] ?? _same)(_generate(method['result'])));
+    final answer = (adjust[name] ?? _same)(_generate(method['result']));
+    answers[name] = answer;
+    channel.answer(id, answer);
   }
 
   Object? _generate(Object? schema) =>
