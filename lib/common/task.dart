@@ -154,6 +154,51 @@ Map<String, dynamic> inboundConfigOf(
   'skip-auth-prefixes': const <String>[],
 };
 
+/// Turns off what a profile can do to the host beyond routing: inbound ports
+/// of its own, firewall rules and the system clock.
+void disableHostEffects(Map config) {
+  void turnOff(String key, Object value) {
+    if (config.containsKey(key)) {
+      config[key] = value;
+    }
+  }
+
+  void turnOffIn(String section, String key, Object value) {
+    final map = config[section];
+    if (map is Map && map.containsKey(key)) {
+      config[section] = {...Map<String, dynamic>.from(map), key: value};
+    }
+  }
+
+  turnOff('listeners', <Object>[]);
+  turnOff('tunnels', <Object>[]);
+  turnOff('ss-config', '');
+  turnOff('vmess-config', '');
+  turnOff('tuic-server', {'enable': false});
+  turnOff('iptables', {'enable': false});
+  turnOffIn('dns', 'listen', '');
+  turnOffIn('ntp', NtpOverrideKey.writeToSystem.path, false);
+}
+
+Map<String, dynamic> sanitizeSubscriptionConfig(
+  Map<String, dynamic> rawConfig,
+) {
+  final sanitized = Map<String, dynamic>.from(rawConfig);
+  disableHostEffects(sanitized);
+  final tls = sanitized['tls'];
+  if (tls is Map) {
+    final nextTls = Map<String, dynamic>.from(tls)
+      ..remove('custom-certificates')
+      ..remove('custom-certifactes');
+    if (nextTls.isEmpty) {
+      sanitized.remove('tls');
+    } else {
+      sanitized['tls'] = nextTls;
+    }
+  }
+  return sanitized;
+}
+
 Future<RealProfile> makeRealProfileTask(MakeRealProfileState data) async {
   return compute<MakeRealProfileState, RealProfile>(_makeRealProfileTask, data);
 }
@@ -217,7 +262,9 @@ Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
   final iptables = rawConfig['iptables'];
   if (iptables is Map) {
     final inboundInterface = iptables['inbound-interface'];
-    if (inboundInterface is String && inboundInterface.contains(' ')) {
+    if (inboundInterface is String &&
+        (RegExp(r'\s').hasMatch(inboundInterface) ||
+            inboundInterface.startsWith('-'))) {
       rawConfig['iptables'] = {'enable': false};
     }
   }
@@ -374,20 +421,7 @@ Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
     }
   }
   if (data.safeMode) {
-    rawConfig['listeners'] = [];
-    rawConfig['tunnels'] = [];
-    rawConfig['ss-config'] = '';
-    rawConfig['vmess-config'] = '';
-    rawConfig['tuic-server'] = {'enable': false};
-    rawConfig['iptables'] = {'enable': false};
-    rawConfig['dns']['listen'] = '';
-    final rawNtp = rawConfig['ntp'];
-    if (rawNtp is Map) {
-      rawConfig['ntp'] = {
-        ...Map<String, dynamic>.from(rawNtp),
-        NtpOverrideKey.writeToSystem.path: false,
-      };
-    }
+    disableHostEffects(rawConfig);
   }
   List<String> rules = [];
   if (data.rules.isEmpty) {
@@ -663,11 +697,13 @@ Future<MigrationData> migrateLegacyConfig({
     final sourceFile = File(
       BackupEntries.resolve(sourcePath, BackupEntries.profile(rawId)),
     );
-    final targetFilePath = BackupEntries.resolve(
-      targetPath,
-      BackupEntries.profile(profileId),
-    );
-    await sourceFile.safeCopy(targetFilePath);
+    if (isWithin(sourcePath, sourceFile.path)) {
+      final targetFilePath = BackupEntries.resolve(
+        targetPath,
+        BackupEntries.profile(profileId),
+      );
+      await sourceFile.safeCopy(targetFilePath);
+    }
     profiles.add(Profile.fromJson(rawProfile));
   }
   final currentProfileId = configMap['currentProfileId'];

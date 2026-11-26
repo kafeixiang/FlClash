@@ -857,6 +857,45 @@ DOMAIN,c.example,REJECT
     }
   });
 
+  test(
+    'a remote subscription loses its CAs and everything safe mode turns off',
+    () {
+      final sanitized = sanitizeSubscriptionConfig({
+        'tls': {
+          'custom-certificates': ['cert-a'],
+          'custom-certifactes': ['cert-b'],
+        },
+        'listeners': [
+          {'type': 'mixed', 'name': 'extra', 'port': 1234},
+        ],
+        'tunnels': ['tcp,0.0.0.0:1234,example.test:443,DIRECT'],
+        'ss-config': 'ss://cipher:password@:1234',
+        'vmess-config': 'vmess://uuid@:1234',
+        'tuic-server': {'enable': true, 'listen': '0.0.0.0:1234'},
+        'dns': {'enable': true, 'listen': '0.0.0.0:53'},
+        'ntp': {'enable': true, 'write-to-system': true},
+        'iptables': {'enable': true, 'inbound-interface': 'br-lan.10'},
+        'proxies': [
+          {'name': 'kept', 'type': 'direct'},
+        ],
+      });
+
+      expect(sanitized, {
+        'listeners': <Object>[],
+        'tunnels': <Object>[],
+        'ss-config': '',
+        'vmess-config': '',
+        'tuic-server': {'enable': false},
+        'dns': {'enable': true, 'listen': ''},
+        'ntp': {'enable': true, 'write-to-system': false},
+        'iptables': {'enable': false},
+        'proxies': [
+          {'name': 'kept', 'type': 'direct'},
+        ],
+      });
+    },
+  );
+
   group('makeRealProfileTask interface-name mode', () {
     Future<YamlMap> runWith(PatchClashConfig realPatchConfig) async {
       final rawConfig = await decodeJSONTask<Map<String, dynamic>>(

@@ -2136,6 +2136,16 @@ class AppLocalizationsFr extends AppLocalizations {
   String get invalidBackupFile => 'Fichier de sauvegarde non valide';
 
   @override
+  String backupTooManyFiles(Object count) {
+    return 'La sauvegarde dépasse la limite de $count fichiers';
+  }
+
+  @override
+  String backupTooLarge(Object size) {
+    return 'La taille décompressée de la sauvegarde dépasse la limite de $size Mo';
+  }
+
+  @override
   String get pruneCache => 'Nettoyer le cache';
 
   @override
@@ -2193,6 +2203,10 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get helperCorruptTip =>
       'Service Helper indisponible ; le mode TUN ne peut pas être activé. Réinstallez FlClash pour le rétablir.';
+
+  @override
+  String get helperInsecureDirTip =>
+      'Le répertoire d\'installation peut être modifié par d\'autres comptes, le service Helper ne peut donc pas être enregistré. Installez FlClash dans Program Files ou restreignez les autorisations de ce répertoire.';
 
   @override
   String get tunAuthorizationFailed =>

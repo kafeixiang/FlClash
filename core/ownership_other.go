@@ -2,6 +2,8 @@
 
 package core
 
+func checkElevatedHome(homeDir string) error { return nil }
+
 func initOwnership(homeDir string) {}
 
 func scheduleReclaimOwnership() {}

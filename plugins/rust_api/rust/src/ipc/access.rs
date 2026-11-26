@@ -4,16 +4,88 @@ use std::io;
 
 /// Linux carries an `fchmod` on the unbound socket over to the file `bind`
 /// creates; other Unixes reject it and get `restrict_socket` after `bind`.
-pub fn owner_only(options: ListenerOptions<'_>) -> ListenerOptions<'_> {
+pub fn owner_only(options: ListenerOptions<'_>) -> io::Result<ListenerOptions<'_>> {
     #[cfg(target_os = "linux")]
     {
         use interprocess::os::unix::local_socket::ListenerOptionsExt as _;
 
-        options.mode(0o600)
+        Ok(options.mode(0o600))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
     {
-        options
+        use interprocess::os::windows::local_socket::ListenerOptionsExt as _;
+
+        Ok(options.security_descriptor(windows_owner_sd()?))
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        Ok(options)
+    }
+}
+
+#[cfg(windows)]
+fn windows_owner_sd(
+) -> io::Result<interprocess::os::windows::security_descriptor::SecurityDescriptor> {
+    use interprocess::os::windows::security_descriptor::{
+        AsSecurityDescriptorExt as _, BorrowedSecurityDescriptor,
+    };
+    use std::ffi::c_void;
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, HANDLE};
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+        SDDL_REVISION_1,
+    };
+    use windows_sys::Win32::Security::{
+        GetTokenInformation, TokenUser, PSECURITY_DESCRIPTOR, TOKEN_QUERY, TOKEN_USER,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    unsafe {
+        let mut token: HANDLE = null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let sid_result = (|| -> io::Result<String> {
+            let mut len = 0u32;
+            GetTokenInformation(token, TokenUser, null_mut(), 0, &mut len);
+            if len == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+            if GetTokenInformation(token, TokenUser, buf.as_mut_ptr().cast(), len, &mut len) == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let user = &*(buf.as_ptr() as *const TOKEN_USER);
+            let mut wide_sid: *mut u16 = null_mut();
+            if ConvertSidToStringSidW(user.User.Sid, &mut wide_sid) == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let mut n = 0usize;
+            while *wide_sid.add(n) != 0 {
+                n += 1;
+            }
+            let text = String::from_utf16_lossy(std::slice::from_raw_parts(wide_sid, n));
+            LocalFree(wide_sid.cast());
+            Ok(text)
+        })();
+        CloseHandle(token);
+        let owner_sid = sid_result?;
+        let sddl = format!("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{owner_sid})");
+        let wide_sddl: Vec<u16> = sddl.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut raw_sd: PSECURITY_DESCRIPTOR = null_mut();
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            wide_sddl.as_ptr(),
+            SDDL_REVISION_1,
+            &mut raw_sd,
+            null_mut(),
+        ) == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let owned = BorrowedSecurityDescriptor::from_ptr(raw_sd as *const c_void).to_owned_sd();
+        LocalFree(raw_sd);
+        owned
     }
 }
 

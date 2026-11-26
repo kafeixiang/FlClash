@@ -34,7 +34,8 @@ class Request {
   }
 
   Request() {
-    dio = Dio(BaseOptions(headers: {'User-Agent': browserUa}));
+    dio = Dio(BaseOptions(headers: {'User-Agent': browserUa}))
+      ..httpClientAdapter = _verifyingAdapter();
     _clashDio = Dio();
     _clashDio.httpClientAdapter = IOHttpClientAdapter(
       createHttpClient: () {
@@ -46,15 +47,15 @@ class Request {
         return client;
       },
     );
-    releaseDio = Dio(BaseOptions(headers: {'User-Agent': browserUa}));
-    releaseDio.httpClientAdapter = IOHttpClientAdapter(
-      createHttpClient: () {
-        return HttpClient()
-          ..badCertificateCallback = ((_, _, _) => false)
-          ..findProxy = _findProxy;
-      },
-    );
+    releaseDio = Dio(BaseOptions(headers: {'User-Agent': browserUa}))
+      ..httpClientAdapter = _verifyingAdapter();
   }
+
+  IOHttpClientAdapter _verifyingAdapter() => IOHttpClientAdapter(
+    createHttpClient: () => HttpClient()
+      ..badCertificateCallback = ((_, _, _) => false)
+      ..findProxy = _findProxy,
+  );
 
   String _findProxy(Uri uri) {
     final read = _read;
@@ -72,6 +73,12 @@ class Request {
           target.uri,
           options: Options(responseType: responseType, headers: target.headers),
           cancelToken: cancelToken,
+          onReceiveProgress: (received, total) {
+            if (received > maxSubscriptionDownloadBytes ||
+                total > maxSubscriptionDownloadBytes) {
+              cancelToken.cancel('response exceeds download size limit');
+            }
+          },
         )
         .timeout(
           downloadTimeoutDuration,
@@ -303,6 +310,34 @@ Iterable<String> releaseTagsOfFeed(String feed) sync* {
   }
 }
 
+@visibleForTesting
+const maxUnlabeledDecompressedBytes = 64 * 1024 * 1024;
+const maxSubscriptionDownloadBytes = 128 * 1024 * 1024;
+
+final class _DecompressionOverflow implements Exception {
+  const _DecompressionOverflow();
+}
+
+final class _BoundedBytesSink implements Sink<List<int>> {
+  _BoundedBytesSink(this.maxBytes);
+
+  final int maxBytes;
+  final BytesBuilder _builder = BytesBuilder(copy: false);
+
+  Uint8List takeBytes() => _builder.takeBytes();
+
+  @override
+  void add(List<int> data) {
+    if (_builder.length + data.length > maxBytes) {
+      throw const _DecompressionOverflow();
+    }
+    _builder.add(data);
+  }
+
+  @override
+  void close() {}
+}
+
 /// Some subscription servers send a gzip or zlib body without saying so in
 /// Content-Encoding, which is the only signal dart:io decompresses on.
 Uint8List decompressUnlabeled(Uint8List bytes) {
@@ -314,8 +349,14 @@ Uint8List decompressUnlabeled(Uint8List bytes) {
   if (codec == null) {
     return bytes;
   }
+  final sink = _BoundedBytesSink(maxUnlabeledDecompressedBytes);
   try {
-    return Uint8List.fromList(codec.decode(bytes));
+    codec.decoder.startChunkedConversion(sink)
+      ..add(bytes)
+      ..close();
+    return sink.takeBytes();
+  } on _DecompressionOverflow {
+    throw const FormatException('Decompressed payload is too large');
   } on FormatException {
     return bytes;
   }

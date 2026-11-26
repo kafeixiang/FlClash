@@ -607,6 +607,9 @@ class SetupAction extends _$SetupAction {
         : profileBase?.base.config ?? await _core.readConfig(profileId);
     final proxyGroups = isCustom ? setupState.proxyGroups : <ProxyGroup>[];
     final rules = isCustom ? setupState.rules : <Rule>[];
+    if (setupState.profileType == ProfileType.url) {
+      rawConfig = sanitizeSubscriptionConfig(rawConfig);
+    }
     if (hasScript) {
       rawConfig = await handleEvaluate(scriptContent!, rawConfig);
     }
@@ -794,13 +797,15 @@ class SetupAction extends _$SetupAction {
       case AuthorizeCode.none:
         authorizationNotifier.value = TunAuthorizationState.authorized;
         return true;
-      case AuthorizeCode.error:
+      case AuthorizeCode.error || AuthorizeCode.insecureInstallDir:
         authorizationNotifier.value = TunAuthorizationState.none;
         ref
             .read(patchClashConfigProvider.notifier)
             .update((state) => state.copyWith.tun(enable: false));
         dialogs.showBanner(
-          currentAppLocalizations.tunAuthorizationFailed,
+          code == AuthorizeCode.insecureInstallDir
+              ? currentAppLocalizations.helperInsecureDirTip
+              : currentAppLocalizations.tunAuthorizationFailed,
           level: BannerLevel.error,
         );
         return true;

@@ -102,8 +102,15 @@ fun Context.registerReceiverCompat(
         filter,
         if (exported) RECEIVER_EXPORTED else RECEIVER_NOT_EXPORTED,
     )
-} else {
+} else if (exported) {
     registerReceiver(receiver, filter)
+} else {
+    registerReceiver(
+        receiver,
+        filter,
+        GlobalState.receiveBroadcastPermission,
+        null,
+    )
 }
 
 fun Context.receiveBroadcastFlow(

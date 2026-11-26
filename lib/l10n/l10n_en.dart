@@ -2114,6 +2114,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get invalidBackupFile => 'Invalid backup file';
 
   @override
+  String backupTooManyFiles(Object count) {
+    return 'Backup exceeds the limit of $count files';
+  }
+
+  @override
+  String backupTooLarge(Object size) {
+    return 'Backup exceeds the $size MB uncompressed size limit';
+  }
+
+  @override
   String get pruneCache => 'Prune cache';
 
   @override
@@ -2171,6 +2181,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get helperCorruptTip =>
       'Helper service unavailable; TUN mode cannot be enabled. Reinstall FlClash to restore it.';
+
+  @override
+  String get helperInsecureDirTip =>
+      'The installation directory can be modified by other accounts, so the Helper service cannot be registered. Install FlClash in Program Files or tighten this directory\'s permissions.';
 
   @override
   String get tunAuthorizationFailed =>

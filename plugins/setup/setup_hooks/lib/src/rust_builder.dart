@@ -39,6 +39,7 @@ class RustBuilder {
     final triple = target.rustTriple;
     final args = [
       'build',
+      '--locked',
       '--target',
       triple,
       if (target.goos == 'windows') ...['--features', 'windows-service'],

@@ -582,6 +582,13 @@ void main() {
 
       expect(decompressUnlabeled(body), same(body));
     });
+
+    test('rejects a payload that inflates past the limit', () {
+      final compressed = Uint8List.fromList(
+        gzip.encode(Uint8List(maxUnlabeledDecompressedBytes + 1)),
+      );
+      expect(() => decompressUnlabeled(compressed), throwsFormatException);
+    });
   });
 
   testWidgets('a stalled download fails at the shared download deadline', (

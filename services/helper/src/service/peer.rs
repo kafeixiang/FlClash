@@ -52,18 +52,11 @@ impl Drop for Handle {
     }
 }
 
-pub fn process_sid(pid: u32) -> IoResult<String> {
-    // SAFETY: both handles are owned by a Handle; the u64 buffer gives the
-    // pointer-bearing TOKEN_USER the alignment it needs.
+fn process_handle_sid(process: HANDLE) -> IoResult<String> {
+    // SAFETY: `token` closes with its `Handle`; the u64 buffer aligns `TOKEN_USER`.
     unsafe {
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if process == 0 {
-            return Err(Error::last_os_error());
-        }
-        let process = Handle(process);
-
         let mut token: HANDLE = 0;
-        if OpenProcessToken(process.0, TOKEN_QUERY, &mut token) == 0 {
+        if OpenProcessToken(process, TOKEN_QUERY, &mut token) == 0 {
             return Err(Error::last_os_error());
         }
         let token = Handle(token);
@@ -89,7 +82,20 @@ pub fn process_sid(pid: u32) -> IoResult<String> {
     }
 }
 
-unsafe fn sid_to_string(sid: *mut c_void) -> IoResult<String> {
+fn open_process_for_query(pid: u32) -> IoResult<Handle> {
+    // SAFETY: OpenProcess takes no pointers; a non-zero result is owned by the `Handle`.
+    match unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) } {
+        0 => Err(Error::last_os_error()),
+        raw => Ok(Handle(raw)),
+    }
+}
+
+pub fn process_sid(pid: u32) -> IoResult<String> {
+    let process = open_process_for_query(pid)?;
+    process_handle_sid(process.0)
+}
+
+pub(crate) unsafe fn sid_to_string(sid: *mut c_void) -> IoResult<String> {
     let mut wide: *mut u16 = null_mut();
     if ConvertSidToStringSidW(sid, &mut wide) == 0 {
         return Err(Error::last_os_error());
@@ -160,7 +166,17 @@ fn is_owner_connection(stream: &TcpStream, owner_sid: &str) -> bool {
     let Some(pid) = client_pid(&connections, client, server) else {
         return false;
     };
-    matches!(process_sid(pid), Ok(sid) if same_sid(&sid, owner_sid))
+    // The open handle keeps `pid` from being reused before the table is read again.
+    let Ok(process) = open_process_for_query(pid) else {
+        return false;
+    };
+    let Ok(rechecked) = tcp_connections() else {
+        return false;
+    };
+    if client_pid(&rechecked, client, server) != Some(pid) {
+        return false;
+    }
+    matches!(process_handle_sid(process.0), Ok(sid) if same_sid(&sid, owner_sid))
 }
 
 /// Loopback TCP has no peer credential, so the TCP table names the process

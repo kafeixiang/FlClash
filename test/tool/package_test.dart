@@ -271,6 +271,7 @@ hooks:
       r'$ORIGIN:$ORIGIN/x',
     );
     expect(sanitizeRpath(r'$ORIGIN'), r'$ORIGIN');
+    expect(sanitizeRpath(' .::\$ORIGIN/x\n'), r'$ORIGIN/x');
   });
 
   test(
@@ -315,6 +316,7 @@ hooks:
     expect(spec, contains('\nRelease: 2026111612%{?dist}\n'));
     expect(spec, contains('\nBuildArch: aarch64'));
     expect(spec, contains('\n%postun\nupdate-mime-database'));
+    expect(spec, contains('%attr(0644, root, root) %{_datadir}/pixmaps/'));
   });
 
   test('the deb postrm removes the launcher link even when it is gone', () {

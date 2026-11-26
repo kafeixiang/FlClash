@@ -90,7 +90,10 @@ begin
   AppPath := ExpandConstant('{app}\\{{EXECUTABLE_NAME}}');
   if FileExists(AppPath) then
   begin
-    Exec(AppPath, '--clear-stale-proxy', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    if IsUninstaller then
+      Exec(AppPath, '--clear-stale-proxy', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
+    else
+      ExecAsOriginalUser(AppPath, '--clear-stale-proxy', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;
 end;
 

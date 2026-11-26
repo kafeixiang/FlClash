@@ -2064,6 +2064,16 @@ class AppLocalizationsKo extends AppLocalizations {
   String get invalidBackupFile => '올바르지 않은 백업 파일';
 
   @override
+  String backupTooManyFiles(Object count) {
+    return '백업 파일 수가 제한($count개)을 초과했습니다';
+  }
+
+  @override
+  String backupTooLarge(Object size) {
+    return '백업의 압축 해제 크기가 제한($size MB)을 초과했습니다';
+  }
+
+  @override
   String get pruneCache => '캐시 정리';
 
   @override
@@ -2120,6 +2130,10 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get helperCorruptTip =>
       '헬퍼 서비스를 사용할 수 없어 TUN 모드를 켤 수 없습니다. FlClash를 다시 설치하여 복구하세요.';
+
+  @override
+  String get helperInsecureDirTip =>
+      '설치 디렉터리를 다른 계정에서 수정할 수 있어 헬퍼 서비스를 등록할 수 없습니다. Program Files에 설치하거나 이 디렉터리의 권한을 제한하세요.';
 
   @override
   String get tunAuthorizationFailed => 'TUN 권한을 얻지 못해 끄기로 되돌렸습니다.';

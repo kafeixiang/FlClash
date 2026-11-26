@@ -24,8 +24,8 @@ pub fn service_command(args: impl IntoIterator<Item = OsString>) -> Result<Servi
         [flag, sid] if *flag == OsStr::new(OWNER_SID_FLAG) => {
             let sid = sid
                 .to_str()
-                .filter(|sid| is_sid_string(sid))
-                .ok_or_else(|| anyhow!("{OWNER_SID_FLAG} is not a SID"))?;
+                .filter(|sid| is_sid_string(sid) && !is_disallowed_owner_sid(sid))
+                .ok_or_else(|| anyhow!("{OWNER_SID_FLAG} is not a user SID"))?;
             Ok(ServiceCommand::Run {
                 owner_sid: sid.to_string(),
             })
@@ -61,6 +61,13 @@ fn is_sid_string(value: &str) -> bool {
         && parts
             .iter()
             .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+pub fn is_disallowed_owner_sid(value: &str) -> bool {
+    matches!(
+        value.to_ascii_uppercase().as_str(),
+        "S-1-5-18" | "S-1-5-19" | "S-1-5-20"
+    )
 }
 
 pub fn same_sid(left: &str, right: &str) -> bool {

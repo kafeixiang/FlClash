@@ -244,3 +244,35 @@ func TestScheduleReclaimOwnershipOnlyUsesTheHomeDirInitPassed(t *testing.T) {
 		t.Error("init must record the home directory the app handed the core")
 	}
 }
+
+func TestCheckHomeOwnerAcceptsOnlyTheCallersDirectory(t *testing.T) {
+	homeDir := t.TempDir()
+	uid := os.Getuid()
+
+	if err := checkHomeOwner(homeDir, uid); err != nil {
+		t.Fatalf("the caller's own directory must pass: %v", err)
+	}
+	if checkHomeOwner(homeDir, uid+1) == nil {
+		t.Error("a directory owned by somebody else must be refused")
+	}
+	if checkHomeOwner(filepath.Join(homeDir, "missing"), uid) == nil {
+		t.Error("a missing home must be refused")
+	}
+	file := filepath.Join(homeDir, "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatalf("write error: %v", err)
+	}
+	if checkHomeOwner(file, uid) == nil {
+		t.Error("a regular file must be refused")
+	}
+	link := filepath.Join(t.TempDir(), "home-link")
+	if err := os.Symlink(homeDir, link); err != nil {
+		t.Fatalf("symlink error: %v", err)
+	}
+	if err := checkHomeOwner(link, uid); err != nil {
+		t.Errorf("a link the caller owns to a directory the caller owns must pass: %v", err)
+	}
+	if checkHomeOwner(link, uid+1) == nil {
+		t.Error("a link resolved for somebody else must be refused")
+	}
+}

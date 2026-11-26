@@ -191,6 +191,13 @@ paths; intentional external symlink targets need explicit allowed roots. These c
 Account authentication, a private socket directory or a symlink check at configuration time does not remove the
 privileged filesystem operations available to the host. Changes must not widen access to those operations.
 
+One platform surface is deliberately left as a documented exception rather than gated out:
+
+- Android's `QuickActionActivity` (`${applicationId}.action.{START,STOP,TOGGLE}`) stays exported without a caller
+  permission or per-install secret so third-party automation tools (Tasker, MacroDroid, external shortcut launchers) can
+  start, stop or toggle the tunnel. Its reach is bounded to toggling the user's own configured profile through
+  `ServiceState`; it carries no configuration input and exposes no app data.
+
 ### Interface Name Modes
 
 The same task also writes `interface-name` per `PatchClashConfig.interfaceNameMode`: `clear` (default) forces it empty so a

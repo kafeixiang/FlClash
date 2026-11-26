@@ -24,8 +24,43 @@ var (
 	reclaimHomeDir atomic.Value
 )
 
+// sing-tun and mihomo run resolvectl, iptables and dscacheutil by name.
+func init() {
+	if isElevated() {
+		_ = os.Setenv("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
+	}
+}
+
 func isElevated() bool {
 	return os.Geteuid() == 0 && realUid != 0
+}
+
+func checkElevatedHome(homeDir string) error {
+	if !isElevated() {
+		return nil
+	}
+	return checkHomeOwner(homeDir, realUid)
+}
+
+func checkHomeOwner(homeDir string, uid int) error {
+	errNotOwned := errors.New("home directory is not owned by the invoking user")
+	link, err := os.Lstat(homeDir)
+	if err != nil || ownerOf(link) != uid {
+		return errNotOwned
+	}
+	target, err := os.Stat(homeDir)
+	if err != nil || !target.IsDir() || ownerOf(target) != uid {
+		return errNotOwned
+	}
+	return nil
+}
+
+func ownerOf(info fs.FileInfo) int {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return -1
+	}
+	return int(stat.Uid)
 }
 
 func canReclaim(homeDir string, uid int) bool {

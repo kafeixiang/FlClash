@@ -398,14 +398,25 @@ fn handle_message(
             state.prevent_close.get().then_some(-1)
         }
         WM_COPYDATA => {
-            let data = unsafe { &*(lparam as *const COPYDATASTRUCT) };
-            if data.dwData != instance::LINK_COPY_DATA || data.lpData.is_null() {
+            if lparam == 0 {
                 return None;
             }
-            let units = unsafe {
-                std::slice::from_raw_parts(data.lpData as *const u16, data.cbData as usize / 2)
-            };
-            super::link::push(String::from_utf16_lossy(units));
+            let data = unsafe { &*(lparam as *const COPYDATASTRUCT) };
+            let byte_len = data.cbData as usize;
+            if data.dwData != instance::LINK_COPY_DATA
+                || data.lpData.is_null()
+                || byte_len == 0
+                || byte_len > 32 * 1024
+                || byte_len % 2 != 0
+            {
+                return None;
+            }
+            let bytes = unsafe { std::slice::from_raw_parts(data.lpData as *const u8, byte_len) };
+            let units: Vec<u16> = bytes
+                .chunks_exact(2)
+                .map(|pair| u16::from_ne_bytes([pair[0], pair[1]]))
+                .collect();
+            super::link::push(String::from_utf16_lossy(&units));
             Some(instance::HANDLED)
         }
         _ if message == instance::activate_message() => {

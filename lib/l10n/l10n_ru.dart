@@ -2112,6 +2112,16 @@ class AppLocalizationsRu extends AppLocalizations {
   String get invalidBackupFile => 'Недопустимый файл резервной копии';
 
   @override
+  String backupTooManyFiles(Object count) {
+    return 'Резервная копия превышает лимит в $count файлов';
+  }
+
+  @override
+  String backupTooLarge(Object size) {
+    return 'Размер распакованной резервной копии превышает лимит $size МБ';
+  }
+
+  @override
   String get pruneCache => 'Очистить кэш';
 
   @override
@@ -2169,6 +2179,10 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get helperCorruptTip =>
       'Служба Helper недоступна, поэтому TUN-режим включить нельзя. Переустановите FlClash.';
+
+  @override
+  String get helperInsecureDirTip =>
+      'Каталог установки доступен для изменения другим учётным записям, поэтому службу Helper нельзя зарегистрировать. Установите FlClash в Program Files или ограничьте права доступа к этому каталогу.';
 
   @override
   String get tunAuthorizationFailed =>

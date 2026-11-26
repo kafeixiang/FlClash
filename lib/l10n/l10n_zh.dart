@@ -2001,6 +2001,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get invalidBackupFile => '无效备份文件';
 
   @override
+  String backupTooManyFiles(Object count) {
+    return '备份文件数量超过上限（最多 $count 个）';
+  }
+
+  @override
+  String backupTooLarge(Object size) {
+    return '备份解压后大小超过 $size MB 上限';
+  }
+
+  @override
   String get pruneCache => '修剪缓存';
 
   @override
@@ -2056,6 +2066,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get helperCorruptTip => 'Helper 服务不可用，无法启用 TUN 模式，请重新安装 FlClash。';
+
+  @override
+  String get helperInsecureDirTip =>
+      '安装目录可被其他账号修改，无法注册 Helper 服务。请安装到 Program Files 或收紧该目录权限。';
 
   @override
   String get tunAuthorizationFailed => '虚拟网卡授权失败，已关闭。';

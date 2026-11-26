@@ -11,6 +11,7 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 // QuickJS grows its heap on demand; the ceiling only has to be out of reach of
 // a config, which is megabytes at worst.
 const MEMORY_LIMIT: usize = 256 * 1024 * 1024;
+const MAX_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
 
 pub fn evaluate(script: &str, config: &str) -> Result<String, String> {
     evaluate_within(script, config, TIMEOUT)
@@ -60,7 +61,14 @@ fn evaluate_within(script: &str, config: &str, timeout: Duration) -> Result<Stri
             .catch(&ctx)
             .map_err(describe)?
             .ok_or_else(|| format!("{ENTRY}() returned a value that is not JSON"))?;
-        json.to_string().map_err(|e| format!("{e}"))
+        let text = json.to_string().map_err(|e| format!("{e}"))?;
+        if text.len() > MAX_OUTPUT_BYTES {
+            return Err(format!(
+                "{ENTRY}() output exceeds {} MiB",
+                MAX_OUTPUT_BYTES >> 20
+            ));
+        }
+        Ok(text)
     })
 }
 

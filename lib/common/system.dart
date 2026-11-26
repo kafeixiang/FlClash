@@ -88,14 +88,24 @@ class System {
   @visibleForTesting
   static String macOSElevationShell(String corePath) {
     final path = _shellEscape(corePath);
-    return 'chown root:admin $path && chmod 4750 $path';
+    return '[ -f $path ] && [ ! -L $path ] && '
+        'chown -h root:admin $path && chmod 4750 $path';
+  }
+
+  @visibleForTesting
+  static String appleScriptElevationCommand(String corePath) {
+    final escaped = macOSElevationShell(
+      corePath,
+    ).replaceAll(r'\', r'\\').replaceAll('"', r'\"');
+    return 'do shell script "$escaped" with administrator privileges';
   }
 
   @visibleForTesting
   static String linuxElevationShell(String corePath) {
     final path = _shellEscape(corePath);
     return 'group=\$(id -g "\${PKEXEC_UID:-\$SUDO_UID}") && '
-        'chown "root:\$group" $path && '
+        '[ -f $path ] && [ ! -L $path ] && '
+        'chown -h "root:\$group" $path && '
         'chmod 4750 $path';
   }
 
@@ -226,11 +236,7 @@ class System {
         );
         return AuthorizeCode.error;
       }
-      final shell = macOSElevationShell(appPath.corePath);
-      final arguments = [
-        '-e',
-        'do shell script "$shell" with administrator privileges',
-      ];
+      final arguments = ['-e', appleScriptElevationCommand(appPath.corePath)];
       final result = await runProcess('osascript', arguments);
       if (result.exitCode != 0) {
         return AuthorizeCode.error;
@@ -260,14 +266,50 @@ class System {
 
 final system = System();
 
+// Coupled to `EXIT_CODE_INSECURE_INSTALL_DIR` in `services/helper/src/service/windows.rs`.
+const helperInsecureInstallDirExitCode = 78;
+
+enum HelperInstallResult { launched, failed, insecureInstallDir }
+
+final class _ShellExecuteInfoW extends Struct {
+  @Uint32()
+  external int cbSize;
+  @Uint32()
+  external int fMask;
+  @IntPtr()
+  external int hwnd;
+  external Pointer<Utf16> lpVerb;
+  external Pointer<Utf16> lpFile;
+  external Pointer<Utf16> lpParameters;
+  external Pointer<Utf16> lpDirectory;
+  @Int32()
+  external int nShow;
+  @IntPtr()
+  external int hInstApp;
+  external Pointer<Void> lpIDList;
+  external Pointer<Utf16> lpClass;
+  @IntPtr()
+  external int hkeyClass;
+  @Uint32()
+  external int dwHotKey;
+  @IntPtr()
+  external int hIconOrMonitor;
+  @IntPtr()
+  external int hProcess;
+}
+
 class Windows {
   static Windows? _instance;
   static const _swHide = 0;
   static const _swShowNormal = 1;
+  static const _seeMaskNoCloseProcess = 0x00000040;
+  static const _stillActive = 259;
   late DynamicLibrary _shell32;
+  late DynamicLibrary _kernel32;
 
   Windows._internal() {
     _shell32 = DynamicLibrary.open('shell32.dll');
+    _kernel32 = DynamicLibrary.open('kernel32.dll');
   }
 
   factory Windows() {
@@ -329,15 +371,70 @@ class Windows {
   static String installArguments(int ownerPid) =>
       'install --owner-pid $ownerPid';
 
+  Future<HelperInstallResult> _runasInstall() async {
+    final commandPtr = appPath.helperPath.toNativeUtf16();
+    final argumentsPtr = installArguments(pid).toNativeUtf16();
+    final operationPtr = 'runas'.toNativeUtf16();
+    final info = calloc<_ShellExecuteInfoW>();
+    final exitCode = calloc<Uint32>();
+    try {
+      info.ref
+        ..cbSize = sizeOf<_ShellExecuteInfoW>()
+        ..fMask = _seeMaskNoCloseProcess
+        ..lpVerb = operationPtr
+        ..lpFile = commandPtr
+        ..lpParameters = argumentsPtr
+        ..nShow = _swHide;
+      final shellExecuteEx = _shell32
+          .lookupFunction<
+            Int32 Function(Pointer<_ShellExecuteInfoW>),
+            int Function(Pointer<_ShellExecuteInfoW>)
+          >('ShellExecuteExW');
+      final getExitCodeProcess = _kernel32
+          .lookupFunction<
+            Int32 Function(IntPtr, Pointer<Uint32>),
+            int Function(int, Pointer<Uint32>)
+          >('GetExitCodeProcess');
+      final closeHandle = _kernel32
+          .lookupFunction<Int32 Function(IntPtr), int Function(int)>(
+            'CloseHandle',
+          );
+      if (shellExecuteEx(info) == 0) {
+        return HelperInstallResult.failed;
+      }
+      final process = info.ref.hProcess;
+      if (process == 0) {
+        return HelperInstallResult.launched;
+      }
+      final stopwatch = Stopwatch()..start();
+      while (getExitCodeProcess(process, exitCode) != 0 &&
+          exitCode.value == _stillActive &&
+          stopwatch.elapsed < const Duration(seconds: 12)) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      closeHandle(process);
+      commonPrint.log('windows helper install exit code ${exitCode.value}');
+      return switch (exitCode.value) {
+        helperInsecureInstallDirExitCode =>
+          HelperInstallResult.insecureInstallDir,
+        0 || _stillActive => HelperInstallResult.launched,
+        _ => HelperInstallResult.failed,
+      };
+    } finally {
+      calloc.free(info);
+      calloc.free(exitCode);
+      calloc.free(commandPtr);
+      calloc.free(argumentsPtr);
+      calloc.free(operationPtr);
+    }
+  }
+
   Future<AuthorizeCode> registerService() {
-    return registerHelperService(
-      () async =>
-          runas(appPath.helperPath, installArguments(pid), showWindow: false),
-    );
+    return registerHelperService(_runasInstall);
   }
 }
 
-typedef ElevatedHelperInstaller = Future<bool> Function();
+typedef ElevatedHelperInstaller = Future<HelperInstallResult> Function();
 
 @visibleForTesting
 Future<AuthorizeCode> registerHelperService(
@@ -367,12 +464,21 @@ Future<AuthorizeCode> registerHelperService(
     'helper service is unavailable, requesting elevated installation',
     logLevel: LogLevel.warning,
   );
-  if (!await install()) {
-    commonPrint.log(
-      'failed to launch elevated helper installation',
-      logLevel: LogLevel.error,
-    );
-    return AuthorizeCode.error;
+  switch (await install()) {
+    case HelperInstallResult.failed:
+      commonPrint.log(
+        'failed to launch elevated helper installation',
+        logLevel: LogLevel.error,
+      );
+      return AuthorizeCode.error;
+    case HelperInstallResult.insecureInstallDir:
+      commonPrint.log(
+        'helper service rejected insecure installation directory permissions',
+        logLevel: LogLevel.error,
+      );
+      return AuthorizeCode.insecureInstallDir;
+    case HelperInstallResult.launched:
+      break;
   }
 
   final isRunning = await _waitForHelperService();
@@ -426,7 +532,11 @@ class Linux {
         return AuthorizeCode.success;
       }
     }
-    return registerHelperService(installService);
+    return registerHelperService(
+      () async => await installService()
+          ? HelperInstallResult.launched
+          : HelperInstallResult.failed,
+    );
   }
 
   Future<bool> _isHelperStillStarting() async {

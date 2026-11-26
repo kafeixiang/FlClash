@@ -3888,6 +3888,18 @@ abstract class AppLocalizations {
   /// **'Invalid backup file'**
   String get invalidBackupFile;
 
+  /// No description provided for @backupTooManyFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup exceeds the limit of {count} files'**
+  String backupTooManyFiles(Object count);
+
+  /// No description provided for @backupTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup exceeds the {size} MB uncompressed size limit'**
+  String backupTooLarge(Object size);
+
   /// No description provided for @pruneCache.
   ///
   /// In en, this message translates to:
@@ -4001,6 +4013,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Helper service unavailable; TUN mode cannot be enabled. Reinstall FlClash to restore it.'**
   String get helperCorruptTip;
+
+  /// No description provided for @helperInsecureDirTip.
+  ///
+  /// In en, this message translates to:
+  /// **'The installation directory can be modified by other accounts, so the Helper service cannot be registered. Install FlClash in Program Files or tighten this directory\'s permissions.'**
+  String get helperInsecureDirTip;
 
   /// No description provided for @tunAuthorizationFailed.
   ///

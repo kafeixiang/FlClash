@@ -439,7 +439,7 @@ enum EditorFontSize {
   const EditorFontSize(this.value);
 }
 
-enum AuthorizeCode { none, success, error }
+enum AuthorizeCode { none, success, error, insecureInstallDir }
 
 enum TunAuthorizationState { none, authorized, unauthorized }
 

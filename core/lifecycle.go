@@ -26,6 +26,9 @@ var (
 )
 
 func handleInit(params *InitParams) error {
+	if err := checkElevatedHome(params.HomeDir); err != nil {
+		return err
+	}
 	configMu.Lock()
 	defer configMu.Unlock()
 	sdkVersion.Store(int32(params.Version))

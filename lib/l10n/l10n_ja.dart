@@ -2015,6 +2015,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get invalidBackupFile => '無効なバックアップファイル';
 
   @override
+  String backupTooManyFiles(Object count) {
+    return 'バックアップのファイル数が上限（$count 件）を超えています';
+  }
+
+  @override
+  String backupTooLarge(Object size) {
+    return 'バックアップの展開後サイズが上限（$size MB）を超えています';
+  }
+
+  @override
   String get pruneCache => 'キャッシュを整理';
 
   @override
@@ -2071,6 +2081,10 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get helperCorruptTip =>
       'Helper サービスが利用できないため、TUN モードを有効にできません。FlClash を再インストールしてください。';
+
+  @override
+  String get helperInsecureDirTip =>
+      'インストール先ディレクトリが他のアカウントから変更可能なため、Helper サービスを登録できません。Program Files にインストールするか、このディレクトリの権限を制限してください。';
 
   @override
   String get tunAuthorizationFailed => 'TUN の権限を取得できなかったため、オフにしました。';

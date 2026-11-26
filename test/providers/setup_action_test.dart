@@ -991,6 +991,42 @@ void main() {
       expect(await action.requestAdmin(true), isFalse);
       expect(action.authorizeCalls, 2);
     });
+
+    test(
+      'an insecure install directory turns tun off with its own tip',
+      () async {
+        loadAppLocalizations(const Locale('en'));
+        final printed = <String>[];
+        final previousPrint = debugPrint;
+        debugPrint = (message, {wrapWidth}) => printed.add(message ?? '');
+        addTearDown(() => debugPrint = previousPrint);
+        container
+            .read(patchClashConfigProvider.notifier)
+            .update((state) => state.copyWith.tun(enable: true));
+        action.authorizeResult = AuthorizeCode.insecureInstallDir;
+
+        expect(await action.requestAdmin(true), isTrue);
+        expect(container.read(patchClashConfigProvider).tun.enable, isFalse);
+        expect(
+          container.read(authorizedTunEnableProvider),
+          TunAuthorizationState.none,
+        );
+        expect(
+          printed.any(
+            (line) =>
+                line.contains(currentAppLocalizations.helperInsecureDirTip),
+          ),
+          isTrue,
+        );
+        expect(
+          printed.any(
+            (line) =>
+                line.contains(currentAppLocalizations.tunAuthorizationFailed),
+          ),
+          isFalse,
+        );
+      },
+    );
   });
 
   group('updateConfig', () {
@@ -2331,6 +2367,57 @@ void main() {
         'MATCH,FromScript',
       ]);
     });
+
+    test(
+      'sanitizes only remote subscriptions and runs before the override script',
+      () async {
+        final engine = scriptEvaluator;
+        addTearDown(() => scriptEvaluator = engine);
+        final scriptInputs = <Map>[];
+        scriptEvaluator =
+            ({required String script, required String config}) async {
+              scriptInputs.add(json.decode(config) as Map);
+              return config;
+            };
+        final script = await Script(
+          id: 79,
+          label: 'script',
+          lastUpdateTime: DateTime(2026),
+        ).save('const main = (config) => config;');
+        final core = _MockCoreHandlerInterface();
+        when(() => core.readConfig(any())).thenAnswer(
+          (_) async => {
+            'tls': {
+              'custom-certificates': ['profile-ca'],
+            },
+          },
+        );
+        final scoped = ProviderContainer(
+          overrides: [
+            coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
+            setupActionProvider.overrideWith(SetupAction.new),
+          ],
+        );
+        addTearDown(scoped.dispose);
+        final setup = scoped.read(setupActionProvider.notifier);
+
+        Future<YamlMap> profileOf(ProfileType type) async => loadYaml(
+          (await setup.getProfile(
+            setupState: nullProfileSetupState.copyWith(
+              profileId: 5,
+              profileType: type,
+              script: script,
+            ),
+            patchConfig: const PatchClashConfig(),
+          )).yaml,
+        );
+
+        expect((await profileOf(ProfileType.url))['tls'], isNull);
+        expect(scriptInputs.last.containsKey('tls'), isFalse);
+        expect((await profileOf(ProfileType.file))['tls'], isNotNull);
+        expect(scriptInputs.last.containsKey('tls'), isTrue);
+      },
+    );
 
     test(
       'a rejected setupConfig without a handoff reports failure, not success',

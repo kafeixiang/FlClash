@@ -94,6 +94,9 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
 
     private val installPackageCallback = PendingCallback<Int>()
 
+    @Volatile
+    private var activeInstallSessionId: Int? = null
+
     private var isRequestingNotificationPermission = false
 
     private var isRequestingLocalNetworkPermission = false
@@ -131,6 +134,10 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
             if (intent == null) {
                 return
             }
+            val sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+            if (sessionId == -1 || sessionId != activeInstallSessionId) {
+                return
+            }
             val status = intent.getIntExtra(
                 PackageInstaller.EXTRA_STATUS,
                 PackageInstaller.STATUS_FAILURE,
@@ -139,6 +146,7 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
                 confirmInstall(intent)
                 return
             }
+            activeInstallSessionId = null
             if (status != PackageInstaller.STATUS_SUCCESS) {
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 GlobalState.log("Package install ended with $status: $message")
@@ -494,6 +502,7 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
             PackageInstaller.SessionParams.MODE_FULL_INSTALL,
         ).apply { setAppPackageName(application.packageName) }
         val sessionId = installer.createSession(params)
+        activeInstallSessionId = sessionId
         try {
             installer.openSession(sessionId).use { session ->
                 apk.inputStream().use { input ->
@@ -505,6 +514,9 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
                 session.commit(installStatusIntent(sessionId).intentSender)
             }
         } catch (error: Exception) {
+            if (activeInstallSessionId == sessionId) {
+                activeInstallSessionId = null
+            }
             runCatching { installer.abandonSession(sessionId) }
             throw error
         }
@@ -534,9 +546,11 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
             Intent::class.java,
         )
         if (confirmation == null) {
+            activeInstallSessionId = null
             installPackageCallback.resolve(PackageInstaller.STATUS_FAILURE)
             return@onMainThread
         }
+        confirmation.flags = confirmation.flags and URI_GRANT_FLAGS.inv()
         val activity = activity
         if (activity != null) {
             activity.startActivity(confirmation)
@@ -893,5 +907,10 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
         const val INSTALLED_APPS_PERMISSION_REQUEST_CODE = 1003
         const val LOCAL_NETWORK_PERMISSION_REQUEST_CODE = 1004
         const val INSTALL_STATUS_ACTION = "${Components.PACKAGE_NAME}.action.INSTALL_STATUS"
+        const val URI_GRANT_FLAGS =
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
     }
 }
