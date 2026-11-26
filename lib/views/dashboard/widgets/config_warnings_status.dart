@@ -89,9 +89,8 @@ const configWarningStatusPreviews = <LiveStatus>[
     ),
     ConfigWarning(
       level: ConfigWarningLevel.warning,
-      path: 'tun.stack',
-      message:
-          'Concord has one TUN stack, its own userspace stack, so mixed runs on it',
+      path: 'tun.gso',
+      message: 'offload is used whenever the device supports it',
     ),
     ConfigWarning(
       level: ConfigWarningLevel.warning,

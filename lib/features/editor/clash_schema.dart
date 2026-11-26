@@ -367,7 +367,6 @@ const _ech = YamlSchema.map({
 });
 
 const _ipStack = YamlSchema.map({
-  'mode': _str,
   'congestion-controller': YamlSchema.scalar(
     concordProxyIpStackCongestionController,
   ),
@@ -926,7 +925,6 @@ const _proxyVariants = <String, Map<String, YamlSchema>>{
     'pre-shared-key': _str,
     'reserved': _strList,
     'mtu': _str,
-    'workers': _str,
     'refresh-server-ip-interval': _str,
     'ip-stack': _ipStack,
     'allowed-ips': _strList,
