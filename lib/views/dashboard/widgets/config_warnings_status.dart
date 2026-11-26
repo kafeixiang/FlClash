@@ -90,7 +90,8 @@ const configWarningStatusPreviews = <LiveStatus>[
     ConfigWarning(
       level: ConfigWarningLevel.warning,
       path: 'tun.stack',
-      message: 'mixed runs as the userspace stack',
+      message:
+          'Concord has one TUN stack, its own userspace stack, so mixed runs on it',
     ),
     ConfigWarning(
       level: ConfigWarningLevel.warning,

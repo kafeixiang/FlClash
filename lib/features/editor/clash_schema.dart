@@ -367,7 +367,7 @@ const _ech = YamlSchema.map({
 });
 
 const _ipStack = YamlSchema.map({
-  'mode': YamlSchema.scalar(concordProxyIpStackMode),
+  'mode': _str,
   'congestion-controller': YamlSchema.scalar(
     concordProxyIpStackCongestionController,
   ),
@@ -1459,7 +1459,7 @@ const _tun = YamlSchema.map({
 }, concordSection: 'tun');
 
 const _tunFields = {
-  'stack': YamlSchema.scalar(concordTunStack),
+  'stack': _str,
   'device': _str,
   'dns-hijack': YamlSchema.list(YamlSchema.scalar(['any:53', 'tcp://any:53'])),
   'auto-route': _bool,

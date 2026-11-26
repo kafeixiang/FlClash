@@ -93,8 +93,8 @@ into `sniff`. A `rule-set:` key of a custom profile's DNS policy counts as a use
 section reaches the core, because setting the system clock is a host change; the Concord engine also drops
 it on Android, where the seccomp policy kills the process for `settimeofday`.
 
-TUN is the exception to covering the raw struct. The network settings own only `Tun.coreJson` (`enable`, `device`,
-`stack`, and `auto-route` always on), spread last over the profile's section and patched again on every
+TUN is the exception to covering the raw struct. The network settings own only `Tun.coreJson` (`enable`, `device`
+and `auto-route` always on), spread last over the profile's section and patched again on every
 `updateConfig`, so `TunOverrideKey` offers only keys outside it that work in FlClash's TUN. Its keys exist app-wide
 (`PatchClashConfig.tunOverride` with `tunOverrideKeys`, listed in the network page's TUN section as `OverrideEntry`
 rows and added from its last row, as a custom group's options are) for every profile, and per custom profile, whose own keys `ProfileOverrides.overAppTun` lays over the app-wide ones. MTU,
@@ -205,8 +205,8 @@ shows the mode picker and text field only on desktop.
 
 ### Network Settings
 
-`Tun` holds what Android's VPN service starts from: the switch, device and stack, `mtu`, the mips stack's
-`congestion-controller` and the route lists. The desktop TUN takes only `Tun.coreJson` from it, written over the
+`Tun` holds what Android's VPN service starts from: the switch, device, `mtu`, the `congestion-controller` of
+Concord's userspace stack and the route lists. The desktop TUN takes only `Tun.coreJson` from it, written over the
 profile's `tun` section; MTU, congestion control, strict route and the
 route lists reach it as TUN override keys (see DNS, NTP and Sniffer Overrides). `test/models/tun_test.dart` keeps every
 `Tun` key a key of the Core's `tun` section (`concordKeys('tun')`) and pins what `coreJson` sends.

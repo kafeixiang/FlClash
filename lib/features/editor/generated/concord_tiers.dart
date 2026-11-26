@@ -325,10 +325,6 @@ const concordDnsFakeIpFilterMode = ['blacklist', 'whitelist', 'rule'];
 
 const concordDnsCacheAlgorithm = ['lru', 'arc'];
 
-const concordTunStack = ['gvisor', 'mips'];
-
 const concordTunCongestionController = ['cubic', 'reno', 'bbr'];
-
-const concordProxyIpStackMode = ['auto', 'gvisor', 'mips'];
 
 const concordProxyIpStackCongestionController = ['cubic', 'reno', 'bbr'];
