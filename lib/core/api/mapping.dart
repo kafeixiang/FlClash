@@ -331,7 +331,7 @@ ConfigPatch configPatchOf(
       GeneralOverrideKey.tcpConcurrent,
       config.tcpConcurrent,
     ),
-    externalController: config.externalController.value,
+    externalController: effectiveControllerOf(config, safeMode: false).value,
     secret: config.secret,
     externalControllerCors: controllerCorsOf(config.externalControllerCors),
     unifiedDelay: picked(GeneralOverrideKey.unifiedDelay, config.unifiedDelay),

@@ -138,6 +138,20 @@ void main() {
       );
     });
 
+    test('configPatchOf keeps the controller closed without a secret', () {
+      String? controllerOf(String secret) =>
+          _patchOf(
+                PatchClashConfig(
+                  externalController: ExternalControllerStatus.open,
+                  secret: secret,
+                ),
+              ).toJson()['externalController']
+              as String?;
+
+      expect(controllerOf(''), ExternalControllerStatus.close.value);
+      expect(controllerOf('token'), ExternalControllerStatus.open.value);
+    });
+
     test('configPatchOf sends the Core options under options', () {
       final json = _patchOf(
         const PatchClashConfig(),

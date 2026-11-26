@@ -32,6 +32,7 @@ object Core {
 
     private val releasing = AtomicBoolean()
     private val bridgeLock = Any()
+    private val tunLock = Any()
     private var bridgeSession = 0L
 
     fun load() = NativeCore.load()
@@ -54,7 +55,7 @@ object Core {
         resolveUid: (protocol: Int, source: InetSocketAddress, target: InetSocketAddress) -> Int,
         resolvePackage: (uid: Int) -> String,
         options: TunOptions,
-    ) {
+    ) = synchronized(tunLock) {
         NativeCore.setPlatformHost(Host(protect, resolveUid, resolvePackage))
         try {
             val handle = NativeCore.adoptFd(fd)
@@ -66,7 +67,7 @@ object Core {
         }
     }
 
-    fun stopTun() {
+    fun stopTun() = synchronized(tunLock) {
         try {
             client.call("tun.stop")
         } catch (error: CoreCallException) {
