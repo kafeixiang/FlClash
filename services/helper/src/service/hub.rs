@@ -383,10 +383,26 @@ fn is_native_client(headers: &http::HeaderMap) -> bool {
         .is_some_and(|host| is_allowed_host(Some(host)))
 }
 
+fn is_json_content_type(headers: &http::HeaderMap) -> bool {
+    let mut values = headers.get_all(header::CONTENT_TYPE).iter();
+    let Some(first) = values.next() else {
+        return true;
+    };
+    if values.next().is_some() {
+        return false;
+    }
+    first
+        .to_str()
+        .ok()
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"))
+}
+
 enum BodyReadError {
     LengthRequired,
     InvalidHeader,
     TooLarge,
+    UnsupportedMediaType,
     InvalidJson,
 }
 
@@ -404,6 +420,11 @@ impl BodyReadError {
                 StatusCode::BAD_REQUEST,
             ),
             Self::TooLarge => payload_too_large_response(),
+            Self::UnsupportedMediaType => error_response(
+                "invalidRequest",
+                "request body must use application/json",
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            ),
             Self::InvalidJson => error_response(
                 "invalidRequest",
                 "invalid JSON request body",
@@ -432,6 +453,9 @@ where
     };
     if length > MAX_REQUEST_BODY_BYTES {
         return Err(BodyReadError::TooLarge);
+    }
+    if !is_json_content_type(request.headers()) {
+        return Err(BodyReadError::UnsupportedMediaType);
     }
     let body = match Limited::new(request.into_body(), MAX_REQUEST_BODY_BYTES as usize)
         .collect()
@@ -554,6 +578,11 @@ async fn serve_incoming_with_limits<I, A, Fut, F>(
 {
     let graceful = GracefulShutdown::new();
     let connections = Arc::new(Semaphore::new(max_connections));
+    let mut http = http1::Builder::new();
+    http.max_buf_size(max_header_bytes)
+        .timer(TokioTimer::new())
+        .header_read_timeout(header_read_timeout);
+    let mut limit_logged = false;
     let mut shutdown = pin!(shutdown);
 
     loop {
@@ -565,12 +594,16 @@ async fn serve_incoming_with_limits<I, A, Fut, F>(
                     break;
                 };
                 let Ok(permit) = connections.clone().try_acquire_owned() else {
+                    if !limit_logged {
+                        limit_logged = true;
+                        log_message(
+                            "Helper reached its concurrent connection limit and dropped a connection"
+                                .to_string(),
+                        );
+                    }
                     continue;
                 };
-                let mut http = http1::Builder::new();
-                http.max_buf_size(max_header_bytes)
-                    .timer(TokioTimer::new())
-                    .header_read_timeout(header_read_timeout);
+                limit_logged = false;
                 let connection = http.serve_connection(
                     TokioIo::new(stream),
                     service_fn(|request: Request<Incoming>| async move {
@@ -1181,7 +1214,13 @@ mod tests {
                 Some("no-store")
             );
 
-            for (method, path) in [("GET", "/nope"), ("POST", "/nope"), ("GET", "/ping/extra")] {
+            for (method, path) in [
+                ("GET", "/nope"),
+                ("POST", "/nope"),
+                ("GET", "/ping/extra"),
+                ("GET", "/ping/"),
+                ("GET", "/logs/"),
+            ] {
                 let resp = send_raw(
                     addr,
                     format!(
@@ -1282,26 +1321,70 @@ mod tests {
                 assert_eq!(malformed_json.status, 400, "{path}");
                 let body: serde_json::Value = serde_json::from_slice(&malformed_json.body).unwrap();
                 assert_eq!(body["code"], "invalidRequest");
+
+                let valid_payload = r#"{"sessionId":"0123456789abcdef0123456789abcdef"}"#;
+                for content_type in ["text/plain", "application/x-www-form-urlencoded"] {
+                    let wrong_type = send_raw(
+                        addr,
+                        format!(
+                            "POST {path} HTTP/1.1\r\n\
+                             Host: 127.0.0.1\r\n\
+                             Content-Type: {content_type}\r\n\
+                             Content-Length: {}\r\n\
+                             Connection: close\r\n\r\n{valid_payload}",
+                            valid_payload.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await;
+                    assert_eq!(wrong_type.status, 415, "{path} {content_type}");
+                    let body: serde_json::Value = serde_json::from_slice(&wrong_type.body).unwrap();
+                    assert_eq!(body["code"], "invalidRequest");
+                }
+
+                let oversized_wrong_type = send_raw(
+                    addr,
+                    format!(
+                        "POST {path} HTTP/1.1\r\n\
+                         Host: 127.0.0.1\r\n\
+                         Content-Type: text/plain\r\n\
+                         Content-Length: {}\r\n\r\n{}",
+                        oversized.len(),
+                        oversized
+                    )
+                    .as_bytes(),
+                )
+                .await;
+                assert_eq!(oversized_wrong_type.status, 413, "{path}");
             }
 
             let stop_payload = r#"{"sessionId":"0123456789abcdef0123456789abcdef"}"#;
-            let stop_ok = send_raw(
-                addr,
-                format!(
-                    "POST /stop HTTP/1.1\r\n\
-                     Host: 127.0.0.1\r\n\
-                     Content-Type: application/json\r\n\
-                     Content-Length: {}\r\n\
-                     Connection: close\r\n\r\n{stop_payload}",
-                    stop_payload.len()
+            for content_type in [
+                Some("application/json"),
+                Some("application/json; charset=utf-8"),
+                None,
+            ] {
+                let ct_header = content_type
+                    .map(|value| format!("Content-Type: {value}\r\n"))
+                    .unwrap_or_default();
+                let stop_ok = send_raw(
+                    addr,
+                    format!(
+                        "POST /stop HTTP/1.1\r\n\
+                         Host: 127.0.0.1\r\n\
+                         {ct_header}\
+                         Content-Length: {}\r\n\
+                         Connection: close\r\n\r\n{stop_payload}",
+                        stop_payload.len()
+                    )
+                    .as_bytes(),
                 )
-                .as_bytes(),
-            )
-            .await;
-            assert_eq!(stop_ok.status, 200);
-            let body: serde_json::Value = serde_json::from_slice(&stop_ok.body).unwrap();
-            assert_eq!(body["stopped"], false);
-            assert_eq!(body["reason"], "notRunning");
+                .await;
+                assert_eq!(stop_ok.status, 200, "{content_type:?}");
+                let body: serde_json::Value = serde_json::from_slice(&stop_ok.body).unwrap();
+                assert_eq!(body["stopped"], false);
+                assert_eq!(body["reason"], "notRunning");
+            }
 
             let _ = shutdown.send(());
         }
@@ -1339,6 +1422,23 @@ mod tests {
                 assert_eq!(body["code"], "invalidRequest");
             }
 
+            let duplicate_host = send_raw(
+                addr,
+                b"GET /logs HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: 127.0.0.1\r\n\r\n",
+            )
+            .await;
+            assert_eq!(duplicate_host.status, 403);
+            assert_eq!(
+                duplicate_host
+                    .headers
+                    .get("connection")
+                    .map(|v| v.to_ascii_lowercase())
+                    .as_deref(),
+                Some("close")
+            );
+            let body: serde_json::Value = serde_json::from_slice(&duplicate_host.body).unwrap();
+            assert_eq!(body["code"], "invalidRequest");
+
             let malformed = send_raw(addr, b"NOT_HTTP\r\n\r\n").await;
             assert_eq!(malformed.status, 400);
 
@@ -1361,6 +1461,67 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn wire_keep_alive_rechecks_origin_and_413_blocks_smuggled_request() {
+            let (addr, shutdown) = spawn_server().await;
+
+            let mut pipelined = TcpStream::connect(addr).await.unwrap();
+            pipelined
+                .write_all(
+                    b"GET /logs HTTP/1.1\r\n\
+                      Host: 127.0.0.1\r\n\r\n\
+                      GET /logs HTTP/1.1\r\n\
+                      Host: 127.0.0.1\r\n\
+                      Origin: https://attacker.test\r\n\r\n",
+                )
+                .await
+                .unwrap();
+            let mut raw = Vec::new();
+            pipelined.read_to_end(&mut raw).await.unwrap();
+            let text = std::str::from_utf8(&raw).unwrap();
+            assert!(text.starts_with("HTTP/1.1 200 OK\r\n"), "{text}");
+            assert!(text.contains("HTTP/1.1 403 Forbidden\r\n"), "{text}");
+            assert!(text.to_ascii_lowercase().contains("connection: close\r\n"));
+
+            let smuggled = "POST /stop HTTP/1.1\r\n\
+                            Host: 127.0.0.1\r\n\
+                            Content-Type: application/json\r\n\
+                            Content-Length: 48\r\n\
+                            Connection: close\r\n\r\n\
+                            {\"sessionId\":\"0123456789abcdef0123456789abcdef\"}";
+            let padding = " ".repeat(MAX_REQUEST_BODY_BYTES as usize + 1 - smuggled.len());
+            let body = format!("{smuggled}{padding}");
+            let mut conn = TcpStream::connect(addr).await.unwrap();
+            let _ = conn
+                .write_all(
+                    format!(
+                        "POST /start HTTP/1.1\r\n\
+                         Host: 127.0.0.1\r\n\
+                         Content-Type: application/json\r\n\
+                         Content-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                )
+                .await;
+            let mut smuggle_raw = Vec::new();
+            match conn.read_to_end(&mut smuggle_raw).await {
+                Ok(_) => {}
+                Err(error)
+                    if error.kind() == io::ErrorKind::ConnectionReset
+                        && !smuggle_raw.is_empty() => {}
+                Err(error) => panic!("read 413 response: {error}"),
+            }
+            let smuggle_text = std::str::from_utf8(&smuggle_raw).unwrap();
+            assert!(
+                smuggle_text.starts_with("HTTP/1.1 413 Payload Too Large\r\n"),
+                "{smuggle_text}"
+            );
+            assert_eq!(smuggle_text.matches("HTTP/1.1 ").count(), 1);
+
+            let _ = shutdown.send(());
+        }
+
+        #[tokio::test]
         async fn wire_slow_headers_time_out_and_close_connection() {
             let (addr, shutdown) =
                 spawn_server_with_limits(Duration::from_millis(100), MAX_HEADER_BYTES, 4).await;
@@ -1375,6 +1536,15 @@ mod tests {
                 .await
                 .expect("slow header connection should close promptly");
             assert!(read.is_ok());
+
+            let mut idle = TcpStream::connect(addr).await.unwrap();
+            let mut idle_buf = Vec::new();
+            let idle_len =
+                tokio::time::timeout(Duration::from_secs(2), idle.read_to_end(&mut idle_buf))
+                    .await
+                    .expect("zero-byte idle connection should close on header timeout")
+                    .unwrap();
+            assert_eq!(idle_len, 0);
 
             let _ = shutdown.send(());
         }
@@ -1400,6 +1570,15 @@ mod tests {
 
             drop(first);
             drop(second);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+
+            let recovered = send_raw(
+                addr,
+                b"GET /logs HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+            )
+            .await;
+            assert_eq!(recovered.status, 200);
+
             let _ = shutdown.send(());
         }
     }
