@@ -39,12 +39,16 @@ List<File> _kotlinSourceFiles() {
     return const [];
   }
   final files = <File>[];
-  for (final entity in dir.listSync(recursive: true)) {
+  for (final entity in dir.listSync(recursive: true, followLinks: false)) {
     if (entity is! File || !entity.path.endsWith('.kt')) {
       continue;
     }
     final relative = p.relative(entity.path);
-    if (relative.startsWith('android/tests/') || relative.contains('/test/')) {
+    if (relative.startsWith('android/tests/') ||
+        relative.contains('/test/') ||
+        relative.contains('/androidTest/') ||
+        relative.contains('/build/') ||
+        relative.contains('/.gradle/')) {
       continue;
     }
     files.add(entity);
@@ -108,9 +112,18 @@ class _FunctionCollector extends SimpleAstVisitor<void> {
   @override
   void visitCompilationUnit(CompilationUnit node) {
     final extCount = <String, int>{};
+    final topSeen = <String, int>{};
     for (final decl in node.declarations) {
       if (decl is FunctionDeclaration) {
-        entries.add((decl.name.lexeme, _linesOf(decl)));
+        final kind = decl.isGetter
+            ? 'get '
+            : decl.isSetter
+            ? 'set '
+            : '';
+        final base = '$kind${decl.name.lexeme}';
+        final count = (topSeen[base] ?? 0) + 1;
+        topSeen[base] = count;
+        entries.add((count == 1 ? base : '$base#$count', _linesOf(decl)));
       } else if (decl is ClassDeclaration) {
         _visitBody(decl.namePart.typeName.lexeme, decl.body);
       } else if (decl is MixinDeclaration) {
