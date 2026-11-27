@@ -167,6 +167,10 @@ a full-width divider were the one structural line left on screens otherwise draw
 where a row is one line read across many columns, they drop the gap and give every other row the raised fill, inset
 and rounded like the column header, so the eye keeps its row; the dashboard's table does the same.
 
+A detail page copies on a tap only the values one pastes elsewhere: a host, address, port, process path, domain or
+answer. Times, durations, traffic, sizes, types and states are not copyable. `DetailRow.text` is not copyable unless it
+passes `copyable: true`; a row copies nothing by default.
+
 Every divider takes its color from `Divider.colorOf`: `onSurface` at 14%, never `outlineVariant`. A
 translucent line keeps the same contrast on the page, a card, or the chrome, in both modes; `outlineVariant` stood out
 twice as much on the dark page as on the light one and carried the seed's tint.
