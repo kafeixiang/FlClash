@@ -303,6 +303,7 @@ class Windows {
   static const _swHide = 0;
   static const _swShowNormal = 1;
   static const _seeMaskNoCloseProcess = 0x00000040;
+  static const _seeMaskFlagNoUi = 0x00000400;
   static const _stillActive = 259;
   late DynamicLibrary _shell32;
   late DynamicLibrary _kernel32;
@@ -331,7 +332,8 @@ class Windows {
     try {
       info.ref
         ..cbSize = sizeOf<_ShellExecuteInfoW>()
-        ..fMask = waitExit != null ? _seeMaskNoCloseProcess : 0
+        ..fMask =
+            _seeMaskFlagNoUi | (waitExit != null ? _seeMaskNoCloseProcess : 0)
         ..lpVerb = operationPtr
         ..lpFile = commandPtr
         ..lpParameters = argumentsPtr
