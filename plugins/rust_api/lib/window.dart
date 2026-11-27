@@ -258,9 +258,18 @@ class _NativeDesktopWindow extends DesktopWindow {
   }
 
   @override
-  Future<void> ensureInitialized() {
+  Future<void> ensureInitialized() async {
+    final created = _signals == null;
     _signals ??= native.windowSignals().listen(_onSignal);
-    return native.windowEnsureInitialized();
+    try {
+      await native.windowEnsureInitialized();
+    } catch (_) {
+      if (created) {
+        await _signals?.cancel();
+        _signals = null;
+      }
+      rethrow;
+    }
   }
 
   @override
