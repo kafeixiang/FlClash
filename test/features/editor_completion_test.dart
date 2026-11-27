@@ -371,7 +371,24 @@ void main() {
       expect(_labels(script("({ type: 'vm|")), ['vmess']);
       expect(
         _labels(script("proxy.type === 'hyst|")),
-        unorderedEquals(['hysteria2', 'hysteria', 'hysteria2-realm']),
+        unorderedEquals(['hysteria2', 'hysteria']),
+      );
+      expect(
+        _labels(script("listener.type === 'hyst|")),
+        unorderedEquals(['hysteria2', 'hysteria2-realm']),
+      );
+      expect(_labels(script("group.type === 'url|")), ['url-test']);
+      expect(_labels(script("group.type === 'hyst|")), isEmpty);
+      expect(_labels(script("proxyProvider.type === 'ht|")), ['http']);
+      expect(_labels(script("proxyProvider.type === 'vm|")), isEmpty);
+      expect(_labels(script("config.mode === 'g|")), ['global']);
+      expect(
+        _labels(script("config.proxies[0].type === 'hyst|")),
+        unorderedEquals(['hysteria2', 'hysteria']),
+      );
+      expect(
+        _labels(script("proxy['type'] === 'hyst|")),
+        unorderedEquals(['hysteria2', 'hysteria']),
       );
     });
 
