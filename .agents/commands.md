@@ -393,7 +393,7 @@ take `--dry-run`, which prints the message or the releases it would delete:
 
 ```bash
 dart tool/publish.dart --dry-run telegram v0.9.5-pre.1
-gh api --paginate 'repos/chen08209/FlClash/releases?per_page=100' | jq -s add > releases.json
+gh api --paginate 'repos/Vialibrex/FlClash/releases?per_page=100' | jq -s add > releases.json
 dart tool/publish.dart --dry-run prune v0.9.5-pre.1 --releases releases.json
 ```
 
@@ -431,7 +431,7 @@ listed in `SHA256SUMS`; 0.9.4 fetches `FlClash-dev-<v>-*` names listed in `FlCla
 ```bash
 v=0.9.5
 cd "$(mktemp -d)"
-gh release download "v$v" -R chen08209/FlClash \
+gh release download "v$v" -R Vialibrex/FlClash \
   -p "FlClash-$v-android-arm64.apk" -p "FlClash-$v-android-armv7.apk" -p "FlClash-$v-android-amd64.apk" \
   -p "FlClash-$v-windows-amd64-setup.exe" -p "FlClash-$v-windows-arm64-setup.exe"
 cp "FlClash-$v-android-arm64.apk" "FlClash-$v-android-arm64-v8a.apk"
@@ -446,7 +446,7 @@ done
 shasum -a 256 "FlClash-dev-$v-android-arm64.apk" "FlClash-dev-$v-android-armv7.apk" \
   "FlClash-dev-$v-android-amd64.apk" "FlClash-dev-$v-windows-amd64-setup.exe" \
   "FlClash-dev-$v-windows-arm64-setup.exe" > "FlClash-dev-$v-SHA256SUMS"
-gh release upload "v$v" -R chen08209/FlClash \
+gh release upload "v$v" -R Vialibrex/FlClash \
   "FlClash-$v-android-arm64-v8a.apk" "FlClash-$v-android-armeabi-v7a.apk" "FlClash-$v-android-x86_64.apk" \
   SHA256SUMS "FlClash-dev-$v"-*
 ```
