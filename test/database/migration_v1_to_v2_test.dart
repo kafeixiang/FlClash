@@ -1005,22 +1005,8 @@ void main() {
     );
   });
 
-  test('the v26 upgrade records what each module asks and whether the user '
-      'agreed to it', () async {
-    final modules = await Directory(
-      await appPath.mitmModulesDirPath,
-    ).create(recursive: true);
-    const plain = '[URL Rewrite]\n^https://a - reject\n';
-    const network = '[General]\ndns-server = 223.5.5.5\n';
-    for (final (id, text) in [
-      (1, plain),
-      (2, plain),
-      (3, network),
-      (4, plain),
-    ]) {
-      await File('${modules.path}/$id.txt').writeAsString(text);
-    }
-    await File('${modules.path}/6.txt').writeAsBytes([0xff, 0xfe, 0xfd]);
+  test('the v26 upgrade keeps an enabled module agreed to and asks before '
+      'turning another on', () async {
     raw.execute('ALTER TABLE mitm_modules DROP COLUMN accepted');
     raw.execute('ALTER TABLE mitm_modules DROP COLUMN asks_consent');
     raw.execute(
@@ -1040,11 +1026,11 @@ void main() {
           module.name: (module.asksConsent, module.accepted),
       },
       {
-        'Scripts': (false, true),
-        'Plain': (false, null),
+        'Scripts': (true, true),
+        'Plain': (true, true),
         'Network': (true, true),
-        'Off': (false, false),
-        'Missing': (true, null),
+        'Off': (true, false),
+        'Missing': (true, true),
         'Broken': (true, false),
       },
     );

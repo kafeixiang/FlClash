@@ -1,7 +1,3 @@
-import 'dart:io' show InternetAddress, InternetAddressType;
-
-import 'package:fl_clash/common/cidr.dart';
-
 enum MitmNetworkKey {
   nameserver('nameserver'),
   defaultNameserver('default-nameserver'),
@@ -153,25 +149,6 @@ class MitmNetwork {
     );
   }
 
-  void applyToDns(Map<String, dynamic> dns) {
-    for (final key in const [
-      MitmNetworkKey.nameserver,
-      MitmNetworkKey.defaultNameserver,
-      MitmNetworkKey.fakeIpFilter,
-    ]) {
-      if (editOf(key) case final edit?) {
-        dns[key.path] = edit.applyTo(_listOf(dns[key.path]));
-      }
-    }
-    if (nameserverPolicy.isNotEmpty) {
-      dns[MitmNetworkKey.nameserverPolicy.path] = {
-        if (dns[MitmNetworkKey.nameserverPolicy.path] case final Map policy)
-          ...policy.cast<String, dynamic>(),
-        ...nameserverPolicy,
-      };
-    }
-  }
-
   /// Included routes only widen a list that names any: an empty one already
   /// routes everything, and Surge adds them beside the default route.
   void applyToTun(Map tun) {
@@ -239,44 +216,4 @@ class MitmNetworkChange {
     MitmNetworkKey.hosts => later.hosts.containsKey(entry),
     _ => later.editOf(key)?.replace ?? false,
   };
-}
-
-final _ipWithPort = RegExp(r'^\[?([0-9a-fA-F:.]+)\]?(?::\d{1,5})?$');
-final _dnsScheme = RegExp(
-  r'^(?:udp|tcp|tls|https|http|quic|system|dhcp|rcode)://\S+$',
-);
-
-String? mitmDnsServer(String server) {
-  final value = server.trim();
-  if (value == 'system' || value == 'syslib') {
-    return 'system://';
-  }
-  if (value.startsWith('h3://')) {
-    final url = 'https://${value.substring('h3://'.length)}';
-    return url.contains('#') ? '$url&h3=true' : '$url#h3=true';
-  }
-  if (_dnsScheme.hasMatch(value)) {
-    return value;
-  }
-  final address = _ipWithPort.firstMatch(value)?.group(1);
-  return address != null && InternetAddress.tryParse(address) != null
-      ? value
-      : null;
-}
-
-bool isMitmPlainDnsServer(String server) =>
-    server == 'system://' || _ipWithPort.hasMatch(server);
-
-/// A route Surge, Loon or Stash writes as an address alone reads as a host.
-String? mitmRoute(String route) {
-  final value = route.trim();
-  if (isCidr(value)) {
-    return value;
-  }
-  final address = InternetAddress.tryParse(value);
-  if (address == null) {
-    return null;
-  }
-  final bits = address.type == InternetAddressType.IPv4 ? 32 : 128;
-  return '$value/$bits';
 }

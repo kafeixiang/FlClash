@@ -3,10 +3,8 @@ import 'dart:math' as math;
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
-import 'package:fl_clash/features/features.dart';
 import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
-import 'package:fl_clash/providers/mitm.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -744,26 +742,6 @@ class _StatusCard extends ConsumerWidget {
     unawaited(action.installUpdate());
   }
 
-  /// Asks module by module, each as it stands when its turn comes, until the
-  /// card goes or a prompt is dismissed.
-  Future<void> _reviewModules(BuildContext context, WidgetRef ref) async {
-    final ids = [
-      for (final module in ref.read(mitmModulesToAgreeProvider)) module.id,
-    ];
-    for (final id in ids) {
-      if (!context.mounted) {
-        return;
-      }
-      final module = ref
-          .read(mitmModulesToAgreeProvider)
-          .where((item) => item.id == id)
-          .firstOrNull;
-      if (module != null && !await answerMitmModule(ref, module)) {
-        return;
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = context.colorScheme;
@@ -778,14 +756,12 @@ class _StatusCard extends ConsumerWidget {
             stopDownload: action.cancelUpdateDownload,
             install: () => _install(context, ref),
             discard: () => unawaited(action.discardUpdate()),
-            reviewModules: () => unawaited(_reviewModules(context, ref)),
           )
         : (
             restartCore: _inert,
             stopDownload: _inert,
             install: _inert,
             discard: _inert,
-            reviewModules: _inert,
           );
     final (
       tint,
@@ -841,17 +817,6 @@ class _StatusCard extends ConsumerWidget {
         appLocalizations.installUpdate,
         effects.install,
         (colorScheme.success, colorScheme.onSuccess),
-      ),
-      MitmConsentStatus(:final names) => (
-        colorScheme.warningContainer,
-        _ConsentHero(names: names),
-        appLocalizations.mitmModulesTurnedOff,
-        names.length == 1
-            ? appLocalizations.mitmModuleTurnedOffDesc(names.single)
-            : appLocalizations.mitmModulesTurnedOffDesc(names.length),
-        appLocalizations.view,
-        effects.reviewModules,
-        (colorScheme.warning, colorScheme.onWarning),
       ),
     };
     final ask = switch (_confirmOf(status)) {
@@ -1260,13 +1225,11 @@ class _BadgeHero extends StatelessWidget {
     required this.glyph,
     required this.glyphColor,
     required this.chips,
-    this.fill,
   });
 
   final Color color;
   final Glyph glyph;
   final Color glyphColor;
-  final double? fill;
   final List<Widget> chips;
 
   @override
@@ -1286,12 +1249,7 @@ class _BadgeHero extends StatelessWidget {
                   shape: AppShape.circle,
                 ),
                 child: Center(
-                  child: GlyphIcon(
-                    glyph,
-                    size: 28,
-                    fill: fill,
-                    color: glyphColor,
-                  ),
+                  child: GlyphIcon(glyph, size: 28, color: glyphColor),
                 ),
               ),
             ),
@@ -1377,30 +1335,6 @@ class _ReadyHero extends StatelessWidget {
             onPressed: onDiscard,
           ),
         ),
-      ],
-    );
-  }
-}
-
-class _ConsentHero extends StatelessWidget {
-  const _ConsentHero({required this.names});
-
-  static const _shownNames = 2;
-
-  final List<String> names;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = context.colorScheme;
-    final rest = names.length - _shownNames;
-    return _BadgeHero(
-      color: colorScheme.warning,
-      glyph: AppGlyphs.puzzle,
-      glyphColor: colorScheme.onWarning,
-      fill: 1,
-      chips: [
-        for (final text in [...names.take(_shownNames), if (rest > 0) '+$rest'])
-          Flexible(child: _HeroChip(text, color: colorScheme.onSurfaceVariant)),
       ],
     );
   }

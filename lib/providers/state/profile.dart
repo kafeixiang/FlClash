@@ -111,13 +111,6 @@ Future<SetupState> setupState(Ref ref, int? profileId) async {
   final profileType = profile?.type ?? ProfileType.file;
   final overrides = ref.watch(profileOverridesProvider(profileId));
   final allProfileProviders = ref.watch(profileProvidersProvider);
-  final mitmModules =
-      rsFeature &&
-          ref.watch(
-            patchClashConfigProvider.select((state) => state.mitm.enable),
-          )
-      ? ref.watch(mitmModulesProvider.future)
-      : null;
   List<ProxyGroup> proxyGroups = [];
   List<Rule> rules = [];
   List<Rule> addedRules = [];
@@ -144,9 +137,6 @@ Future<SetupState> setupState(Ref ref, int? profileId) async {
     }
   }
   return SetupState(
-    mitmModules: mitmModules == null
-        ? const []
-        : await mitmModuleSources(await mitmModules),
     clashProviders: clashProviders,
     profileProviders: profileProviders,
     appProxies: appProxies,
@@ -161,31 +151,6 @@ Future<SetupState> setupState(Ref ref, int? profileId) async {
     overrides: overrides,
     exitTargets: profile?.exitTargets ?? const {},
   );
-}
-
-/// A module whose content is not on disk yet adds nothing until it downloads.
-Future<List<MitmModuleSource>> mitmModuleSources(
-  Iterable<MitmModule> modules,
-) async {
-  final directory = await appPath.mitmModulesDirPath;
-  final sources = <MitmModuleSource>[];
-  for (final module in modules) {
-    if (!module.enabled) {
-      continue;
-    }
-    final file = File(join(directory, module.fileName));
-    if (!await file.exists()) {
-      continue;
-    }
-    sources.add(
-      MitmModuleSource(
-        content: await file.readAsString(),
-        arguments: module.arguments,
-        resources: module.resources,
-      ),
-    );
-  }
-  return sources;
 }
 
 typedef _CustomSetupRead = ({

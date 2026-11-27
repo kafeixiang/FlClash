@@ -1,37 +1,20 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/mitm_body.dart';
 import 'package:fl_clash/common/mitm_export.dart';
-import 'package:fl_clash/common/mitm_module.dart';
-import 'package:fl_clash/features/mitm/module_editor.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/core.dart';
-import 'package:fl_clash/providers/database.dart';
 import 'package:fl_clash/providers/mitm.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/foundation.dart' show compute;
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' show join;
 
-/// The modules the user wrote, which a rule can be added to.
-List<MitmModule> watchLocalMitmModules(WidgetRef ref) => ref.watch(
-  mitmModulesProvider.select(
-    (state) => [
-      for (final module in state.value ?? const <MitmModule>[])
-        if (!module.isRemote) module,
-    ],
-  ),
-);
-
-/// Copies a request, exports it, or writes a rule for it into one of the
-/// [modules] the user wrote, or a new one. A list knows only a summary of each
-/// request, so [load] reads the rest when an item is picked.
+/// Copies or exports a request. A list knows only a summary of each request,
+/// so [load] reads the rest when an item is picked.
 List<PopupMenuItem> mitmExchangeMenuItems(
   BuildContext context,
   WidgetRef ref, {
@@ -39,7 +22,6 @@ List<PopupMenuItem> mitmExchangeMenuItems(
   required bool pending,
   required int status,
   required int responseSize,
-  required List<MitmModule> modules,
   required Future<MitmExchange?> Function() load,
 }) {
   final appLocalizations = context.appLocalizations;
@@ -53,18 +35,6 @@ List<PopupMenuItem> mitmExchangeMenuItems(
     }
     await action(exchange);
   }
-
-  List<PopupMenuItem> targets(
-    Future<void> Function(MitmModule? module) addTo,
-  ) => [
-    PopupMenuItem(
-      glyph: AppGlyphs.add,
-      label: appLocalizations.mitmNewModule,
-      onPressed: () => addTo(null),
-    ),
-    for (final module in modules)
-      PopupMenuItem(label: module.name, onPressed: () => addTo(module)),
-  ];
 
   return [
     PopupMenuItem(
@@ -116,36 +86,6 @@ List<PopupMenuItem> mitmExchangeMenuItems(
       label: appLocalizations.exportHar,
       onPressed: () => withExchange((exchange) => _exportHar(ref, exchange)),
     ),
-    PopupMenuItem(
-      glyph: AppGlyphs.block,
-      label: appLocalizations.mitmAddRejectRule,
-      section: const PopupMenuSection(),
-      subItems: targets(
-        (module) => withExchange(
-          (exchange) => _addRule(
-            context,
-            ref,
-            module,
-            mitmUrlRewriteSection,
-            mitmRejectLine(
-              exchange.originalUrl.isEmpty
-                  ? exchange.url
-                  : exchange.originalUrl,
-            ),
-          ),
-        ),
-      ),
-    ),
-    if (!pending && status != 0)
-      PopupMenuItem(
-        glyph: AppGlyphs.swap,
-        label: appLocalizations.mitmAddMapLocalRule,
-        subItems: targets(
-          (module) => withExchange(
-            (exchange) => _addMapLocal(context, ref, exchange, module),
-          ),
-        ),
-      ),
   ];
 }
 
@@ -243,76 +183,4 @@ Future<void> _exportHar(WidgetRef ref, MitmExchange exchange) async {
       dialogs.showBanner(appLocalizations.exportSuccess);
     }
   }, title: appLocalizations.exportHar);
-}
-
-Future<void> _addMapLocal(
-  BuildContext context,
-  WidgetRef ref,
-  MitmExchange exchange,
-  MitmModule? module,
-) async {
-  final body = await globalState.safeRun(
-    () => _body(ref, exchange, true),
-    title: currentAppLocalizations.mitmAddMapLocalRule,
-  );
-  final bytes = body == null || body.truncated || body.encoding.isNotEmpty
-      ? const <int>[]
-      : base64Decode(body.data);
-  final file = bytes.isEmpty
-      ? null
-      : mitmAttachmentName(
-          exchange.url,
-          module == null ? const [] : mitmAttachments(module).keys,
-        );
-  if (!context.mounted) {
-    return;
-  }
-  await _addRule(
-    context,
-    ref,
-    module,
-    mitmMapLocalSection,
-    mitmMapLocalLine(
-      exchange.url,
-      file: file,
-      status: exchange.status,
-      contentType: mitmHeaderValue(exchange.responseHeader, 'Content-Type'),
-    ),
-    attachments: {?file: bytes},
-  );
-}
-
-Future<void> _addRule(
-  BuildContext context,
-  WidgetRef ref,
-  MitmModule? module,
-  String section,
-  String line, {
-  Map<String, List<int>> attachments = const {},
-}) async {
-  if (module != null) {
-    final text = await globalState.safeRun(
-      () async => File(
-        join(await appPath.mitmModulesDirPath, module.fileName),
-      ).readAsString(),
-    );
-    if (text == null) {
-      return;
-    }
-    if (mitmAddLine(text, section, line) == null) {
-      await Clipboard.setData(ClipboardData(text: line));
-      dialogs.showBanner(currentAppLocalizations.mitmRuleCopiedForStash);
-      return;
-    }
-  }
-  if (!context.mounted) {
-    return;
-  }
-  await openMitmModuleEditor(
-    context,
-    ref,
-    module: module,
-    edit: (text) => mitmAddLine(text, section, line) ?? text,
-    attachments: attachments,
-  );
 }
