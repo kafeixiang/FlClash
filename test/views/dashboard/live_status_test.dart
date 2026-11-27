@@ -5,6 +5,7 @@ import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/dashboard/widgets/live_status.dart';
+import 'package:fl_clash/views/dashboard/widgets/live_status_deck.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -86,6 +87,39 @@ void main() {
   Finder badge(String label) => find.byWidgetPredicate(
     (widget) => widget is Semantics && widget.properties.label == label,
   );
+
+  testWidgets('the developer preview holds one card of every look', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: TestApp(
+          locale: const Locale('en'),
+          child: HostScaffold(
+            body: Builder(
+              builder: (context) => GestureDetector(
+                onTap: () => showLiveStatusPreview(context),
+                child: const Text('Preview'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Preview'));
+    await settle(tester);
+
+    final deck = tester.widget<LiveStatusDeck>(find.byType(LiveStatusDeck));
+    expect(
+      [for (final status in deck.statuses!) status.key],
+      ['stopped', 'starting', 'ready', 'downloading', 'running'],
+    );
+    expect(front('Core stopped'), findsOneWidget);
+  });
 
   testWidgets('is gone while nothing is happening', (tester) async {
     await pumpButton(tester);

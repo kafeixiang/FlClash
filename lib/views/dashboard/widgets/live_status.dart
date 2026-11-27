@@ -1,10 +1,8 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
-import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -15,9 +13,8 @@ import 'package:prism_ui/prism_ui.dart';
 import 'live_status_deck.dart';
 import 'status_badge.dart';
 
-/// What is happening now and still needs the user: one card each in the deck,
-/// in this order of importance.
-sealed class LiveStatus {
+/// What is happening now and still needs the user: one card each in the deck.
+abstract class LiveStatus {
   const LiveStatus({this.preview});
 
   /// Set on a card the developer page shows, which may share its kind with
@@ -25,21 +22,79 @@ sealed class LiveStatus {
   final String? preview;
 
   Object get key => preview ?? runtimeType;
+
+  /// What the bar button keeps its look for while the status changes.
+  Object get pillKind => key;
+
+  bool get confirms => false;
+
+  LiveStatusPill pillOf(BuildContext context);
+
+  String? pillNumber(int count) => count > 1 ? '$count' : null;
+
+  LiveStatusCard cardOf(
+    BuildContext context,
+    WidgetRef ref,
+    LiveStatusCardScope scope,
+  );
 }
 
-/// The core's own phase. Starting and stopped lead the deck; a running core
-/// is only there to reach its restart, so it comes last.
-final class CoreLiveStatus extends LiveStatus {
-  const CoreLiveStatus(this.phase, {super.preview});
+typedef LiveStatusPill = ({
+  Color? fill,
+  Color? content,
+  String label,
+  Widget glyph,
+});
 
-  final CoreStatus phase;
+typedef LiveStatusAction = ({
+  String label,
+  VoidCallback onPressed,
+  Color background,
+  Color foreground,
+});
+
+typedef LiveStatusAsk = ({
+  String title,
+  String body,
+  String label,
+  VoidCallback run,
+});
+
+typedef LiveStatusCard = ({
+  Color tint,
+  Widget hero,
+  String title,
+  String body,
+  LiveStatusAction? action,
+  LiveStatusAsk? ask,
+});
+
+class LiveStatusCardScope {
+  const LiveStatusCardScope({
+    required this.live,
+    required this.ask,
+    required this.neutral,
+  });
+
+  final bool live;
+
+  final VoidCallback ask;
+
+  final Color neutral;
+
+  VoidCallback effect(VoidCallback run) => live ? run : () {};
 }
 
-final class UpdateStatus extends LiveStatus {
-  const UpdateStatus(this.download, {super.preview});
+typedef LiveStatusSource = ({
+  List<LiveStatus> Function(WidgetRef ref, {required bool separateCore}) watch,
+  List<LiveStatus> previews,
+});
 
-  final UpdateDownload download;
-}
+/// In the deck's order; a running core in its own process always comes last.
+const liveStatusSources = <LiveStatusSource>[
+  (watch: watchCoreStatuses, previews: coreStatusPreviews),
+  (watch: watchUpdateStatuses, previews: updateStatusPreviews),
+];
 
 bool _isRunningCore(LiveStatus status) =>
     status is CoreLiveStatus && status.phase == CoreStatus.connected;
@@ -51,13 +106,9 @@ List<LiveStatus> watchLiveStatuses(
   required bool separateCore,
 }) {
   final core = ref.watch(heldCoreStatusProvider);
-  final download = ref.watch(updateDownloadStateProvider);
   return [
-    if (core == CoreStatus.disconnected ||
-        separateCore && core == CoreStatus.connecting)
-      CoreLiveStatus(core),
-    if (download is UpdateReady) UpdateStatus(download),
-    if (download is UpdateDownloading) UpdateStatus(download),
+    for (final source in liveStatusSources)
+      ...source.watch(ref, separateCore: separateCore),
     if (separateCore && core == CoreStatus.connected)
       const CoreLiveStatus(CoreStatus.connected),
   ];
@@ -69,8 +120,6 @@ void showLiveStatusPreview(BuildContext context) {
   final overlay = navigator.overlay!.context.findRenderObject()! as RenderBox;
   final top = MediaQuery.paddingOf(context).top;
   final anchor = Rect.fromLTWH(overlay.size.width - 60, top + 8, 44, 44);
-  const tag = 'v9.9.9';
-  const mb = 1024 * 1024;
   unawaited(
     navigator.push(
       LiveStatusRoute(
@@ -78,15 +127,9 @@ void showLiveStatusPreview(BuildContext context) {
         separateCore: true,
         barrierColor: context.colorScheme.alertScrim,
         barrierLabel: context.appLocalizations.close,
-        statuses: const [
-          CoreLiveStatus(CoreStatus.disconnected, preview: 'stopped'),
-          CoreLiveStatus(CoreStatus.connecting, preview: 'starting'),
-          UpdateStatus(UpdateReady(tag, ''), preview: 'ready'),
-          UpdateStatus(
-            UpdateDownloading(tag, received: 18 * mb, total: 43 * mb),
-            preview: 'downloading',
-          ),
-          CoreLiveStatus(CoreStatus.connected, preview: 'running'),
+        statuses: [
+          for (final source in liveStatusSources) ...source.previews,
+          const CoreLiveStatus(CoreStatus.connected, preview: 'running'),
         ],
       ),
     ),
@@ -134,7 +177,7 @@ class LiveStatusButton extends ConsumerWidget {
           onPressed: () => _open(context),
         ),
         _ => _LiveStatusPill(
-          key: ValueKey(_pillKindOf(top)),
+          key: ValueKey(top.pillKind),
           status: top,
           count: statuses.where((it) => !_isRunningCore(it)).length,
           onPressed: () => _open(context),
@@ -143,12 +186,6 @@ class LiveStatusButton extends ConsumerWidget {
     );
   }
 }
-
-Object _pillKindOf(LiveStatus status) => switch (status) {
-  UpdateStatus(download: UpdateReady()) => UpdateReady,
-  CoreLiveStatus(:final phase) => phase,
-  _ => status.key,
-};
 
 class _RunningCoreButton extends StatelessWidget {
   const _RunningCoreButton({super.key, required this.onPressed});
@@ -188,56 +225,12 @@ class _LiveStatusPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
-    final colorScheme = context.colorScheme;
-    final (fill, content) = switch (status) {
-      CoreLiveStatus(phase: CoreStatus.disconnected) => (
-        colorScheme.errorContainer,
-        colorScheme.onErrorContainer,
-      ),
-      UpdateStatus(download: UpdateReady()) => (
-        colorScheme.successContainer,
-        colorScheme.onSuccessContainer,
-      ),
-      _ => (null, null),
-    };
-    final label = switch (status) {
-      CoreLiveStatus(phase: CoreStatus.disconnected) =>
-        appLocalizations.coreStopped,
-      CoreLiveStatus() => appLocalizations.connecting,
-      UpdateStatus(download: UpdateReady()) => appLocalizations.updateReady,
-      UpdateStatus() => appLocalizations.downloadingUpdate,
-    };
-    final iconSize = globalState.measure.textHeight(AppTextStyle.subheadline);
+    final (:fill, :content, :label, :glyph) = status.pillOf(context);
     final icon = SizedBox.square(
-      dimension: iconSize,
-      child: switch (status) {
-        CoreLiveStatus(phase: CoreStatus.disconnected) => const GlyphIcon(
-          AppGlyphs.error,
-          fill: 1,
-        ),
-        CoreLiveStatus() => Builder(
-          builder: (context) =>
-              ActivityIndicator(color: IconTheme.of(context).color),
-        ),
-        UpdateStatus(download: UpdateReady()) => const GlyphIcon(
-          AppGlyphs.checkCircle,
-          fill: 1,
-        ),
-        UpdateStatus(
-          download: UpdateDownloading(:final received, :final total),
-        ) =>
-          _PillProgressRing(value: total > 0 ? received / total : null),
-      },
+      dimension: globalState.measure.textHeight(AppTextStyle.subheadline),
+      child: glyph,
     );
-    final shown = switch (status) {
-      UpdateStatus(download: UpdateReady()) => '100%',
-      UpdateStatus(
-        download: UpdateDownloading(:final received, :final total),
-      ) =>
-        total > 0 ? '${received * 100 ~/ total}%' : received.traffic.show,
-      _ when count > 1 => '$count',
-      _ => null,
-    };
+    final shown = status.pillNumber(count);
     final style = statusBadgeStyle(
       context,
       background: fill,
@@ -270,50 +263,4 @@ class _LiveStatusPill extends StatelessWidget {
             ),
     );
   }
-}
-
-class _PillProgressRing extends StatelessWidget {
-  const _PillProgressRing({required this.value});
-
-  final double? value;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = IconTheme.of(context).color ?? context.colorScheme.onPrimary;
-    return CustomPaint(
-      painter: _RingPainter(value: value ?? 0, color: color),
-    );
-  }
-}
-
-class _RingPainter extends CustomPainter {
-  const _RingPainter({required this.value, required this.color});
-
-  final double value;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final stroke = size.shortestSide * 0.14;
-    final rect = (Offset.zero & size).deflate(stroke / 2 + 1);
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round
-      ..color = color.withValues(alpha: 0.3);
-    canvas.drawOval(rect, paint);
-    if (value > 0) {
-      canvas.drawArc(
-        rect,
-        -math.pi / 2,
-        math.pi * 2 * value.clamp(0, 1),
-        false,
-        paint..color = color,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_RingPainter oldDelegate) =>
-      oldDelegate.value != value || oldDelegate.color != color;
 }

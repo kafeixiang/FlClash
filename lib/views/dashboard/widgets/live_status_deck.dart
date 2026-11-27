@@ -21,7 +21,7 @@ const _cardHeight = 300.0;
 const _cardSize = Size(320, _cardHeight);
 const _cardInset = 8.0;
 const _heroHeight = 156.0;
-const _heroCorner = AppCorner.alert - _cardInset;
+const liveStatusHeroCorner = AppCorner.alert - _cardInset;
 const _actionHeight = 44.0;
 const _textTop = 12.0;
 const _actionBottom = 4.0;
@@ -284,7 +284,7 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
       return;
     }
     if (_askKey != null &&
-        !statuses.any((it) => it.key == _askKey && _confirmOf(it) != null)) {
+        !statuses.any((it) => it.key == _askKey && it.confirms)) {
       _askKey = null;
       _asking.value = 0;
     }
@@ -696,15 +696,6 @@ String _readyTip(AppLocalizations appLocalizations) => system.isDesktop
     ? '${appLocalizations.updateReadyTip}\n${appLocalizations.updateRestartTip}'
     : appLocalizations.updateReadyTip;
 
-/// An action the card asks about in place before it runs.
-enum _Confirm { forceRestart, stopDownload }
-
-_Confirm? _confirmOf(LiveStatus status) => switch (status) {
-  CoreLiveStatus(phase: CoreStatus.connected) => _Confirm.forceRestart,
-  UpdateStatus(download: UpdateDownloading()) => _Confirm.stopDownload,
-  _ => null,
-};
-
 void _inert() {}
 
 class _StatusCard extends ConsumerWidget {
@@ -728,116 +719,25 @@ class _StatusCard extends ConsumerWidget {
 
   final VoidCallback onUnask;
 
-  Future<void> _restartCore(CoreAction core) async {
-    try {
-      await core.restartCore();
-    } catch (error) {
-      dialogs.showBanner(error.toString(), level: BannerLevel.error);
-    }
-  }
-
-  void _install(BuildContext context, WidgetRef ref) {
-    final action = ref.read(commonActionProvider.notifier);
-    Navigator.of(context).pop();
-    unawaited(action.installUpdate());
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = context.colorScheme;
     final appLocalizations = context.appLocalizations;
-    final action = ref.read(commonActionProvider.notifier);
     final level = SurfaceLevel.floatingOf(colorScheme);
     final neutral = level.next.colorOf(colorScheme);
-    final core = ref.read(coreActionProvider.notifier);
-    final effects = status.preview == null
-        ? (
-            restartCore: () => unawaited(_restartCore(core)),
-            stopDownload: action.cancelUpdateDownload,
-            install: () => _install(context, ref),
-            discard: () => unawaited(action.discardUpdate()),
-          )
-        : (
-            restartCore: _inert,
-            stopDownload: _inert,
-            install: _inert,
-            discard: _inert,
-          );
-    final (
-      tint,
-      hero,
-      title,
-      body,
-      actionLabel,
-      onAction,
-      actionColors,
-    ) = switch (status) {
-      CoreLiveStatus(phase: CoreStatus.disconnected) => (
-        colorScheme.errorContainer,
-        const _CoreHero(CoreStatus.disconnected),
-        appLocalizations.coreStopped,
-        (status.preview == null ? ref.watch(coreStopReasonProvider) : null) ??
-            appLocalizations.coreStoppedDesc,
-        appLocalizations.restartCore,
-        effects.restartCore,
-        (colorScheme.error, colorScheme.onError),
+    final (:tint, :hero, :title, :body, :action, :ask) = status.cardOf(
+      context,
+      ref,
+      LiveStatusCardScope(
+        live: status.preview == null,
+        ask: onAsk,
+        neutral: neutral,
       ),
-      CoreLiveStatus(phase: CoreStatus.connecting) => (
-        colorScheme.primaryContainer,
-        const _CoreHero(CoreStatus.connecting),
-        appLocalizations.coreStarting,
-        appLocalizations.coreStartingDesc,
-        null,
-        null,
-        null,
-      ),
-      CoreLiveStatus() => (
-        neutral,
-        const _CoreHero(CoreStatus.connected),
-        appLocalizations.coreRunning,
-        appLocalizations.coreRunningDesc,
-        appLocalizations.forceRestartCore,
-        onAsk,
-        (neutral, colorScheme.onSurface),
-      ),
-      UpdateStatus(download: final UpdateDownloading download) => (
-        colorScheme.primaryContainer,
-        _DownloadHero(download: download),
-        appLocalizations.downloadingUpdate,
-        _progressText(download),
-        appLocalizations.cancel,
-        onAsk,
-        (neutral, colorScheme.onSurface),
-      ),
-      UpdateStatus(download: final UpdateReady download) => (
-        colorScheme.successContainer,
-        _ReadyHero(tag: download.tag, onDiscard: effects.discard),
-        appLocalizations.updateReady,
-        _readyTip(appLocalizations),
-        appLocalizations.installUpdate,
-        effects.install,
-        (colorScheme.success, colorScheme.onSuccess),
-      ),
-    };
-    final ask = switch (_confirmOf(status)) {
-      _Confirm.forceRestart => (
-        title: appLocalizations.forceRestartCoreAsk,
-        body: appLocalizations.forceRestartCoreAskDesc,
-        label: appLocalizations.restart,
-        run: effects.restartCore,
-      ),
-      _Confirm.stopDownload => (
-        title: appLocalizations.stopUpdateDownloadTip,
-        body: appLocalizations.stopUpdateDownloadDesc,
-        label: appLocalizations.stopDownload,
-        run: effects.stopDownload,
-      ),
-      null => null,
-    };
+    );
     final heroBox = DecoratedBox(
       decoration: ShapeDecoration(
         color: tint,
-        shape: AppShape.all(_heroCorner),
+        shape: AppShape.all(liveStatusHeroCorner),
       ),
       child: hero,
     );
@@ -875,16 +775,16 @@ class _StatusCard extends ConsumerWidget {
           tapTargetSize: TapTargetSize.shrinkWrap,
           shape: AppShape.full,
         );
-    final button = actionLabel != null && actionColors != null
-        ? FilledButton(
-            onPressed: onAction,
-            style: buttonStyle(actionColors.$1, actionColors.$2),
+    final button = action == null
+        ? null
+        : FilledButton(
+            onPressed: action.onPressed,
+            style: buttonStyle(action.background, action.foreground),
             child: AnimatedSwitcher(
               duration: _labelFade,
-              child: Text(actionLabel, key: ValueKey(actionLabel)),
+              child: Text(action.label, key: ValueKey(action.label)),
             ),
-          )
-        : null;
+          );
     final askButtons = ask == null
         ? null
         : Row(
@@ -976,6 +876,277 @@ class _StatusCard extends ConsumerWidget {
 
 /// The app and the core, joined by what lies between them now: a broken line
 /// when the core stopped, a spinner while it starts, a line once it runs.
+/// The core's own phase. Starting and stopped lead the deck; a running core
+/// is only there to reach its restart, so it comes last.
+final class CoreLiveStatus extends LiveStatus {
+  const CoreLiveStatus(this.phase, {super.preview});
+
+  final CoreStatus phase;
+
+  @override
+  Object get pillKind => phase;
+
+  @override
+  bool get confirms => phase == CoreStatus.connected;
+
+  @override
+  LiveStatusPill pillOf(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    final appLocalizations = context.appLocalizations;
+    return phase == CoreStatus.disconnected
+        ? (
+            fill: colorScheme.errorContainer,
+            content: colorScheme.onErrorContainer,
+            label: appLocalizations.coreStopped,
+            glyph: const GlyphIcon(AppGlyphs.error, fill: 1),
+          )
+        : (
+            fill: null,
+            content: null,
+            label: appLocalizations.connecting,
+            glyph: Builder(
+              builder: (context) =>
+                  ActivityIndicator(color: IconTheme.of(context).color),
+            ),
+          );
+  }
+
+  @override
+  LiveStatusCard cardOf(
+    BuildContext context,
+    WidgetRef ref,
+    LiveStatusCardScope scope,
+  ) {
+    final colorScheme = context.colorScheme;
+    final appLocalizations = context.appLocalizations;
+    final core = ref.read(coreActionProvider.notifier);
+    final restart = scope.effect(() => unawaited(_restartCore(core)));
+    return switch (phase) {
+      CoreStatus.disconnected => (
+        tint: colorScheme.errorContainer,
+        hero: const _CoreHero(CoreStatus.disconnected),
+        title: appLocalizations.coreStopped,
+        body:
+            (preview == null ? ref.watch(coreStopReasonProvider) : null) ??
+            appLocalizations.coreStoppedDesc,
+        action: (
+          label: appLocalizations.restartCore,
+          onPressed: restart,
+          background: colorScheme.error,
+          foreground: colorScheme.onError,
+        ),
+        ask: null,
+      ),
+      CoreStatus.connecting => (
+        tint: colorScheme.primaryContainer,
+        hero: const _CoreHero(CoreStatus.connecting),
+        title: appLocalizations.coreStarting,
+        body: appLocalizations.coreStartingDesc,
+        action: null,
+        ask: null,
+      ),
+      CoreStatus.connected => (
+        tint: scope.neutral,
+        hero: const _CoreHero(CoreStatus.connected),
+        title: appLocalizations.coreRunning,
+        body: appLocalizations.coreRunningDesc,
+        action: (
+          label: appLocalizations.forceRestartCore,
+          onPressed: scope.ask,
+          background: scope.neutral,
+          foreground: colorScheme.onSurface,
+        ),
+        ask: (
+          title: appLocalizations.forceRestartCoreAsk,
+          body: appLocalizations.forceRestartCoreAskDesc,
+          label: appLocalizations.restart,
+          run: restart,
+        ),
+      ),
+    };
+  }
+
+  static Future<void> _restartCore(CoreAction core) async {
+    try {
+      await core.restartCore();
+    } catch (error) {
+      dialogs.showBanner(error.toString(), level: BannerLevel.error);
+    }
+  }
+}
+
+/// A stopped core, and one starting where the user can watch it start; a
+/// running one is the deck's own last card.
+List<LiveStatus> watchCoreStatuses(
+  WidgetRef ref, {
+  required bool separateCore,
+}) {
+  final core = ref.watch(heldCoreStatusProvider);
+  return [
+    if (core == CoreStatus.disconnected ||
+        separateCore && core == CoreStatus.connecting)
+      CoreLiveStatus(core),
+  ];
+}
+
+const coreStatusPreviews = <LiveStatus>[
+  CoreLiveStatus(CoreStatus.disconnected, preview: 'stopped'),
+  CoreLiveStatus(CoreStatus.connecting, preview: 'starting'),
+];
+
+final class UpdateStatus extends LiveStatus {
+  const UpdateStatus(this.download, {super.preview});
+
+  final UpdateDownload download;
+
+  @override
+  Object get pillKind => download is UpdateReady ? UpdateReady : key;
+
+  @override
+  bool get confirms => download is UpdateDownloading;
+
+  @override
+  String? pillNumber(int count) => switch (download) {
+    UpdateReady() => '100%',
+    UpdateDownloading(:final received, :final total) =>
+      total > 0 ? '${received * 100 ~/ total}%' : received.traffic.show,
+  };
+
+  @override
+  LiveStatusPill pillOf(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    final appLocalizations = context.appLocalizations;
+    return switch (download) {
+      UpdateReady() => (
+        fill: colorScheme.successContainer,
+        content: colorScheme.onSuccessContainer,
+        label: appLocalizations.updateReady,
+        glyph: const GlyphIcon(AppGlyphs.checkCircle, fill: 1),
+      ),
+      UpdateDownloading(:final received, :final total) => (
+        fill: null,
+        content: null,
+        label: appLocalizations.downloadingUpdate,
+        glyph: _PillProgressRing(value: total > 0 ? received / total : null),
+      ),
+    };
+  }
+
+  @override
+  LiveStatusCard cardOf(
+    BuildContext context,
+    WidgetRef ref,
+    LiveStatusCardScope scope,
+  ) {
+    final colorScheme = context.colorScheme;
+    final appLocalizations = context.appLocalizations;
+    final action = ref.read(commonActionProvider.notifier);
+    return switch (download) {
+      final UpdateDownloading download => (
+        tint: colorScheme.primaryContainer,
+        hero: _DownloadHero(download: download),
+        title: appLocalizations.downloadingUpdate,
+        body: _progressText(download),
+        action: (
+          label: appLocalizations.cancel,
+          onPressed: scope.ask,
+          background: scope.neutral,
+          foreground: colorScheme.onSurface,
+        ),
+        ask: (
+          title: appLocalizations.stopUpdateDownloadTip,
+          body: appLocalizations.stopUpdateDownloadDesc,
+          label: appLocalizations.stopDownload,
+          run: scope.effect(action.cancelUpdateDownload),
+        ),
+      ),
+      final UpdateReady download => (
+        tint: colorScheme.successContainer,
+        hero: _ReadyHero(
+          tag: download.tag,
+          onDiscard: scope.effect(() => unawaited(action.discardUpdate())),
+        ),
+        title: appLocalizations.updateReady,
+        body: _readyTip(appLocalizations),
+        action: (
+          label: appLocalizations.installUpdate,
+          onPressed: scope.effect(() {
+            Navigator.of(context).pop();
+            unawaited(action.installUpdate());
+          }),
+          background: colorScheme.success,
+          foreground: colorScheme.onSuccess,
+        ),
+        ask: null,
+      ),
+    };
+  }
+}
+
+List<LiveStatus> watchUpdateStatuses(
+  WidgetRef ref, {
+  required bool separateCore,
+}) {
+  final download = ref.watch(updateDownloadStateProvider);
+  return [if (download != null) UpdateStatus(download)];
+}
+
+const updateStatusPreviews = <LiveStatus>[
+  UpdateStatus(UpdateReady('v9.9.9', ''), preview: 'ready'),
+  UpdateStatus(
+    UpdateDownloading('v9.9.9', received: 18 * _mb, total: 43 * _mb),
+    preview: 'downloading',
+  ),
+];
+
+const _mb = 1024 * 1024;
+
+class _PillProgressRing extends StatelessWidget {
+  const _PillProgressRing({required this.value});
+
+  final double? value;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = IconTheme.of(context).color ?? context.colorScheme.onPrimary;
+    return CustomPaint(
+      painter: _RingPainter(value: value ?? 0, color: color),
+    );
+  }
+}
+
+class _RingPainter extends CustomPainter {
+  const _RingPainter({required this.value, required this.color});
+
+  final double value;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final stroke = size.shortestSide * 0.14;
+    final rect = (Offset.zero & size).deflate(stroke / 2 + 1);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.round
+      ..color = color.withValues(alpha: 0.3);
+    canvas.drawOval(rect, paint);
+    if (value > 0) {
+      canvas.drawArc(
+        rect,
+        -math.pi / 2,
+        math.pi * 2 * value.clamp(0, 1),
+        false,
+        paint..color = color,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter oldDelegate) =>
+      oldDelegate.value != value || oldDelegate.color != color;
+}
+
 class _CoreHero extends StatelessWidget {
   const _CoreHero(this.phase);
 
@@ -1219,17 +1390,20 @@ class _TicksPainter extends CustomPainter {
       oldDelegate.off != off;
 }
 
-class _BadgeHero extends StatelessWidget {
-  const _BadgeHero({
+class LiveStatusBadgeHero extends StatelessWidget {
+  const LiveStatusBadgeHero({
+    super.key,
     required this.color,
     required this.glyph,
     required this.glyphColor,
     required this.chips,
+    this.fill,
   });
 
   final Color color;
   final Glyph glyph;
   final Color glyphColor;
+  final double? fill;
   final List<Widget> chips;
 
   @override
@@ -1249,7 +1423,12 @@ class _BadgeHero extends StatelessWidget {
                   shape: AppShape.circle,
                 ),
                 child: Center(
-                  child: GlyphIcon(glyph, size: 28, color: glyphColor),
+                  child: GlyphIcon(
+                    glyph,
+                    size: 28,
+                    fill: fill,
+                    color: glyphColor,
+                  ),
                 ),
               ),
             ),
@@ -1261,8 +1440,13 @@ class _BadgeHero extends StatelessWidget {
   }
 }
 
-class _HeroChip extends StatelessWidget {
-  const _HeroChip(this.text, {required this.color, this.emphasized = false});
+class LiveStatusHeroChip extends StatelessWidget {
+  const LiveStatusHeroChip(
+    this.text, {
+    super.key,
+    required this.color,
+    this.emphasized = false,
+  });
 
   final String text;
   final Color color;
@@ -1305,12 +1489,12 @@ class _ReadyHero extends StatelessWidget {
     final colorScheme = context.colorScheme;
     return Stack(
       children: [
-        _BadgeHero(
+        LiveStatusBadgeHero(
           color: colorScheme.success,
           glyph: AppGlyphs.check,
           glyphColor: colorScheme.onSuccess,
           chips: [
-            _HeroChip(
+            LiveStatusHeroChip(
               installedVersionName(globalState.packageInfo.version),
               color: colorScheme.onSurfaceVariant,
             ),
@@ -1319,7 +1503,7 @@ class _ReadyHero extends StatelessWidget {
               size: 16,
               color: colorScheme.onSuccessContainer,
             ),
-            _HeroChip(
+            LiveStatusHeroChip(
               tag.replaceFirst(RegExp('^v'), ''),
               color: colorScheme.success,
               emphasized: true,
