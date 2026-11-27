@@ -18,7 +18,6 @@ file-lines lib/views/config/mitm_modules.dart 1364
 file-lines lib/views/connection/requests.dart 839
 file-lines lib/views/dashboard/widgets/connections_table.dart 935
 file-lines lib/views/dashboard/widgets/current_outbound.dart 1068
-file-lines lib/views/dashboard/widgets/live_status_deck.dart 1742
 file-lines lib/views/dashboard/widgets/service_status.dart 936
 file-lines lib/views/profiles/custom/custom_proxies.dart 1778
 file-lines lib/views/profiles/custom/groups.dart 1452
@@ -41,7 +40,6 @@ fn-lines lib/views/config/dns.dart::_DnsOverrideSpec.fieldOf 158
 fn-lines lib/views/config/mitm_modules.dart::MitmModuleView.build 128
 fn-lines lib/views/dashboard/dashboard.dart::_DesktopDashboard.build 164
 fn-lines lib/views/dashboard/widgets/current_outbound.dart::_CurrentOutboundCardState.build 141
-fn-lines lib/views/dashboard/widgets/live_status_deck.dart::_StatusCard.build 169
 fn-lines lib/views/dashboard/widgets/profiles.dart::ProfilesCard.build 142
 fn-lines lib/views/profiles/custom/custom_proxies.dart::_CustomProxiesViewState.build 127
 fn-lines lib/views/theme.dart::_TextScaleFactorItemState.build 163

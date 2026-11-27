@@ -8,7 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import 'live_status.dart';
-import 'live_status_deck.dart';
+import 'live_status_card.dart';
 
 final class WarningsStatus extends LiveStatus {
   const WarningsStatus(this.items, {super.preview});
