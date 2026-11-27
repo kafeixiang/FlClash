@@ -9,10 +9,20 @@ use crate::service::core::{
 };
 use crate::service::logs::{lock_surviving_poison, log_message, snapshot_logs};
 use crate::service::protocol::{
-    is_allowed_core_address, is_valid_session_id, stop_decision, ErrorDetails, ErrorResponse,
-    PingParams, StartParams, StartResponse, StopDecision, StopParams, StopResponse,
-    MAX_REQUEST_BODY_BYTES, PROTOCOL_VERSION, PROTOCOL_VERSION_HEADER,
+    is_allowed_core_address, is_allowed_host, is_valid_session_id, parse_ping_query, stop_decision,
+    ErrorDetails, ErrorResponse, PingParams, StartParams, StartResponse, StopDecision, StopParams,
+    StopResponse, MAX_REQUEST_BODY_BYTES, PROTOCOL_VERSION, PROTOCOL_VERSION_HEADER,
 };
+use bytes::Bytes;
+use http::header::{self, HeaderName, HeaderValue};
+use http::{Method, Request, StatusCode};
+use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
+use hyper::body::{Body, Incoming};
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::server::graceful::GracefulShutdown;
+use serde::de::DeserializeOwned;
 use serde::Serialize;
 use std::convert::Infallible;
 #[cfg(all(
@@ -20,32 +30,65 @@ use std::convert::Infallible;
     not(target_os = "linux")
 ))]
 use std::future::pending;
+use std::future::Future;
+use std::io::{BufRead, Error};
 #[cfg(not(any(
     all(feature = "windows-service", target_os = "windows"),
     target_os = "linux"
 )))]
-use std::future::Future;
-use std::io::{BufRead, Error};
+use std::net::Ipv4Addr;
 use std::path::PathBuf;
+use std::pin::pin;
+use std::sync::Arc;
+use std::time::Duration;
 use std::{io, thread};
-use warp::http::StatusCode;
-use warp::{Filter, Rejection, Reply};
+use tokio::io::{AsyncRead, AsyncWrite};
+#[cfg(not(any(
+    all(feature = "windows-service", target_os = "windows"),
+    target_os = "linux"
+)))]
+use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
 
 #[cfg(not(any(
     all(feature = "windows-service", target_os = "windows"),
     target_os = "linux"
 )))]
 const LISTEN_PORT: u16 = 47890;
+const MAX_HEADER_BYTES: usize = 16 * 1024;
+const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(5);
+const SHUTDOWN_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
+const MAX_CONCURRENT_CONNECTIONS: usize = 32;
 
-fn json_response<T: Serialize>(value: &T, status: StatusCode) -> warp::reply::Response {
-    warp::reply::with_status(warp::reply::json(value), status).into_response()
+type HttpResponse = http::Response<Full<Bytes>>;
+
+fn text_response(body: impl Into<Bytes>, status: StatusCode) -> HttpResponse {
+    let mut response = http::Response::new(Full::new(body.into()));
+    *response.status_mut() = status;
+    response
+}
+
+fn with_header(mut response: HttpResponse, name: HeaderName, value: &'static str) -> HttpResponse {
+    response
+        .headers_mut()
+        .insert(name, HeaderValue::from_static(value));
+    response
+}
+
+fn json_response<T: Serialize>(value: &T, status: StatusCode) -> HttpResponse {
+    let body = serde_json::to_vec(value).unwrap_or_default();
+    with_header(
+        text_response(body, status),
+        header::CONTENT_TYPE,
+        "application/json",
+    )
 }
 
 fn error_response(
     code: &'static str,
     message: impl Into<String>,
     status: StatusCode,
-) -> warp::reply::Response {
+) -> HttpResponse {
     json_response(
         &ErrorResponse {
             code,
@@ -56,7 +99,7 @@ fn error_response(
     )
 }
 
-fn launch_failure_response(error: &Error) -> warp::reply::Response {
+fn launch_failure_response(error: &Error) -> HttpResponse {
     json_response(
         &ErrorResponse {
             code: "processLaunchFailed",
@@ -69,7 +112,7 @@ fn launch_failure_response(error: &Error) -> warp::reply::Response {
     )
 }
 
-fn start(start_params: StartParams) -> warp::reply::Response {
+fn start(start_params: StartParams) -> HttpResponse {
     if !is_allowed_core_address(&start_params.address) {
         return error_response(
             "invalidRequest",
@@ -93,7 +136,7 @@ fn start(start_params: StartParams) -> warp::reply::Response {
 
 /// Releases the managed Core before anything else, so a request reaching this
 /// point must already be accepted: a rejected one has to leave it running.
-fn launch(start_params: StartParams) -> warp::reply::Response {
+fn launch(start_params: StartParams) -> HttpResponse {
     let mut managed = lock_surviving_poison(&MANAGED_CORE);
     if let Err(error) = release_managed_core(&mut managed) {
         log_message(format!(
@@ -162,7 +205,7 @@ fn launch(start_params: StartParams) -> warp::reply::Response {
     }
 }
 
-fn stop_core(stop_params: StopParams) -> warp::reply::Response {
+fn stop_core(stop_params: StopParams) -> HttpResponse {
     if !is_valid_session_id(&stop_params.session_id) {
         return error_response(
             "invalidRequest",
@@ -212,41 +255,47 @@ fn stop_core(stop_params: StopParams) -> warp::reply::Response {
     }
 }
 
-fn get_logs() -> impl Reply {
-    warp::reply::with_header(
-        warp::reply::with_header(snapshot_logs(), "Content-Type", "text/plain; charset=utf-8"),
-        "Cache-Control",
+fn get_logs() -> HttpResponse {
+    with_header(
+        with_header(
+            text_response(snapshot_logs(), StatusCode::OK),
+            header::CONTENT_TYPE,
+            "text/plain; charset=utf-8",
+        ),
+        header::CACHE_CONTROL,
         "no-store",
     )
 }
 
-fn ping_response(result: Result<PathBuf, Error>) -> warp::reply::Response {
+fn ping_response(result: Result<PathBuf, Error>) -> HttpResponse {
     let (value, status) = match result {
         Ok(path) => (path.to_string_lossy().into_owned(), StatusCode::OK),
         Err(error) => (error.to_string(), StatusCode::CONFLICT),
     };
-    warp::reply::with_header(
-        warp::reply::with_status(value, status),
-        PROTOCOL_VERSION_HEADER,
+    with_header(
+        with_header(
+            text_response(value, status),
+            header::CONTENT_TYPE,
+            "text/plain; charset=utf-8",
+        ),
+        HeaderName::from_static(PROTOCOL_VERSION_HEADER),
         PROTOCOL_VERSION,
     )
-    .into_response()
 }
 
-fn ping_core_sha256_mismatch() -> warp::reply::Response {
-    warp::reply::with_header(
+fn ping_core_sha256_mismatch() -> HttpResponse {
+    with_header(
         error_response(
             "coreSha256Mismatch",
             "Core SHA256 mismatch",
             StatusCode::CONFLICT,
         ),
-        PROTOCOL_VERSION_HEADER,
+        HeaderName::from_static(PROTOCOL_VERSION_HEADER),
         PROTOCOL_VERSION,
     )
-    .into_response()
 }
 
-fn ping(ping_params: PingParams) -> warp::reply::Response {
+fn ping(ping_params: PingParams) -> HttpResponse {
     if ping_params.core_sha256 != EXPECTED_CORE_SHA256 {
         log_message("Helper ping rejected a Core SHA256 mismatch".to_string());
         return ping_core_sha256_mismatch();
@@ -259,177 +308,283 @@ fn ping(ping_params: PingParams) -> warp::reply::Response {
     ping_response(result)
 }
 
-async fn start_request(start_params: StartParams) -> Result<warp::reply::Response, Infallible> {
-    Ok(
-        match tokio::task::spawn_blocking(move || start(start_params)).await {
-            Ok(response) => response,
-            Err(error) => error_response(
-                "internalError",
-                format!("Core start task failed: {error}"),
-                StatusCode::INTERNAL_SERVER_ERROR,
-            ),
-        },
-    )
+async fn start_request(start_params: StartParams) -> HttpResponse {
+    match tokio::task::spawn_blocking(move || start(start_params)).await {
+        Ok(response) => response,
+        Err(error) => error_response(
+            "internalError",
+            format!("Core start task failed: {error}"),
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ),
+    }
 }
 
-async fn stop_request(stop_params: StopParams) -> Result<warp::reply::Response, Infallible> {
-    Ok(
-        match tokio::task::spawn_blocking(move || stop_core(stop_params)).await {
-            Ok(response) => response,
-            Err(error) => error_response(
-                "internalError",
-                format!("Core stop task failed: {error}"),
-                StatusCode::INTERNAL_SERVER_ERROR,
-            ),
-        },
-    )
+async fn stop_request(stop_params: StopParams) -> HttpResponse {
+    match tokio::task::spawn_blocking(move || stop_core(stop_params)).await {
+        Ok(response) => response,
+        Err(error) => error_response(
+            "internalError",
+            format!("Core stop task failed: {error}"),
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ),
+    }
 }
 
-async fn ping_request(ping_params: PingParams) -> Result<warp::reply::Response, Infallible> {
-    Ok(tokio::task::spawn_blocking(move || ping(ping_params))
+async fn ping_request(ping_params: PingParams) -> HttpResponse {
+    tokio::task::spawn_blocking(move || ping(ping_params))
         .await
         .unwrap_or_else(|error| {
             ping_response(Err(Error::other(format!(
                 "Helper ping task failed: {error}"
             ))))
-        }))
+        })
 }
 
-async fn handle_rejection(rejection: Rejection) -> Result<warp::reply::Response, Infallible> {
-    if rejection.find::<ForbiddenClient>().is_some() {
-        return Ok(warp::reply::with_header(
-            error_response(
-                "invalidRequest",
-                "browser origins and non-local hosts are not allowed",
-                StatusCode::FORBIDDEN,
-            ),
-            "connection",
-            "close",
-        )
-        .into_response());
+fn forbidden_client_response() -> HttpResponse {
+    with_header(
+        error_response(
+            "invalidRequest",
+            "browser origins and non-local hosts are not allowed",
+            StatusCode::FORBIDDEN,
+        ),
+        header::CONNECTION,
+        "close",
+    )
+}
+
+fn payload_too_large_response() -> HttpResponse {
+    with_header(
+        error_response(
+            "invalidRequest",
+            "request body exceeds 4096 bytes",
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ),
+        header::CONNECTION,
+        "close",
+    )
+}
+
+fn is_native_client(headers: &http::HeaderMap) -> bool {
+    if headers.contains_key(header::ORIGIN) {
+        return false;
     }
-    if rejection.find::<warp::reject::InvalidQuery>().is_some() {
-        return Ok(warp::reply::with_header(
-            error_response(
+    let mut hosts = headers.get_all(header::HOST).iter();
+    let Some(first) = hosts.next() else {
+        return true;
+    };
+    if hosts.next().is_some() {
+        return false;
+    }
+    first
+        .to_str()
+        .ok()
+        .is_some_and(|host| is_allowed_host(Some(host)))
+}
+
+enum BodyReadError {
+    LengthRequired,
+    InvalidHeader,
+    TooLarge,
+    InvalidJson,
+}
+
+impl BodyReadError {
+    fn into_response(self) -> HttpResponse {
+        match self {
+            Self::LengthRequired => error_response(
                 "invalidRequest",
-                "invalid ping query",
+                "request body length is required",
+                StatusCode::LENGTH_REQUIRED,
+            ),
+            Self::InvalidHeader => error_response(
+                "invalidRequest",
+                "invalid request header",
                 StatusCode::BAD_REQUEST,
             ),
-            PROTOCOL_VERSION_HEADER,
-            PROTOCOL_VERSION,
-        )
-        .into_response());
-    }
-    if rejection
-        .find::<warp::filters::body::BodyDeserializeError>()
-        .is_some()
-    {
-        return Ok(error_response(
-            "invalidRequest",
-            "invalid JSON request body",
-            StatusCode::BAD_REQUEST,
-        ));
-    }
-    if rejection.find::<warp::reject::PayloadTooLarge>().is_some() {
-        return Ok(warp::reply::with_header(
-            error_response(
+            Self::TooLarge => payload_too_large_response(),
+            Self::InvalidJson => error_response(
                 "invalidRequest",
-                "request body exceeds 4096 bytes",
-                StatusCode::PAYLOAD_TOO_LARGE,
+                "invalid JSON request body",
+                StatusCode::BAD_REQUEST,
             ),
-            "connection",
-            "close",
-        )
-        .into_response());
+        }
     }
-    if rejection.find::<warp::reject::LengthRequired>().is_some() {
-        return Ok(error_response(
-            "invalidRequest",
-            "request body length is required",
-            StatusCode::LENGTH_REQUIRED,
-        ));
+}
+
+async fn read_json_body<T, B>(request: Request<B>) -> Result<T, BodyReadError>
+where
+    T: DeserializeOwned,
+    B: Body<Data = Bytes>,
+    B::Error: std::error::Error + Send + Sync + 'static,
+{
+    let Some(length_header) = request.headers().get(header::CONTENT_LENGTH) else {
+        return Err(BodyReadError::LengthRequired);
+    };
+    let Ok(length) = length_header
+        .to_str()
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .ok_or(())
+    else {
+        return Err(BodyReadError::InvalidHeader);
+    };
+    if length > MAX_REQUEST_BODY_BYTES {
+        return Err(BodyReadError::TooLarge);
     }
-    if rejection.is_not_found() {
-        return Ok(error_response(
+    let body = match Limited::new(request.into_body(), MAX_REQUEST_BODY_BYTES as usize)
+        .collect()
+        .await
+    {
+        Ok(collected) => collected.to_bytes(),
+        Err(error) => {
+            if error.downcast_ref::<LengthLimitError>().is_some() {
+                return Err(BodyReadError::TooLarge);
+            }
+            return Err(BodyReadError::InvalidJson);
+        }
+    };
+    serde_json::from_slice(&body).map_err(|_| BodyReadError::InvalidJson)
+}
+
+async fn handle_request<B>(request: Request<B>) -> HttpResponse
+where
+    B: Body<Data = Bytes>,
+    B::Error: std::error::Error + Send + Sync + 'static,
+{
+    if !is_native_client(request.headers()) {
+        return forbidden_client_response();
+    }
+    // Match path before method so unknown paths report 404 rather than 405.
+    match request.uri().path() {
+        "/ping" => {
+            if request.method() != Method::GET {
+                return error_response(
+                    "invalidRequest",
+                    "Helper endpoint does not accept this method",
+                    StatusCode::METHOD_NOT_ALLOWED,
+                );
+            }
+            let Some(params) = parse_ping_query(request.uri().query()) else {
+                return with_header(
+                    error_response(
+                        "invalidRequest",
+                        "invalid ping query",
+                        StatusCode::BAD_REQUEST,
+                    ),
+                    HeaderName::from_static(PROTOCOL_VERSION_HEADER),
+                    PROTOCOL_VERSION,
+                );
+            };
+            ping_request(params).await
+        }
+        "/start" => {
+            if request.method() != Method::POST {
+                return error_response(
+                    "invalidRequest",
+                    "Helper endpoint does not accept this method",
+                    StatusCode::METHOD_NOT_ALLOWED,
+                );
+            }
+            match read_json_body::<StartParams, _>(request).await {
+                Ok(params) => start_request(params).await,
+                Err(error) => error.into_response(),
+            }
+        }
+        "/stop" => {
+            if request.method() != Method::POST {
+                return error_response(
+                    "invalidRequest",
+                    "Helper endpoint does not accept this method",
+                    StatusCode::METHOD_NOT_ALLOWED,
+                );
+            }
+            match read_json_body::<StopParams, _>(request).await {
+                Ok(params) => stop_request(params).await,
+                Err(error) => error.into_response(),
+            }
+        }
+        "/logs" => {
+            if request.method() != Method::GET {
+                return error_response(
+                    "invalidRequest",
+                    "Helper endpoint does not accept this method",
+                    StatusCode::METHOD_NOT_ALLOWED,
+                );
+            }
+            get_logs()
+        }
+        _ => error_response(
             "notFound",
             "Helper endpoint not found",
             StatusCode::NOT_FOUND,
-        ));
+        ),
     }
-    if rejection.find::<warp::reject::InvalidHeader>().is_some() {
-        return Ok(error_response(
-            "invalidRequest",
-            "invalid request header",
-            StatusCode::BAD_REQUEST,
-        ));
-    }
-    if rejection.find::<warp::reject::MethodNotAllowed>().is_some() {
-        return Ok(error_response(
-            "invalidRequest",
-            "Helper endpoint does not accept this method",
-            StatusCode::METHOD_NOT_ALLOWED,
-        ));
-    }
-    Ok(error_response(
-        "internalError",
-        "unhandled Helper request rejection",
-        StatusCode::INTERNAL_SERVER_ERROR,
-    ))
 }
 
-#[derive(Debug)]
-struct ForbiddenClient;
+pub(super) async fn serve_incoming<I, A, Fut, F>(accept_next: A, shutdown: F)
+where
+    I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    A: FnMut() -> Fut,
+    Fut: Future<Output = Option<I>>,
+    F: Future<Output = ()>,
+{
+    serve_incoming_with_limits(
+        accept_next,
+        shutdown,
+        HEADER_READ_TIMEOUT,
+        MAX_HEADER_BYTES,
+        MAX_CONCURRENT_CONNECTIONS,
+    )
+    .await;
+}
 
-impl warp::reject::Reject for ForbiddenClient {}
+async fn serve_incoming_with_limits<I, A, Fut, F>(
+    mut accept_next: A,
+    shutdown: F,
+    header_read_timeout: Duration,
+    max_header_bytes: usize,
+    max_connections: usize,
+) where
+    I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    A: FnMut() -> Fut,
+    Fut: Future<Output = Option<I>>,
+    F: Future<Output = ()>,
+{
+    let graceful = GracefulShutdown::new();
+    let connections = Arc::new(Semaphore::new(max_connections));
+    let mut shutdown = pin!(shutdown);
 
-pub(super) fn routes() -> impl Filter<Extract = (impl Reply,), Error = Infallible> + Clone {
-    let native_client = warp::header::optional::<String>("origin")
-        .and(warp::header::optional::<String>("host"))
-        .and_then(|origin: Option<String>, host: Option<String>| async move {
-            let local_host = host.is_none_or(|host| {
-                host.parse::<warp::http::uri::Authority>()
-                    .is_ok_and(|authority| {
-                        ["127.0.0.1", "localhost", "FlClashHelperService"]
-                            .iter()
-                            .any(|host| authority.host().eq_ignore_ascii_case(host))
-                    })
-            });
-            if origin.is_some() || !local_host {
-                return Err(warp::reject::custom(ForbiddenClient));
+    loop {
+        tokio::select! {
+            biased;
+            () = &mut shutdown => break,
+            stream = accept_next() => {
+                let Some(stream) = stream else {
+                    break;
+                };
+                let Ok(permit) = connections.clone().try_acquire_owned() else {
+                    continue;
+                };
+                let mut http = http1::Builder::new();
+                http.max_buf_size(max_header_bytes)
+                    .timer(TokioTimer::new())
+                    .header_read_timeout(header_read_timeout);
+                let connection = http.serve_connection(
+                    TokioIo::new(stream),
+                    service_fn(|request: Request<Incoming>| async move {
+                        Ok::<_, Infallible>(handle_request(request).await)
+                    }),
+                );
+                let watched = graceful.watch(connection);
+                tokio::spawn(async move {
+                    let _permit = permit;
+                    let _ = watched.await;
+                });
             }
-            Ok(())
-        })
-        .untuple_one();
-    // Matching the path before the method keeps an unknown path rejecting as
-    // "not found" instead of the method mismatch another endpoint reports.
-    let api_ping = warp::path("ping")
-        .and(warp::path::end())
-        .and(warp::get())
-        .and(warp::query::<PingParams>())
-        .and_then(ping_request);
+        }
+    }
 
-    let api_start = warp::path("start")
-        .and(warp::path::end())
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_REQUEST_BODY_BYTES))
-        .and(warp::body::json())
-        .and_then(start_request);
-
-    let api_stop = warp::path("stop")
-        .and(warp::path::end())
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_REQUEST_BODY_BYTES))
-        .and(warp::body::json())
-        .and_then(stop_request);
-
-    let api_logs = warp::path("logs")
-        .and(warp::path::end())
-        .and(warp::get())
-        .map(get_logs);
-
-    native_client
-        .and(api_ping.or(api_start).or(api_stop).or(api_logs))
-        .recover(handle_rejection)
+    let _ = tokio::time::timeout(SHUTDOWN_DRAIN_TIMEOUT, graceful.shutdown()).await;
 }
 
 #[cfg(all(
@@ -451,11 +606,25 @@ where
 {
     ensure_core_sha256_configured()?;
 
-    let (_, server) = warp::serve(routes())
-        .try_bind_with_graceful_shutdown(([127, 0, 0, 1], LISTEN_PORT), shutdown)
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, LISTEN_PORT))
+        .await
         .map_err(|error| anyhow::anyhow!("bind helper server: {error}"))?;
     on_started()?;
-    server.await;
+    serve_incoming(
+        || async {
+            loop {
+                match listener.accept().await {
+                    Ok((stream, _)) => return Some(stream),
+                    Err(error) => {
+                        log_message(format!("Helper could not accept a connection: {error}"));
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                    }
+                }
+            }
+        },
+        shutdown,
+    )
+    .await;
     release_managed_core_on_shutdown();
 
     Ok(())
@@ -474,6 +643,30 @@ mod tests {
     const ALLOWED_CORE_ADDRESS: &str =
         "/run/user/1000/FlClash/0123456789abcdef0123456789abcdef.sock";
 
+    async fn response_bytes(response: HttpResponse) -> Bytes {
+        response.into_body().collect().await.unwrap().to_bytes()
+    }
+
+    fn build_request(
+        method: &str,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: Option<Vec<u8>>,
+    ) -> Request<Full<Bytes>> {
+        let mut builder = Request::builder().method(method).uri(uri);
+        for &(name, value) in headers {
+            builder = builder.header(name, value);
+        }
+        let body = match body {
+            Some(bytes) => {
+                builder = builder.header(header::CONTENT_LENGTH, bytes.len());
+                Bytes::from(bytes)
+            }
+            None => Bytes::new(),
+        };
+        builder.body(Full::new(body)).unwrap()
+    }
+
     #[tokio::test]
     async fn ping_returns_running_helper_path_for_verified_core() {
         let response = ping_response(Ok(PathBuf::from("FlClashHelperService.exe")));
@@ -484,10 +677,8 @@ mod tests {
             PROTOCOL_VERSION
         );
         assert_eq!(
-            warp::hyper::body::to_bytes(response.into_body())
-                .await
-                .unwrap(),
-            "FlClashHelperService.exe"
+            response_bytes(response).await,
+            Bytes::from_static(b"FlClashHelperService.exe")
         );
     }
 
@@ -501,42 +692,29 @@ mod tests {
             PROTOCOL_VERSION
         );
         assert_eq!(
-            warp::hyper::body::to_bytes(response.into_body())
-                .await
-                .unwrap(),
-            "Core executable SHA256 mismatch"
+            response_bytes(response).await,
+            Bytes::from_static(b"Core executable SHA256 mismatch")
         );
     }
 
     #[tokio::test]
     async fn unknown_endpoints_are_not_found() {
-        let response = warp::test::request()
-            .method("GET")
-            .path("/nope")
-            .reply(&routes())
-            .await;
+        let response = handle_request(build_request("GET", "/nope", &[], None)).await;
 
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
     async fn known_endpoints_reject_the_wrong_method() {
-        let response = warp::test::request()
-            .method("POST")
-            .path("/ping")
-            .reply(&routes())
-            .await;
+        let response = handle_request(build_request("POST", "/ping", &[], None)).await;
 
         assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
     }
 
     #[tokio::test]
     async fn ping_is_available_without_authentication() {
-        let response = warp::test::request()
-            .method("GET")
-            .path(&format!("/ping?coreSha256={EXPECTED_CORE_SHA256}"))
-            .reply(&routes())
-            .await;
+        let uri = format!("/ping?coreSha256={EXPECTED_CORE_SHA256}");
+        let response = handle_request(build_request("GET", &uri, &[], None)).await;
 
         assert!(response.status() == StatusCode::OK || response.status() == StatusCode::CONFLICT);
         assert_eq!(
@@ -547,11 +725,7 @@ mod tests {
 
     #[tokio::test]
     async fn ping_requires_the_core_sha256_query_parameter() {
-        let response = warp::test::request()
-            .method("GET")
-            .path("/ping")
-            .reply(&routes())
-            .await;
+        let response = handle_request(build_request("GET", "/ping", &[], None)).await;
 
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         assert_eq!(
@@ -569,28 +743,22 @@ mod tests {
         };
         assert_ne!(requested, EXPECTED_CORE_SHA256);
 
-        let response = warp::test::request()
-            .method("GET")
-            .path(&format!("/ping?coreSha256={requested}"))
-            .reply(&routes())
-            .await;
+        let uri = format!("/ping?coreSha256={requested}");
+        let response = handle_request(build_request("GET", &uri, &[], None)).await;
 
         assert_eq!(response.status(), StatusCode::CONFLICT);
         assert_eq!(
             response.headers().get(PROTOCOL_VERSION_HEADER).unwrap(),
             PROTOCOL_VERSION
         );
-        let body: serde_json::Value = serde_json::from_slice(response.body()).unwrap();
+        let body: serde_json::Value =
+            serde_json::from_slice(&response_bytes(response).await).unwrap();
         assert_eq!(body["code"], "coreSha256Mismatch");
     }
 
     #[tokio::test]
     async fn logs_are_available_without_authentication() {
-        let response = warp::test::request()
-            .method("GET")
-            .path("/logs")
-            .reply(&routes())
-            .await;
+        let response = handle_request(build_request("GET", "/logs", &[], None)).await;
 
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(
@@ -605,12 +773,8 @@ mod tests {
         let response = launch_failure_response(&Error::from_raw_os_error(577));
 
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let body: serde_json::Value = serde_json::from_slice(
-            &warp::hyper::body::to_bytes(response.into_body())
-                .await
-                .unwrap(),
-        )
-        .unwrap();
+        let body: serde_json::Value =
+            serde_json::from_slice(&response_bytes(response).await).unwrap();
         assert_eq!(body["code"], "processLaunchFailed");
         assert_eq!(body["details"]["osError"], 577);
     }
@@ -619,31 +783,29 @@ mod tests {
     async fn a_launch_failure_without_an_os_error_omits_the_details() {
         let response = launch_failure_response(&Error::other("spawn refused"));
 
-        let body: serde_json::Value = serde_json::from_slice(
-            &warp::hyper::body::to_bytes(response.into_body())
-                .await
-                .unwrap(),
-        )
-        .unwrap();
+        let body: serde_json::Value =
+            serde_json::from_slice(&response_bytes(response).await).unwrap();
         assert_eq!(body["message"], "spawn refused");
         assert!(body.get("details").is_none());
     }
 
     #[tokio::test]
     async fn start_rejects_a_caller_supplied_core_argument() {
-        let response = warp::test::request()
-            .method("POST")
-            .path("/start")
-            .header("content-type", "application/json")
-            .body(format!(
-                r#"{{"address":{},"sessionId":"0123456789abcdef0123456789abcdef","path":"attacker.exe"}}"#,
-                serde_json::to_string(ALLOWED_CORE_ADDRESS).unwrap()
-            ))
-            .reply(&routes())
-            .await;
+        let payload = format!(
+            r#"{{"address":{},"sessionId":"0123456789abcdef0123456789abcdef","path":"attacker.exe"}}"#,
+            serde_json::to_string(ALLOWED_CORE_ADDRESS).unwrap()
+        );
+        let response = handle_request(build_request(
+            "POST",
+            "/start",
+            &[("content-type", "application/json")],
+            Some(payload.into_bytes()),
+        ))
+        .await;
 
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-        let body: serde_json::Value = serde_json::from_slice(response.body()).unwrap();
+        let body: serde_json::Value =
+            serde_json::from_slice(&response_bytes(response).await).unwrap();
         assert_eq!(body["code"], "invalidRequest");
     }
 
@@ -666,12 +828,8 @@ mod tests {
 
         assert_eq!(response.status(), StatusCode::CONFLICT);
         assert!(lock_surviving_poison(&MANAGED_CORE).is_none());
-        let body: serde_json::Value = serde_json::from_slice(
-            &warp::hyper::body::to_bytes(response.into_body())
-                .await
-                .unwrap(),
-        )
-        .unwrap();
+        let body: serde_json::Value =
+            serde_json::from_slice(&response_bytes(response).await).unwrap();
         assert_eq!(body["code"], "coreVerificationFailed");
     }
 
@@ -682,17 +840,21 @@ mod tests {
         let session_id = "0123456789abcdef0123456789abcdef";
         adopt_core(session_id);
 
-        let response = warp::test::request()
-            .method("POST")
-            .path("/stop")
-            .json(&StopParams {
-                session_id: session_id.to_string(),
-            })
-            .reply(&routes())
-            .await;
+        let payload = serde_json::to_vec(&StopParams {
+            session_id: session_id.to_string(),
+        })
+        .unwrap();
+        let response = handle_request(build_request(
+            "POST",
+            "/stop",
+            &[("content-type", "application/json")],
+            Some(payload),
+        ))
+        .await;
 
         assert_eq!(response.status(), StatusCode::OK);
-        let body: serde_json::Value = serde_json::from_slice(response.body()).unwrap();
+        let body: serde_json::Value =
+            serde_json::from_slice(&response_bytes(response).await).unwrap();
         assert_eq!(body["stopped"], true);
         assert!(body.get("reason").is_none());
         assert!(lock_surviving_poison(&MANAGED_CORE).is_none());
@@ -704,17 +866,21 @@ mod tests {
         let _state = lock_process_state();
         adopt_core("fedcba9876543210fedcba9876543210");
 
-        let response = warp::test::request()
-            .method("POST")
-            .path("/stop")
-            .json(&StopParams {
-                session_id: "0123456789abcdef0123456789abcdef".to_string(),
-            })
-            .reply(&routes())
-            .await;
+        let payload = serde_json::to_vec(&StopParams {
+            session_id: "0123456789abcdef0123456789abcdef".to_string(),
+        })
+        .unwrap();
+        let response = handle_request(build_request(
+            "POST",
+            "/stop",
+            &[("content-type", "application/json")],
+            Some(payload),
+        ))
+        .await;
 
         assert_eq!(response.status(), StatusCode::CONFLICT);
-        let body: serde_json::Value = serde_json::from_slice(response.body()).unwrap();
+        let body: serde_json::Value =
+            serde_json::from_slice(&response_bytes(response).await).unwrap();
         assert_eq!(body["reason"], "sessionMismatch");
 
         let mut managed = lock_surviving_poison(&MANAGED_CORE);
@@ -726,18 +892,22 @@ mod tests {
 
     #[tokio::test]
     async fn start_rejects_an_invalid_session_before_core_verification() {
-        let response = warp::test::request()
-            .method("POST")
-            .path("/start")
-            .json(&StartParams {
-                address: ALLOWED_CORE_ADDRESS.to_string(),
-                session_id: "ABCDEF0123456789abcdef0123456789".to_string(),
-            })
-            .reply(&routes())
-            .await;
+        let payload = serde_json::to_vec(&StartParams {
+            address: ALLOWED_CORE_ADDRESS.to_string(),
+            session_id: "ABCDEF0123456789abcdef0123456789".to_string(),
+        })
+        .unwrap();
+        let response = handle_request(build_request(
+            "POST",
+            "/start",
+            &[("content-type", "application/json")],
+            Some(payload),
+        ))
+        .await;
 
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-        let body: serde_json::Value = serde_json::from_slice(response.body()).unwrap();
+        let body: serde_json::Value =
+            serde_json::from_slice(&response_bytes(response).await).unwrap();
         assert_eq!(body["code"], "invalidRequest");
     }
 
@@ -745,17 +915,21 @@ mod tests {
     #[allow(clippy::await_holding_lock)]
     async fn stop_is_available_without_authentication() {
         let _state = lock_process_state();
-        let response = warp::test::request()
-            .method("POST")
-            .path("/stop")
-            .json(&StopParams {
-                session_id: "0123456789abcdef0123456789abcdef".to_string(),
-            })
-            .reply(&routes())
-            .await;
+        let payload = serde_json::to_vec(&StopParams {
+            session_id: "0123456789abcdef0123456789abcdef".to_string(),
+        })
+        .unwrap();
+        let response = handle_request(build_request(
+            "POST",
+            "/stop",
+            &[("content-type", "application/json")],
+            Some(payload),
+        ))
+        .await;
 
         assert_eq!(response.status(), StatusCode::OK);
-        let body: serde_json::Value = serde_json::from_slice(response.body()).unwrap();
+        let body: serde_json::Value =
+            serde_json::from_slice(&response_bytes(response).await).unwrap();
         assert_eq!(body["sessionId"], "0123456789abcdef0123456789abcdef");
         assert_eq!(body["stopped"], false);
         assert_eq!(body["reason"], "notRunning");
@@ -763,30 +937,27 @@ mod tests {
 
     #[tokio::test]
     async fn stop_requires_a_session_json_body() {
-        let response = warp::test::request()
-            .method("POST")
-            .path("/stop")
-            .body("")
-            .reply(&routes())
-            .await;
+        let response = handle_request(build_request("POST", "/stop", &[], Some(Vec::new()))).await;
 
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-        let body: serde_json::Value = serde_json::from_slice(response.body()).unwrap();
+        let body: serde_json::Value =
+            serde_json::from_slice(&response_bytes(response).await).unwrap();
         assert_eq!(body["code"], "invalidRequest");
     }
 
     #[tokio::test]
     async fn stop_rejects_unknown_fields() {
-        let response = warp::test::request()
-            .method("POST")
-            .path("/stop")
-            .header("content-type", "application/json")
-            .body(r#"{"sessionId":"0123456789abcdef0123456789abcdef","force":true}"#)
-            .reply(&routes())
-            .await;
+        let response = handle_request(build_request(
+            "POST",
+            "/stop",
+            &[("content-type", "application/json")],
+            Some(br#"{"sessionId":"0123456789abcdef0123456789abcdef","force":true}"#.to_vec()),
+        ))
+        .await;
 
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-        let body: serde_json::Value = serde_json::from_slice(response.body()).unwrap();
+        let body: serde_json::Value =
+            serde_json::from_slice(&response_bytes(response).await).unwrap();
         assert_eq!(body["code"], "invalidRequest");
     }
 
@@ -803,12 +974,8 @@ mod tests {
                 ("origin", "null"),
                 ("host", "attacker.test:47890"),
             ] {
-                let response = warp::test::request()
-                    .method(method)
-                    .path(path)
-                    .header(header, value)
-                    .reply(&routes())
-                    .await;
+                let response =
+                    handle_request(build_request(method, path, &[(header, value)], None)).await;
                 assert_eq!(response.status(), StatusCode::FORBIDDEN);
                 assert!(response
                     .headers()
@@ -817,33 +984,22 @@ mod tests {
             }
         }
         for host in ["127.0.0.1:47890", "localhost:47890", "FlClashHelperService"] {
-            let response = warp::test::request()
-                .path("/logs")
-                .header("host", host)
-                .reply(&routes())
-                .await;
+            let response =
+                handle_request(build_request("GET", "/logs", &[("host", host)], None)).await;
             assert_eq!(response.status(), StatusCode::OK);
         }
     }
 
     #[tokio::test]
     async fn state_changes_are_size_limited() {
-        let oversized = " ".repeat(MAX_REQUEST_BODY_BYTES as usize + 1);
+        let oversized = vec![b' '; MAX_REQUEST_BODY_BYTES as usize + 1];
         for path in ["/start", "/stop"] {
-            let response = warp::test::request()
-                .method("POST")
-                .path(path)
-                .body(&oversized)
-                .reply(&routes())
-                .await;
+            let response =
+                handle_request(build_request("POST", path, &[], Some(oversized.clone()))).await;
             assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
             assert_eq!(response.headers()["connection"], "close");
 
-            let response = warp::test::request()
-                .method("POST")
-                .path(path)
-                .reply(&routes())
-                .await;
+            let response = handle_request(build_request("POST", path, &[], None)).await;
             assert_eq!(response.status(), StatusCode::LENGTH_REQUIRED);
         }
     }
@@ -853,7 +1009,7 @@ mod tests {
         use std::collections::HashMap;
         use std::net::{Ipv4Addr, SocketAddr};
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::net::TcpStream;
+        use tokio::net::{TcpListener, TcpStream};
         use tokio::sync::oneshot;
 
         struct RawResponse {
@@ -862,23 +1018,48 @@ mod tests {
             body: Vec<u8>,
         }
 
-        async fn spawn_server() -> (SocketAddr, oneshot::Sender<()>) {
+        async fn spawn_server_with_limits(
+            header_read_timeout: Duration,
+            max_header_bytes: usize,
+            max_connections: usize,
+        ) -> (SocketAddr, oneshot::Sender<()>) {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let addr = listener.local_addr().unwrap();
             let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
-            let (addr, server) = warp::serve(routes()).bind_with_graceful_shutdown(
-                (Ipv4Addr::LOCALHOST, 0),
-                async move {
-                    let _ = shutdown_rx.await;
-                },
-            );
-            tokio::spawn(server);
+            tokio::spawn(async move {
+                serve_incoming_with_limits(
+                    || async { listener.accept().await.ok().map(|(stream, _)| stream) },
+                    async move {
+                        let _ = shutdown_rx.await;
+                    },
+                    header_read_timeout,
+                    max_header_bytes,
+                    max_connections,
+                )
+                .await;
+            });
             (addr, shutdown_tx)
+        }
+
+        async fn spawn_server() -> (SocketAddr, oneshot::Sender<()>) {
+            spawn_server_with_limits(
+                HEADER_READ_TIMEOUT,
+                MAX_HEADER_BYTES,
+                MAX_CONCURRENT_CONNECTIONS,
+            )
+            .await
         }
 
         async fn send_raw(addr: SocketAddr, request: &[u8]) -> RawResponse {
             let mut stream = TcpStream::connect(addr).await.unwrap();
-            stream.write_all(request).await.unwrap();
+            let _ = stream.write_all(request).await;
             let mut raw = Vec::new();
-            stream.read_to_end(&mut raw).await.unwrap();
+            match stream.read_to_end(&mut raw).await {
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::ConnectionReset && !raw.is_empty() => {
+                }
+                Err(error) => panic!("read HTTP response: {error}"),
+            }
             let split = raw
                 .windows(4)
                 .position(|w| w == b"\r\n\r\n")
@@ -1167,6 +1348,56 @@ mod tests {
             let too_many = send_raw(addr, many_headers.as_bytes()).await;
             assert_eq!(too_many.status, 431);
 
+            let huge_header = format!(
+                "GET /logs HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Pad: {}\r\n\r\n",
+                "a".repeat(MAX_HEADER_BYTES + 1024)
+            );
+            let too_big = send_raw(addr, huge_header.as_bytes()).await;
+            assert_eq!(too_big.status, 431);
+
+            let _ = shutdown.send(());
+        }
+
+        #[tokio::test]
+        async fn wire_slow_headers_time_out_and_close_connection() {
+            let (addr, shutdown) =
+                spawn_server_with_limits(Duration::from_millis(100), MAX_HEADER_BYTES, 4).await;
+
+            let mut stream = TcpStream::connect(addr).await.unwrap();
+            stream
+                .write_all(b"GET /logs HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+                .await
+                .unwrap();
+            let mut buf = Vec::new();
+            let read = tokio::time::timeout(Duration::from_secs(2), stream.read_to_end(&mut buf))
+                .await
+                .expect("slow header connection should close promptly");
+            assert!(read.is_ok());
+
+            let _ = shutdown.send(());
+        }
+
+        #[tokio::test]
+        async fn wire_excess_concurrent_connections_are_dropped() {
+            let (addr, shutdown) =
+                spawn_server_with_limits(Duration::from_secs(2), MAX_HEADER_BYTES, 2).await;
+
+            let mut first = TcpStream::connect(addr).await.unwrap();
+            first.write_all(b"GET /logs HTTP/1.1\r\n").await.unwrap();
+            let mut second = TcpStream::connect(addr).await.unwrap();
+            second.write_all(b"GET /logs HTTP/1.1\r\n").await.unwrap();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+
+            let mut third = TcpStream::connect(addr).await.unwrap();
+            let mut buf = Vec::new();
+            let n = tokio::time::timeout(Duration::from_secs(1), third.read_to_end(&mut buf))
+                .await
+                .expect("third connection should be dropped at limit")
+                .unwrap();
+            assert_eq!(n, 0);
+
+            drop(first);
+            drop(second);
             let _ = shutdown.send(());
         }
     }

@@ -1,5 +1,5 @@
 use crate::service::core::{ensure_core_sha256_configured, release_managed_core_on_shutdown};
-use crate::service::hub::routes;
+use crate::service::hub::serve_incoming;
 use crate::service::logs::log_message;
 use crate::service::owner::{client_pid, same_sid, TcpConnection};
 
@@ -7,14 +7,10 @@ use std::ffi::c_void;
 use std::future::Future;
 use std::io::{Error, Result as IoResult};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
-use std::pin::Pin;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::task::{Context, Poll};
 use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::time::Sleep;
-use tokio_stream::Stream;
 use windows_sys::Win32::Foundation::{
     CloseHandle, LocalFree, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HANDLE, NO_ERROR,
 };
@@ -182,41 +178,23 @@ fn is_owner_connection(stream: &TcpStream, owner_sid: &str) -> bool {
 /// Loopback TCP has no peer credential, so the TCP table names the process
 /// holding the client end, and that process must run as the account the Helper
 /// was installed for.
-struct AuthorizedIncoming {
-    listener: TcpListener,
-    owner_sid: String,
-    retry: Option<Pin<Box<Sleep>>>,
-}
-
-impl Stream for AuthorizedIncoming {
-    type Item = IoResult<TcpStream>;
-
-    /// hyper ends the whole server on an accept error, so retry after a pause.
-    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        loop {
-            if let Some(retry) = self.retry.as_mut() {
-                match retry.as_mut().poll(context) {
-                    Poll::Ready(()) => self.retry = None,
-                    Poll::Pending => return Poll::Pending,
+async fn accept_authorized(listener: &TcpListener, owner_sid: &str) -> Option<TcpStream> {
+    loop {
+        match listener.accept().await {
+            Ok((stream, _)) => {
+                if is_owner_connection(&stream, owner_sid) {
+                    return Some(stream);
+                }
+                if !REJECTION_LOGGED.swap(true, Ordering::Relaxed) {
+                    log_message(
+                        "Helper refused a connection from an account other than its owner"
+                            .to_string(),
+                    );
                 }
             }
-            match self.listener.poll_accept(context) {
-                Poll::Ready(Ok((stream, _))) => {
-                    if is_owner_connection(&stream, &self.owner_sid) {
-                        return Poll::Ready(Some(Ok(stream)));
-                    }
-                    if !REJECTION_LOGGED.swap(true, Ordering::Relaxed) {
-                        log_message(
-                            "Helper refused a connection from an account other than its owner"
-                                .to_string(),
-                        );
-                    }
-                }
-                Poll::Ready(Err(error)) => {
-                    log_message(format!("Helper could not accept a connection: {error}"));
-                    self.retry = Some(Box::pin(tokio::time::sleep(ACCEPT_RETRY_DELAY)));
-                }
-                Poll::Pending => return Poll::Pending,
+            Err(error) => {
+                log_message(format!("Helper could not accept a connection: {error}"));
+                tokio::time::sleep(ACCEPT_RETRY_DELAY).await;
             }
         }
     }
@@ -298,14 +276,7 @@ where
     let published = PublishedPort::publish(port)
         .map_err(|error| anyhow::anyhow!("publish helper server port: {error}"))?;
     on_started()?;
-    let incoming = AuthorizedIncoming {
-        listener,
-        owner_sid,
-        retry: None,
-    };
-    warp::serve(routes())
-        .serve_incoming_with_graceful_shutdown(incoming, shutdown)
-        .await;
+    serve_incoming(|| accept_authorized(&listener, &owner_sid), shutdown).await;
     drop(published);
     release_managed_core_on_shutdown();
 

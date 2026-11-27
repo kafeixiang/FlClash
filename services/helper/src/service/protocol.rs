@@ -1,3 +1,4 @@
+use http::uri::Authority;
 use serde::{Deserialize, Serialize};
 
 #[cfg(not(target_os = "linux"))]
@@ -27,10 +28,8 @@ pub struct StopParams {
     pub session_id: String,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) struct PingParams {
-    #[serde(rename = "coreSha256")]
     pub(super) core_sha256: String,
 }
 
@@ -69,6 +68,66 @@ pub(super) enum StopDecision {
     NotRunning,
     Stop,
     SessionMismatch,
+}
+
+pub(super) fn is_allowed_host(host: Option<&str>) -> bool {
+    host.is_none_or(|host| {
+        host.parse::<Authority>().is_ok_and(|authority| {
+            ["127.0.0.1", "localhost", "FlClashHelperService"]
+                .iter()
+                .any(|allowed| authority.host().eq_ignore_ascii_case(allowed))
+        })
+    })
+}
+
+pub(super) fn parse_ping_query(query: Option<&str>) -> Option<PingParams> {
+    let query = query?;
+    if query.is_empty() || query.contains('&') {
+        return None;
+    }
+    let (key, value) = query.split_once('=')?;
+    if key != "coreSha256" {
+        return None;
+    }
+    let core_sha256 = percent_decode_form_value(value)?;
+    Some(PingParams { core_sha256 })
+}
+
+fn percent_decode_form_value(input: &str) -> Option<String> {
+    let bytes = input.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'+' => {
+                decoded.push(b' ');
+                index += 1;
+            }
+            b'%' => {
+                if index + 2 >= bytes.len() {
+                    return None;
+                }
+                let hi = hex_nibble(bytes[index + 1])?;
+                let lo = hex_nibble(bytes[index + 2])?;
+                decoded.push((hi << 4) | lo);
+                index += 3;
+            }
+            byte => {
+                decoded.push(byte);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8(decoded).ok()
+}
+
+fn hex_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -129,6 +188,38 @@ mod tests {
         assert!(is_valid_session_id("0123456789abcdef0123456789abcdef"));
         assert!(!is_valid_session_id("ABCDEF0123456789abcdef0123456789"));
         assert!(!is_valid_session_id("0123456789abcdef"));
+    }
+
+    #[test]
+    fn ping_query_requires_only_core_sha256() {
+        assert_eq!(
+            parse_ping_query(Some("coreSha256=abc123")),
+            Some(PingParams {
+                core_sha256: "abc123".to_string()
+            })
+        );
+        assert_eq!(
+            parse_ping_query(Some("coreSha256=")),
+            Some(PingParams {
+                core_sha256: String::new()
+            })
+        );
+        assert_eq!(parse_ping_query(None), None);
+        assert_eq!(parse_ping_query(Some("")), None);
+        assert_eq!(parse_ping_query(Some("coreSha256=abc&extra=1")), None);
+        assert_eq!(parse_ping_query(Some("other=abc")), None);
+        assert_eq!(parse_ping_query(Some("coreSha256=%ZZ")), None);
+    }
+
+    #[test]
+    fn allowed_host_accepts_only_local_authorities() {
+        assert!(is_allowed_host(None));
+        assert!(is_allowed_host(Some("127.0.0.1:47890")));
+        assert!(is_allowed_host(Some("localhost:47890")));
+        assert!(is_allowed_host(Some("FlClashHelperService")));
+        assert!(!is_allowed_host(Some("attacker.test:47890")));
+        assert!(!is_allowed_host(Some("127.0.0.1.evil.test")));
+        assert!(!is_allowed_host(Some("[invalid")));
     }
 
     #[test]
