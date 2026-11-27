@@ -252,6 +252,13 @@ callers must not try to reuse a closed platform implementation.
 
 - `startCore()` publishes `connecting`, starts the platform Core, publishes `connected`, then initializes Core state. A
   startup error publishes `disconnected` and displays the error.
+- A TUN failure changes only this run's effective value, never the saved setting. `tunDisabledThisRunProvider` is
+  kept alive, not persisted, and starts false; a refused authorization (`AuthorizeCode.error`) and a TUN fault from the
+  Core (`CoreManager._onEngineStatus`, desktop only) both set it and nothing else. The TUN value sent to the Core is
+  the saved setting, the authorization and the negated flag together (`updateParams`, `SetupAction`). While it is set,
+  `requestAdmin` passes without asking again, and the failure banner shows once, when it flips. Turning TUN off and on
+  again does not clear it; a restart of the app retries. The copy says TUN is not used this run, never that the
+  switch was turned off.
 - `restartCore()` coalesces overlapping callers behind one worker. `_requestedRestartRevision` records newer requests.
   After the lifecycle restart, the worker reapplies running state or the profile, rereading `isStartProvider` on every
   pass, until it has consumed the latest revision, so the newest start intent wins.
