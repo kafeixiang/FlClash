@@ -76,6 +76,8 @@ internal class AppSystemActions(
             ?: throw IOException("Unable to write $fileName in Downloads")
     }
 
+    // The list of user certificates is a Settings screen without a public
+    // action on every ROM, so the security screen stands in for it.
     fun openCertificateSettings(userCredentials: Boolean): Boolean {
         val intents = buildList {
             if (userCredentials) {
@@ -152,6 +154,8 @@ internal class AppSystemActions(
         }
     }
 
+    // Plain circles, not adaptive icons: an adaptive shortcut icon takes the
+    // launcher's own mask, which is a square on many devices.
     private val QuickAction.shortcutIcon: Int
         get() = when (this) {
             QuickAction.START -> R.drawable.ic_shortcut_start

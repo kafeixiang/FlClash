@@ -110,6 +110,7 @@ internal class AppPackageInstaller(
 
     private fun installStatusIntent(sessionId: Int): PendingIntent {
         val intent = Intent(INSTALL_STATUS_ACTION).setPackage(application.packageName)
+        // The installer writes the status into the intent's extras.
         val mutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             PendingIntent.FLAG_MUTABLE
         } else {

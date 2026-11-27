@@ -14,6 +14,8 @@ internal class AppDownloadManager(
             application.getSystemService(DownloadManager::class.java),
         )
 
+    // The system download service keeps going while this app is in the
+    // background, where its own network access may be cut off.
     fun enqueue(
         url: String,
         destination: File,
@@ -47,6 +49,8 @@ internal class AppDownloadManager(
         }
     }
 
+    // A query only sees the downloads this app started, which are all updates;
+    // removing one deletes its file too.
     fun clear() {
         val ids = downloadManager.query(DownloadManager.Query())?.use { cursor ->
             val column = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)

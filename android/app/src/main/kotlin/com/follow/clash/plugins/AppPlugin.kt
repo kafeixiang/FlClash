@@ -123,6 +123,7 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
 
     private var floatingIme = false
 
+    // A TV keyboard floats over the app and reports a zero-height IME inset.
     private val imeInsetsListener = OnApplyWindowInsetsListener { view, insets ->
         val ime = WindowInsetsCompat.Type.ime()
         reportFloatingIme(insets.isVisible(ime) && insets.getInsets(ime).bottom == 0)
@@ -259,6 +260,8 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
         }
     }
 
+    // A throw inside the plugin scope has no handler and ends the process;
+    // the Dart caller gets a PlatformException to handle instead.
     private fun reply(result: Result, block: suspend () -> Any?) {
         scope.launch(Dispatchers.IO) {
             try {
