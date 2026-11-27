@@ -87,6 +87,10 @@ impl ManagedCore {
 #[cfg(windows)]
 struct CoreJob(HANDLE);
 
+// SAFETY: Windows kernel job handles are process-wide and safe to close from any thread.
+#[cfg(windows)]
+unsafe impl Send for CoreJob {}
+
 #[cfg(windows)]
 impl CoreJob {
     fn bind(child: &Child) -> Result<Self, Error> {
@@ -94,7 +98,7 @@ impl CoreJob {
         // handle is closed by Drop and the process handle stays with `child`.
         unsafe {
             let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-            if job == 0 {
+            if job.is_null() {
                 return Err(Error::last_os_error());
             }
             let job = Self(job);
@@ -109,7 +113,7 @@ impl CoreJob {
             {
                 return Err(Error::last_os_error());
             }
-            if AssignProcessToJobObject(job.0, child.as_raw_handle() as HANDLE) == 0 {
+            if AssignProcessToJobObject(job.0, child.as_raw_handle()) == 0 {
                 return Err(Error::last_os_error());
             }
             Ok(job)

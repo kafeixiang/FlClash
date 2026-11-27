@@ -51,7 +51,7 @@ impl Drop for Handle {
 fn process_handle_sid(process: HANDLE) -> IoResult<String> {
     // SAFETY: `token` closes with its `Handle`; the u64 buffer aligns `TOKEN_USER`.
     unsafe {
-        let mut token: HANDLE = 0;
+        let mut token: HANDLE = null_mut();
         if OpenProcessToken(process, TOKEN_QUERY, &mut token) == 0 {
             return Err(Error::last_os_error());
         }
@@ -79,10 +79,12 @@ fn process_handle_sid(process: HANDLE) -> IoResult<String> {
 }
 
 fn open_process_for_query(pid: u32) -> IoResult<Handle> {
-    // SAFETY: OpenProcess takes no pointers; a non-zero result is owned by the `Handle`.
-    match unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) } {
-        0 => Err(Error::last_os_error()),
-        raw => Ok(Handle(raw)),
+    // SAFETY: OpenProcess takes no pointers; a non-null result is owned by the `Handle`.
+    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if raw.is_null() {
+        Err(Error::last_os_error())
+    } else {
+        Ok(Handle(raw))
     }
 }
 
@@ -213,7 +215,7 @@ impl PublishedPort {
         let data = u32::from(port).to_le_bytes();
         // SAFETY: the buffers outlive the calls, and the opened key is closed.
         let status = unsafe {
-            let mut key: HKEY = 0;
+            let mut key: HKEY = null_mut();
             let status = RegCreateKeyExW(
                 HKEY_LOCAL_MACHINE,
                 key_path.as_ptr(),
