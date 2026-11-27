@@ -594,11 +594,6 @@ void main() {
   });
 
   group('config warnings', () {
-    setUp(() {
-      container.read(appSettingProvider.notifier).value = const AppSettingProps(
-        openLogs: true,
-      );
-    });
     const removed = ConfigWarning(
       level: ConfigWarningLevel.warning,
       path: 'proxies[12]',
@@ -614,43 +609,49 @@ void main() {
       container.read(configWarningsStateProvider.notifier).value = warnings;
     }
 
-    testWidgets('follow the logs setting in both the deck and hotspot count', (
+    testWidgets(
+      'show in both the deck and hotspot count regardless of openLogs',
+      (tester) async {
+        final settings = container.read(appSettingProvider.notifier);
+        settings.value = const AppSettingProps(openLogs: false);
+        container.read(coreStatusProvider.notifier).value =
+            CoreStatus.connecting;
+        report(const [removed]);
+        await pumpButton(tester, separateCore: true);
+
+        expect(badge('Connecting…, 2'), findsOneWidget);
+        await open(tester);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await settle(tester);
+        expect(
+          find.byKey(const ValueKey<Object>(WarningsStatus)),
+          findsWidgets,
+        );
+        expect(front('View all'), findsOneWidget);
+        expect(find.text(removed.message), findsOneWidget);
+
+        settings.value = settings.value.copyWith(openLogs: true);
+        await settle(tester);
+        expect(badge('Connecting…, 2'), findsOneWidget);
+        expect(front('View all'), findsOneWidget);
+
+        settings.value = settings.value.copyWith(openLogs: false);
+        await settle(tester);
+        expect(badge('Connecting…, 2'), findsOneWidget);
+        expect(front('View all'), findsOneWidget);
+        expect(container.read(configWarningsStateProvider), const [removed]);
+      },
+    );
+
+    testWidgets('alone show on the button even while logs are off', (
       tester,
     ) async {
-      final settings = container.read(appSettingProvider.notifier);
-      settings.value = const AppSettingProps(openLogs: false);
-      container.read(coreStatusProvider.notifier).value = CoreStatus.connecting;
-      report(const [removed]);
-      await pumpButton(tester, separateCore: true);
-
-      expect(badge('Connecting…'), findsOneWidget);
-      expect(find.text('2'), findsNothing);
-      await open(tester);
-      expect(find.byKey(const ValueKey<Object>(WarningsStatus)), findsNothing);
-
-      settings.value = settings.value.copyWith(openLogs: true);
-      await settle(tester);
-      expect(badge('Connecting…, 2'), findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await settle(tester);
-      expect(front('View all'), findsOneWidget);
-      expect(find.text(removed.message), findsOneWidget);
-
-      settings.value = settings.value.copyWith(openLogs: false);
-      await settle(tester);
-      expect(badge('Connecting…'), findsOneWidget);
-      expect(find.byKey(const ValueKey<Object>(WarningsStatus)), findsNothing);
-      expect(front('View all'), findsNothing);
-      expect(container.read(configWarningsStateProvider), const [removed]);
-    });
-
-    testWidgets('alone stay hidden while logs are off', (tester) async {
       container.read(appSettingProvider.notifier).value = const AppSettingProps(
         openLogs: false,
       );
       report(const [removed]);
       await pumpButton(tester);
-      expect(find.byTooltip('Live status'), findsNothing);
+      expect(badge('Config warnings, 1'), findsOneWidget);
     });
 
     testWidgets('alone count the warnings on the button', (tester) async {

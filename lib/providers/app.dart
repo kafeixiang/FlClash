@@ -9,7 +9,6 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/app.dart';
 import 'package:fl_clash/plugins/app_icon.dart';
-import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/core.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -92,12 +91,9 @@ class ConfigWarningsState extends _$ConfigWarningsState
 
 @riverpod
 List<ConfigWarning> liveConfigWarnings(Ref ref) {
-  final openLogs = ref.watch(
-    appSettingProvider.select((settings) => settings.openLogs),
+  return ref.watch(
+    configWarningsStateProvider.select((items) => items.warnings),
   );
-  return openLogs
-      ? ref.watch(configWarningsStateProvider.select((items) => items.warnings))
-      : const [];
 }
 
 @Riverpod(keepAlive: true)

@@ -651,7 +651,7 @@ void main() {
       message: 'removed',
     );
 
-    test('live warnings follow logs without discarding the core report', () {
+    test('live warnings show warning-level items regardless of openLogs', () {
       container.listen(appSettingProvider, (_, _) {});
       container.listen(liveConfigWarningsProvider, (_, _) {});
       container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
@@ -664,12 +664,13 @@ void main() {
         warning,
         note,
       ]);
-      expect(container.read(liveConfigWarningsProvider), isEmpty);
+      expect(container.read(appSettingProvider).openLogs, isFalse);
+      expect(container.read(liveConfigWarningsProvider), [warning]);
       final settings = container.read(appSettingProvider.notifier);
       settings.value = settings.value.copyWith(openLogs: true);
       expect(container.read(liveConfigWarningsProvider), [warning]);
       settings.value = settings.value.copyWith(openLogs: false);
-      expect(container.read(liveConfigWarningsProvider), isEmpty);
+      expect(container.read(liveConfigWarningsProvider), [warning]);
       expect(container.read(configWarningsStateProvider), [warning, note]);
     });
 
