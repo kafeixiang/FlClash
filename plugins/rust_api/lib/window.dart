@@ -235,8 +235,24 @@ AppLifecycleState? lifecycleOfSignal(native.WindowSignal signal) {
   };
 }
 
+@visibleForTesting
+DesktopWindow createNativeDesktopWindowForTesting({
+  required Stream<native.WindowSignal> Function() openSignals,
+  required Future<void> Function() initNative,
+}) {
+  return _NativeDesktopWindow(openSignals: openSignals, initNative: initNative);
+}
+
 class _NativeDesktopWindow extends DesktopWindow {
+  final Stream<native.WindowSignal> Function() _openSignals;
+  final Future<void> Function() _initNative;
   StreamSubscription<native.WindowSignal>? _signals;
+
+  _NativeDesktopWindow({
+    Stream<native.WindowSignal> Function()? openSignals,
+    Future<void> Function()? initNative,
+  }) : _openSignals = openSignals ?? native.windowSignals,
+       _initNative = initNative ?? native.windowEnsureInitialized;
 
   void _onSignal(native.WindowSignal signal) {
     final lifecycle = lifecycleOfSignal(signal);
@@ -259,14 +275,19 @@ class _NativeDesktopWindow extends DesktopWindow {
 
   @override
   Future<void> ensureInitialized() async {
-    final created = _signals == null;
-    _signals ??= native.windowSignals().listen(_onSignal);
+    StreamSubscription<native.WindowSignal>? created;
+    if (_signals == null) {
+      created = _openSignals().listen(_onSignal);
+      _signals = created;
+    }
     try {
-      await native.windowEnsureInitialized();
+      await _initNative();
     } catch (_) {
-      if (created) {
-        await _signals?.cancel();
-        _signals = null;
+      if (created != null) {
+        if (identical(_signals, created)) {
+          _signals = null;
+        }
+        await created.cancel();
       }
       rethrow;
     }

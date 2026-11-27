@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rust_api/window.dart';
@@ -104,4 +106,93 @@ void main() {
     expect(second.log, ['event:maximize', 'event:maximize']);
     expect(window.listeners, [second]);
   });
+
+  test(
+    'ensureInitialized clears its signal slot before cancelling on failure',
+    () async {
+      final cancelGate = Completer<void>();
+      final firstCancelled = Completer<void>();
+      final controllers = <StreamController<WindowSignal>>[];
+      var initAttempts = 0;
+
+      final nativeWindow = createNativeDesktopWindowForTesting(
+        openSignals: () {
+          late final StreamController<WindowSignal> controller;
+          controller = StreamController<WindowSignal>(
+            onCancel: () {
+              if (controllers.length == 1 && !firstCancelled.isCompleted) {
+                firstCancelled.complete();
+                return cancelGate.future;
+              }
+              return null;
+            },
+          );
+          controllers.add(controller);
+          return controller.stream;
+        },
+        initNative: () async {
+          initAttempts++;
+          if (initAttempts == 1) {
+            throw StateError('init failed');
+          }
+        },
+      );
+
+      final listener = _RecordingListener();
+      nativeWindow.addListener(listener);
+
+      final firstInit = nativeWindow.ensureInitialized();
+      await firstCancelled.future;
+
+      await nativeWindow.ensureInitialized();
+      expect(controllers, hasLength(2));
+
+      cancelGate.complete();
+      await expectLater(firstInit, throwsStateError);
+
+      controllers[1].add(WindowSignal.close);
+      await Future<void>.delayed(Duration.zero);
+      expect(listener.log, ['event:close', 'close']);
+
+      for (final controller in controllers) {
+        await controller.close();
+      }
+    },
+  );
+
+  test(
+    'ensureInitialized keeps an existing signal subscription when a later call fails',
+    () async {
+      var cancelled = false;
+      final controller = StreamController<WindowSignal>(
+        onCancel: () {
+          cancelled = true;
+        },
+      );
+      var initAttempts = 0;
+
+      final nativeWindow = createNativeDesktopWindowForTesting(
+        openSignals: () => controller.stream,
+        initNative: () async {
+          initAttempts++;
+          if (initAttempts == 2) {
+            throw StateError('second init failed');
+          }
+        },
+      );
+
+      final listener = _RecordingListener();
+      nativeWindow.addListener(listener);
+
+      await nativeWindow.ensureInitialized();
+      await expectLater(nativeWindow.ensureInitialized(), throwsStateError);
+
+      expect(cancelled, isFalse);
+      controller.add(WindowSignal.activate);
+      await Future<void>.delayed(Duration.zero);
+      expect(listener.log, ['event:activate', 'activate']);
+
+      await controller.close();
+    },
+  );
 }
