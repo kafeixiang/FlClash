@@ -523,8 +523,9 @@ tool/build_site.sh && python3 -m http.server -d build/site
 ```
 
 The page's look is deliberate: flat colour, no glow, glass or soft shadow, and the app icon only in the nav and the
-favicon. The one blur is the floating bar's backdrop; the bar hides as the page scrolls down and comes back on the way
-up. Controls take Material 3 Expressive shapes: pill buttons whose corners tighten on press, connected button groups
+favicon, both drawn from the bare logo glyph (`glyph.svg`) without the app icon's plate; only the apple-touch icon
+keeps the plate. The one blur is the floating bar's backdrop; the bar hides as the page scrolls down and comes back on
+the way up. Controls take Material 3 Expressive shapes: pill buttons whose corners tighten on press, connected button groups
 for the platform, the architecture, the bar's links and languages and the footer's links, the downloads and install
 tips as segmented lists. Archivo, Instrument Sans and Martian Mono are
 self-hosted in `site/assets/fonts/` under the OFL. There is no colour picker: the page steps through the app's theme
