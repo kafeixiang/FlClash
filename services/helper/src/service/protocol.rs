@@ -149,6 +149,8 @@ pub(super) fn is_allowed_core_address(address: &str) -> bool {
     is_valid_session_id(id) && is_core_socket_directory(directory)
 }
 
+/// The app's private runtime directory, or the temp directory it falls back to
+/// without one; `ensure_owner_socket` checks who owns what it finds there.
 #[cfg(target_os = "linux")]
 fn is_core_socket_directory(directory: &str) -> bool {
     if directory == "/tmp/FlClash" {

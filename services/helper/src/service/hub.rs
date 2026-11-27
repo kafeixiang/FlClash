@@ -99,6 +99,8 @@ fn error_response(
     )
 }
 
+/// The OS error code is what lets the app tell a Core that Windows refused on
+/// policy grounds (Smart App Control, AppLocker) from one that is broken.
 fn launch_failure_response(error: &Error) -> HttpResponse {
     json_response(
         &ErrorResponse {

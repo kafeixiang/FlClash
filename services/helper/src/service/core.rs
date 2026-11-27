@@ -48,7 +48,7 @@ impl ManagedCore {
         })
     }
 
-    pub(super) fn terminate(&mut self) -> Result<(), Error> {
+    fn terminate(&mut self) -> Result<(), Error> {
         if self.request_exit() && self.wait_for_exit(CORE_GRACEFUL_EXIT_TIMEOUT)? {
             return Ok(());
         }
@@ -72,6 +72,8 @@ impl ManagedCore {
         }
     }
 
+    /// Only the TUN device dies with the process; SIGTERM lets the Core remove
+    /// the policy routes sing-tun installed for it.
     #[cfg(target_os = "linux")]
     fn request_exit(&mut self) -> bool {
         // SAFETY: the child is unreaped, so its pid cannot have been recycled.
@@ -84,6 +86,8 @@ impl ManagedCore {
     }
 }
 
+/// Windows has no cgroup to take the Core down with a crashed Helper, so the
+/// Core lives in a job that the kernel kills when the Helper's handle closes.
 #[cfg(windows)]
 struct CoreJob(HANDLE);
 
@@ -171,6 +175,8 @@ impl VerifiedCore {
     }
 }
 
+/// The session ID is the Core's IPC token: one line on its standard input, which
+/// is then closed, so it never appears in the argument list or the environment.
 fn hand_over_session(child: &mut Child, session_id: &str) -> Result<(), Error> {
     let Some(mut stdin) = child.stdin.take() else {
         return Err(Error::other("Core has no standard input"));
@@ -178,6 +184,8 @@ fn hand_over_session(child: &mut Child, session_id: &str) -> Result<(), Error> {
     writeln!(stdin, "{session_id}")
 }
 
+/// The Core hands files back to its real UID only when that differs from its
+/// effective one, so the child needs a setuid Core's split credentials.
 #[cfg(target_os = "linux")]
 fn adopt_core_owner(command: &mut Command) -> Result<(), Error> {
     use std::os::unix::process::CommandExt;
@@ -195,7 +203,7 @@ fn adopt_core_owner(command: &mut Command) -> Result<(), Error> {
     Ok(())
 }
 
-pub(super) fn core_path() -> Result<PathBuf, Error> {
+fn core_path() -> Result<PathBuf, Error> {
     let helper_path = std::env::current_exe()?;
     let directory = helper_path
         .parent()
@@ -203,7 +211,7 @@ pub(super) fn core_path() -> Result<PathBuf, Error> {
     Ok(directory.join(env!("CORE_NAME")))
 }
 
-pub(super) fn open_core(path: &Path) -> Result<File, Error> {
+fn open_core(path: &Path) -> Result<File, Error> {
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(windows)]
@@ -242,6 +250,8 @@ pub(super) fn probe_helper_path() -> Result<PathBuf, Error> {
     std::env::current_exe()
 }
 
+/// A Core whose app went away exits on its own, and stays a zombie until it is
+/// waited on; without this nothing waits before the next start or stop.
 pub(super) fn reap_exited_core(session_id: &str) {
     let deadline = Instant::now() + CORE_EXIT_TIMEOUT;
     loop {
