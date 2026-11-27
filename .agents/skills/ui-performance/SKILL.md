@@ -58,7 +58,11 @@ compilation, so warm up with a throwaway test; a single long `pump` advances one
 inside the counted window, so pump frame by frame past them first; `pumpAndSettle` never returns on a page with a
 running indicator; a fling needs `createGesture` with `moveBy` and timestamps to carry velocity; the test host is
 not mobile, so a touch drag on the editor selects text, and scrolling there takes a trackpad `panZoom` gesture; Timer creation under FakeAsync samples a stack, so
-Timer cost in a profile is an artifact.
+Timer cost in a profile is an artifact; `flutter_test` sets `debugDisableShadows`, so shadows paint as solid unblurred
+bands and a test measuring one sets it false and restores it true at the end of the test body, not in `tearDown`, where
+the invariant check fails; real asynchronous work in a test, such as `toImage` or reading a font file, goes in
+`tester.runAsync`, and awaiting it outside hangs the run; `tester.view.physicalSize` is in physical pixels, so at a
+device pixel ratio of 2 the logical viewport is half of it.
 
 ### Device numbers
 
