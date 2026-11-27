@@ -1,5 +1,4 @@
 use crate::service::logs::{lock_surviving_poison, log_message};
-use once_cell::sync::Lazy;
 use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions};
 use std::io::{Error, Read, Write};
@@ -28,7 +27,7 @@ const CORE_EXIT_TIMEOUT: Duration = Duration::from_millis(1500);
 const CORE_GRACEFUL_EXIT_TIMEOUT: Duration = Duration::from_millis(3000);
 const CORE_EXIT_POLL_INTERVAL: Duration = Duration::from_millis(20);
 
-pub(super) static MANAGED_CORE: Lazy<Mutex<Option<ManagedCore>>> = Lazy::new(|| Mutex::new(None));
+pub(super) static MANAGED_CORE: Mutex<Option<ManagedCore>> = Mutex::new(None);
 
 pub(super) struct ManagedCore {
     pub(super) session_id: String,

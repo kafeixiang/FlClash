@@ -5,13 +5,13 @@ use crate::service::owner::{
 use crate::service::peer::{process_sid, serve_until, sid_to_string};
 
 use anyhow::{bail, Context, Result};
-use once_cell::sync::OnceCell;
 use std::ffi::{c_void, OsStr, OsString};
 use std::fmt;
 use std::io::Error as IoError;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
+use std::sync::OnceLock;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -59,7 +59,7 @@ const ACCESS_ALLOWED_CALLBACK_ACE_TYPE: u8 = 9;
 // Coupled to `helperInsecureInstallDirExitCode` in `lib/common/system.dart`.
 pub const EXIT_CODE_INSECURE_INSTALL_DIR: u8 = 78;
 
-static OWNER_SID: OnceCell<String> = OnceCell::new();
+static OWNER_SID: OnceLock<String> = OnceLock::new();
 
 #[derive(Debug)]
 pub struct InsecureInstallDirError {

@@ -1,11 +1,10 @@
-use once_cell::sync::Lazy;
 use std::collections::VecDeque;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{LazyLock, Mutex, MutexGuard};
 
 const LOG_CAPACITY: usize = 100;
 
-static LOGS: Lazy<Mutex<VecDeque<String>>> =
-    Lazy::new(|| Mutex::new(VecDeque::with_capacity(LOG_CAPACITY)));
+static LOGS: LazyLock<Mutex<VecDeque<String>>> =
+    LazyLock::new(|| Mutex::new(VecDeque::with_capacity(LOG_CAPACITY)));
 
 pub(super) fn lock_surviving_poison<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
