@@ -367,6 +367,19 @@ void main() {
     });
   });
 
+  group('Windows helperInstallResultOf', () {
+    test('maps launch failure, insecure directory, and running codes', () {
+      expect(Windows.helperInstallResultOf(null), HelperInstallResult.failed);
+      expect(
+        Windows.helperInstallResultOf(helperInsecureInstallDirExitCode),
+        HelperInstallResult.insecureInstallDir,
+      );
+      expect(Windows.helperInstallResultOf(0), HelperInstallResult.launched);
+      expect(Windows.helperInstallResultOf(259), HelperInstallResult.launched);
+      expect(Windows.helperInstallResultOf(1), HelperInstallResult.failed);
+    });
+  });
+
   group('Linux installService', () {
     test('asks pkexec to install the bundled Helper', () async {
       expect(await Linux().installService(), isTrue);

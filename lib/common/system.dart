@@ -317,79 +317,44 @@ class Windows {
     return _instance!;
   }
 
-  bool runas(String command, String arguments, {bool showWindow = true}) {
+  Future<int?> runas(
+    String command,
+    String arguments, {
+    bool showWindow = true,
+    Duration? waitExit,
+  }) async {
     final commandPtr = command.toNativeUtf16();
     final argumentsPtr = arguments.toNativeUtf16();
-    final operationPtr = 'runas'.toNativeUtf16();
-
-    final shellExecute = _shell32
-        .lookupFunction<
-          Int32 Function(
-            Pointer<Utf16> hwnd,
-            Pointer<Utf16> lpOperation,
-            Pointer<Utf16> lpFile,
-            Pointer<Utf16> lpParameters,
-            Pointer<Utf16> lpDirectory,
-            Int32 nShowCmd,
-          ),
-          int Function(
-            Pointer<Utf16> hwnd,
-            Pointer<Utf16> lpOperation,
-            Pointer<Utf16> lpFile,
-            Pointer<Utf16> lpParameters,
-            Pointer<Utf16> lpDirectory,
-            int nShowCmd,
-          )
-        >('ShellExecuteW');
-
-    final result = shellExecute(
-      nullptr,
-      operationPtr,
-      commandPtr,
-      argumentsPtr,
-      nullptr,
-      showWindow ? _swShowNormal : _swHide,
-    );
-
-    calloc.free(commandPtr);
-    calloc.free(argumentsPtr);
-    calloc.free(operationPtr);
-
-    commonPrint.log(
-      'windows runas: $command $arguments resultCode:$result',
-      logLevel: LogLevel.warning,
-    );
-
-    if (result <= 32) {
-      return false;
-    }
-    return true;
-  }
-
-  /// The installer may be another administrator, so this process names the owner.
-  @visibleForTesting
-  static String installArguments(int ownerPid) =>
-      'install --owner-pid $ownerPid';
-
-  Future<HelperInstallResult> _runasInstall() async {
-    final commandPtr = appPath.helperPath.toNativeUtf16();
-    final argumentsPtr = installArguments(pid).toNativeUtf16();
     final operationPtr = 'runas'.toNativeUtf16();
     final info = calloc<_ShellExecuteInfoW>();
     final exitCode = calloc<Uint32>();
     try {
       info.ref
         ..cbSize = sizeOf<_ShellExecuteInfoW>()
-        ..fMask = _seeMaskNoCloseProcess
+        ..fMask = waitExit != null ? _seeMaskNoCloseProcess : 0
         ..lpVerb = operationPtr
         ..lpFile = commandPtr
         ..lpParameters = argumentsPtr
-        ..nShow = _swHide;
+        ..nShow = showWindow ? _swShowNormal : _swHide;
       final shellExecuteEx = _shell32
           .lookupFunction<
             Int32 Function(Pointer<_ShellExecuteInfoW>),
             int Function(Pointer<_ShellExecuteInfoW>)
           >('ShellExecuteExW');
+      if (shellExecuteEx(info) == 0) {
+        commonPrint.log(
+          'windows runas failed: $command $arguments',
+          logLevel: LogLevel.warning,
+        );
+        return null;
+      }
+      if (waitExit == null) {
+        return 0;
+      }
+      final process = info.ref.hProcess;
+      if (process == 0) {
+        return 0;
+      }
       final getExitCodeProcess = _kernel32
           .lookupFunction<
             Int32 Function(IntPtr, Pointer<Uint32>),
@@ -399,27 +364,18 @@ class Windows {
           .lookupFunction<Int32 Function(IntPtr), int Function(int)>(
             'CloseHandle',
           );
-      if (shellExecuteEx(info) == 0) {
-        return HelperInstallResult.failed;
+      try {
+        final stopwatch = Stopwatch()..start();
+        while (getExitCodeProcess(process, exitCode) != 0 &&
+            exitCode.value == _stillActive &&
+            stopwatch.elapsed < waitExit) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+      } finally {
+        closeHandle(process);
       }
-      final process = info.ref.hProcess;
-      if (process == 0) {
-        return HelperInstallResult.launched;
-      }
-      final stopwatch = Stopwatch()..start();
-      while (getExitCodeProcess(process, exitCode) != 0 &&
-          exitCode.value == _stillActive &&
-          stopwatch.elapsed < const Duration(seconds: 12)) {
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-      }
-      closeHandle(process);
-      commonPrint.log('windows helper install exit code ${exitCode.value}');
-      return switch (exitCode.value) {
-        helperInsecureInstallDirExitCode =>
-          HelperInstallResult.insecureInstallDir,
-        0 || _stillActive => HelperInstallResult.launched,
-        _ => HelperInstallResult.failed,
-      };
+      commonPrint.log('windows runas exit code: ${exitCode.value}');
+      return exitCode.value;
     } finally {
       calloc.free(info);
       calloc.free(exitCode);
@@ -427,6 +383,31 @@ class Windows {
       calloc.free(argumentsPtr);
       calloc.free(operationPtr);
     }
+  }
+
+  /// The installer may be another administrator, so this process names the owner.
+  @visibleForTesting
+  static String installArguments(int ownerPid) =>
+      'install --owner-pid $ownerPid';
+
+  @visibleForTesting
+  static HelperInstallResult helperInstallResultOf(int? exitCode) =>
+      switch (exitCode) {
+        null => HelperInstallResult.failed,
+        helperInsecureInstallDirExitCode =>
+          HelperInstallResult.insecureInstallDir,
+        0 || _stillActive => HelperInstallResult.launched,
+        _ => HelperInstallResult.failed,
+      };
+
+  Future<HelperInstallResult> _runasInstall() async {
+    final exitCode = await runas(
+      appPath.helperPath,
+      installArguments(pid),
+      showWindow: false,
+      waitExit: const Duration(seconds: 12),
+    );
+    return helperInstallResultOf(exitCode);
   }
 
   Future<AuthorizeCode> registerService() {

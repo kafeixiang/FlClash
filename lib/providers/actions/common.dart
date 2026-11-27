@@ -319,14 +319,19 @@ class CommonAction extends _$CommonAction {
       await _installMacosUpdate(macos, download);
       return;
     }
-    final started = windows?.runas(download.path, windowsUpdateArguments(pid));
-    if (started == true) {
-      await ref.read(systemActionProvider.notifier).handleExit();
-    } else if (started == false) {
-      await _showUpdateFailure(
-        download.tag,
-        currentAppLocalizations.updateInstallFailed,
+    if (windows case final win?) {
+      final exitCode = await win.runas(
+        download.path,
+        windowsUpdateArguments(pid),
       );
+      if (exitCode != null) {
+        await ref.read(systemActionProvider.notifier).handleExit();
+      } else {
+        await _showUpdateFailure(
+          download.tag,
+          currentAppLocalizations.updateInstallFailed,
+        );
+      }
     }
   }
 
