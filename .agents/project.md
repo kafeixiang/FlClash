@@ -12,7 +12,7 @@ rebased then; until that happens there is nothing to port between the two.
 ## Version Notes
 
 - Flutter stays on the 3.50.x line. Release CI pins 3.50.1 and is the source
-  of truth for release builds; `.fvmrc` and local SDKs may sit on another 3.50
+  of truth for release builds; local SDKs may sit on another 3.50
   patch. The pin never goes below 3.50.1: 3.50.0's Linux engine draws the window
   shifted by half its size on drivers without `glBlitFramebuffer`, all NVIDIA
   ones included ([flutter/flutter#195885](https://github.com/flutter/flutter/issues/195885)),
@@ -89,7 +89,8 @@ refreshed, except for these:
   refreshed.
 - `test` 1.33.0 needs `test_api` 0.7.15, and `flutter_test` on Flutter 3.50 pins
   0.7.14. It moves with the SDK.
-- `android_file_picker` 2.1.5, the newest, from `file_picker` 13, still
+- `android_file_picker` 2.1.5 (pinned in `pubspec.lock` from `file_picker`
+  13.3.3) still
   configures AGP's legacy `LibraryExtension`, which the new DSL does not
   register, so it keeps `android.newDsl=false` in `android/gradle.properties`.
   It is the only plugin that does: with a copy configuring

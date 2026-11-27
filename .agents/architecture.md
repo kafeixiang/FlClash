@@ -464,11 +464,13 @@ deck of them in `live_status_deck.dart`. The deck takes an alert's scrim and mot
 on a desktop, and a card with a list opens it in place while the rest of the deck steps away. A Core in its own process
 (`coreLib == null`) adds its starting and running phases; an in-app Core only ever shows having stopped:
 
-- Provider state remains authoritative. The button keeps a separate display-only hold so a fast
-  `connecting -> connected` transition still shows at least 600 milliseconds of progress instead of flashing.
-- The hold arms only after an observed transition to `connecting`; mounting while already connecting does not invent a new
-  delay. A real `disconnected` transition cancels the hold immediately so failure is never hidden, while a long-running
-  connecting state remains visible after the timer expires.
+- `coreStatusProvider` remains authoritative. `heldCoreStatusProvider` (`HeldCoreStatus` in
+  `lib/providers/state/system.dart`) wraps it in a shared display-only hold so a fast `connecting -> connected` transition
+  still shows at least `HeldCoreStatus.minimumStart` (1,500 milliseconds) of progress on both the button and an open deck
+  instead of flashing.
+- The hold arms only after an observed transition to `connecting`; watching while already connecting does not invent a
+  new delay. A real `disconnected` transition cancels the hold immediately so failure is never hidden, while a
+  long-running connecting state remains visible after the timer expires.
 - A tap always opens the deck. The Core's card restarts a stopped Core at once and asks before force restarting a
   running one, delegating both to `CoreAction`; a starting Core's card has no action. The widgets never start Core
   directly.

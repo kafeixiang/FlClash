@@ -253,7 +253,7 @@ What those suites own:
   listed as not called by Dart.
 - `test/providers/action_test.dart`: Core start/restart orchestration and overlapping restart requests.
 - `test/providers/system_action_test.dart`: ordered, idempotent exit cleanup and watchdog behavior.
-- `test/views/dashboard/live_status_test.dart`: 600-millisecond starting presentation hold, immediate failure display,
+- `test/views/dashboard/live_status_test.dart`: 1,500-millisecond starting presentation hold (`HeldCoreStatus.minimumStart`), immediate failure display,
   the order of the live status deck, where it sits, a list opening in place, config warnings, and the confirmation
   before a force restart.
 
