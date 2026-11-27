@@ -339,7 +339,7 @@ do not `cargo clean` a tree someone else is building. Release uses fat LTO, so b
 the question. Run `cargo` with `CARGO_INCREMENTAL=0` and without a stale `all_proxy`.
 
 CI runs the `rust-core` job in `build.yaml`, and `concord/.github/workflows/ci.yaml` runs the same steps inside the
-Concord repository. The first checks the public `chen08209/concord` submodule out into `concord/` without a token and
+Concord repository. The first checks the public `Vialibrex/concord` submodule out into `concord/` without a token and
 is not a release gate: `upload` does not wait for it.
 
 ## Changelog And Release

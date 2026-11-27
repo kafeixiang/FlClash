@@ -115,8 +115,8 @@ class AboutView extends ConsumerWidget {
               _buildLinkItem(
                 glyph: AppGlyphs.cpu,
                 title: appLocalizations.core,
-                url: 'https://github.com/chen08209/concord',
-                label: 'github.com/chen08209/concord',
+                url: 'https://github.com/Vialibrex/concord',
+                label: 'github.com/Vialibrex/concord',
               ),
               _buildLinkItem(
                 glyph: AppGlyphs.layers,

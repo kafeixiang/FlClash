@@ -4,5 +4,5 @@
 	branch = main
 [submodule "concord"]
 	path = concord
-	url = git@github.com:chen08209/concord.git
+	url = git@github.com:Vialibrex/concord.git
 	branch = main
