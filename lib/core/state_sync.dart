@@ -27,6 +27,8 @@ final class GeneralWrite extends StateWrite {
   const GeneralWrite(this.change);
 }
 
+enum ApplyOutcome { applied, rejected, failed }
+
 /// Orders `stateChanged` against a `config.general` baseline and the app's
 /// own changes by `seq`, and answers what the app writes back.
 class CoreStateSync {
@@ -40,6 +42,7 @@ class CoreStateSync {
   int _patchWanted = 0;
   int _patchDone = 0;
   int _applying = 0;
+  bool _rejected = false;
   int? _profileId;
 
   void Function()? onApplied;
@@ -48,6 +51,9 @@ class CoreStateSync {
 
   /// Picks reported meanwhile may belong to the config being replaced.
   bool get applying => _applying > 0;
+
+  /// True while the Core runs its empty fallback after a rejected apply.
+  bool get rejected => _rejected;
 
   /// The profile the Core last applied, which a pick it reports belongs to.
   int? get profileId => _profileId;
@@ -61,6 +67,7 @@ class CoreStateSync {
     _heldPicks.clear();
     _ownPatch = -1;
     _patchDone = _patchWanted;
+    _rejected = false;
     _profileId = null;
   }
 
@@ -74,7 +81,7 @@ class CoreStateSync {
   /// A pick the app has and the Core lacks is kept: it may name a node of a
   /// provider that has not loaded yet.
   List<StateWrite> settle(int generation, GeneralStateDto state) {
-    if (generation != _generation) {
+    if (generation != _generation || _rejected) {
       return const [];
     }
     _seen = state.seq;
@@ -176,11 +183,22 @@ class CoreStateSync {
 
   void applyStarted() => _applying++;
 
-  void applyEnded(int? appliedProfileId) {
-    if (appliedProfileId != null) {
-      _profileId = appliedProfileId;
+  void applyEnded(
+    int? appliedProfileId, {
+    ApplyOutcome outcome = ApplyOutcome.applied,
+  }) {
+    switch (outcome) {
+      case ApplyOutcome.applied:
+        _rejected = false;
+        _profileId = appliedProfileId;
+      case ApplyOutcome.rejected:
+        _rejected = true;
+        _profileId = null;
+        _generation++;
+      case ApplyOutcome.failed:
+        break;
     }
-    if (_applying > 0 && --_applying == 0) {
+    if (_applying > 0 && --_applying == 0 && outcome == ApplyOutcome.applied) {
       onApplied?.call();
     }
   }

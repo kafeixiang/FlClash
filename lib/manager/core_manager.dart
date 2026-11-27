@@ -284,7 +284,7 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
   CoreStateSync get _sync => ref.read(coreStateSyncProvider);
 
   Future<void> _resyncState() async {
-    if (!mounted) {
+    if (!mounted || _sync.rejected) {
       return;
     }
     final generation = _sync.resync();

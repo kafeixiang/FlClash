@@ -1028,6 +1028,7 @@ class SetupAction extends _$SetupAction {
           }
           final sync = ref.read(coreStateSyncProvider);
           int? appliedProfileId;
+          var outcome = ApplyOutcome.failed;
           sync.applyStarted();
           try {
             await _core.setupConfig(
@@ -1035,17 +1036,21 @@ class SetupAction extends _$SetupAction {
               preloadInvoke: preloadInvoke,
             );
             appliedProfileId = profileId;
+            outcome = profileFailed
+                ? ApplyOutcome.rejected
+                : ApplyOutcome.applied;
           } on CoreMethodException catch (error) {
             if (error.kind != 'rejected') {
               rethrow;
             }
+            outcome = ApplyOutcome.rejected;
             await _loadConfigWarnings();
             ref.invalidate(activeRulesProvider);
             globalState.lastConfigCounts = configCountsOf(const {});
             await globalState.safeRun(() => onUpdated?.call());
             throw MessageException(error.message);
           } finally {
-            sync.applyEnded(appliedProfileId);
+            sync.applyEnded(appliedProfileId, outcome: outcome);
           }
         } catch (e, s) {
           setupFailed = true;

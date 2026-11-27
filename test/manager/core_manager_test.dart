@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:fl_clash/common/app_localizations.dart';
+import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/manager/core_manager.dart';
@@ -19,6 +19,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../helpers/app_paths.dart';
@@ -1621,6 +1622,161 @@ void main() {
 
         expect(setupCalls, lessThanOrEqualTo(3));
         expect(container.read(currentProfileIdProvider), previous.id);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'a rejected apply does not read fallback general state or warn about '
+      'mixed port 0, while a controller 0 still warns',
+      (tester) async {
+        globalState.packageInfo = PackageInfo(
+          appName: 'FlClash',
+          packageName: 'com.follow.clash',
+          version: '0.0.0',
+          buildNumber: '1',
+        );
+        final harness = _harness();
+        var rejecting = true;
+        var generalCalls = 0;
+        var initialSync = true;
+        when(() => harness.mocks.api.general()).thenAnswer((_) async {
+          generalCalls++;
+          if (initialSync) {
+            initialSync = false;
+            throw const CoreMethodException(
+              code: 'conflict',
+              message: 'config.apply has not run',
+            );
+          }
+          return rejecting
+              ? const GeneralStateDto(
+                  seq: 2,
+                  general: GeneralChange(
+                    mixedPort: 0,
+                    mode: 'rule',
+                    allowLan: false,
+                  ),
+                  selections: {},
+                )
+              : const GeneralStateDto(
+                  seq: 3,
+                  general: GeneralChange(
+                    mixedPort: 7890,
+                    mode: 'global',
+                    allowLan: true,
+                  ),
+                  selections: {},
+                );
+        });
+        when(() => _applied(harness.mocks.api)).thenAnswer((_) async {
+          if (rejecting) {
+            throw CoreMethodException.fromError({
+              'message': 'rules[0] error: proxy [Missing] not found',
+              'data': {
+                'kind': 'rejected',
+                'issues': [
+                  {'message': 'rules[0] error: proxy [Missing] not found'},
+                ],
+                'fellBack': true,
+              },
+            });
+          }
+          return const [];
+        });
+        when(
+          () => harness.mocks.api.lastWarnings(),
+        ).thenAnswer((_) async => const []);
+        when(
+          () => harness.mocks.api.providers(),
+        ).thenAnswer((_) async => const []);
+        when(() => harness.mocks.api.proxyGroups()).thenAnswer(
+          (_) async =>
+              const ProxyGroupsDto(order: ['GLOBAL'], groups: [], nodes: []),
+        );
+        when(
+          () => harness.mocks.api.patchConfig(any()),
+        ).thenAnswer((_) async => 4);
+        final container = await _pumpConnected(
+          tester,
+          harness,
+          overrides: [
+            ...profileOverrides(),
+            patchClashConfigProvider.overrideWithBuild(
+              (_, _) => const PatchClashConfig(
+                mixedPort: 7890,
+                mode: Mode.global,
+                allowLan: true,
+              ),
+            ),
+          ],
+        );
+        globalState.container = container;
+        await tester.pump();
+        generalCalls = 0;
+
+        final banners = <String>[];
+        final print = debugPrint;
+        debugPrint = (message, {wrapWidth}) => banners.add(message ?? '');
+        addTearDown(() => debugPrint = print);
+
+        expect(
+          await tester.runAsync(
+            () => container
+                .read(setupActionProvider.notifier)
+                .applyProfile(force: true, silence: true),
+          ),
+          isFalse,
+        );
+        await tester.pump();
+
+        expect(generalCalls, 0);
+        expect(
+          banners,
+          contains('[APP] banner: rules[0] error: proxy [Missing] not found'),
+        );
+        expect(
+          banners.where((line) => line.contains('mixed port cannot be 0')),
+          isEmpty,
+        );
+        final kept = container.read(patchClashConfigProvider);
+        expect(kept.mixedPort, 7890);
+        expect(kept.mode, Mode.global);
+        expect(kept.allowLan, isTrue);
+
+        harness.feeds.events.add(const [EventsResynced()]);
+        await tester.pump();
+        expect(generalCalls, 0);
+
+        rejecting = false;
+        expect(
+          await tester.runAsync(
+            () => container
+                .read(setupActionProvider.notifier)
+                .applyProfile(force: true, silence: true),
+          ),
+          isTrue,
+        );
+        await tester.pump();
+        expect(generalCalls, 1);
+
+        harness.feeds.events.add(const [
+          StateChangedEvent(
+            seq: 4,
+            origin: ChangeOrigin.controller,
+            change: GeneralChange(mixedPort: 0),
+          ),
+        ]);
+        await tester.pump();
+        expect(
+          banners,
+          contains(
+            '[APP] banner: The mixed port cannot be 0, so it was set back to 7890',
+          ),
+        );
+        debouncer.cancel(FunctionTag.updateConfig);
+        debouncer.cancel(FunctionTag.updateGroups);
 
         await tester.pumpWidget(const SizedBox.shrink());
       },

@@ -155,13 +155,54 @@ void main() {
     ]);
   });
 
-  test('a failed apply keeps the profile the Core still runs', () {
+  test('a failed apply keeps the profile the Core still runs and skips '
+      'resync', () {
     final sync = _settled(1);
+    var resyncs = 0;
+    sync.onApplied = () => resyncs++;
     sync.applyStarted();
     sync.applyEnded(3);
+    expect(resyncs, 1);
+
     sync.applyStarted();
-    sync.applyEnded(null);
+    sync.applyEnded(null, outcome: ApplyOutcome.failed);
     expect(sync.profileId, 3);
+    expect(sync.rejected, isFalse);
+    expect(resyncs, 1);
+  });
+
+  test('a rejected apply skips resync and drops in-flight baselines until a '
+      'later apply succeeds', () {
+    final sync = _settled(1);
+    var resyncs = 0;
+    sync.onApplied = () => resyncs++;
+    sync.applyStarted();
+    sync.applyEnded(3);
+    expect(resyncs, 1);
+
+    final inFlight = sync.resync();
+    sync.applyStarted();
+    sync.applyEnded(null, outcome: ApplyOutcome.rejected);
+    expect(sync.rejected, isTrue);
+    expect(sync.profileId, isNull);
+    expect(resyncs, 1);
+    expect(
+      sync.settle(
+        inFlight,
+        const GeneralStateDto(
+          seq: 2,
+          general: GeneralChange(mixedPort: 0),
+          selections: {},
+        ),
+      ),
+      isEmpty,
+    );
+
+    sync.applyStarted();
+    sync.applyEnded(4);
+    expect(sync.rejected, isFalse);
+    expect(sync.profileId, 4);
+    expect(resyncs, 2);
   });
 
   test('a baseline taken during an apply leaves the picks alone', () {

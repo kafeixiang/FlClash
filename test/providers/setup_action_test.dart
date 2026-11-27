@@ -2011,6 +2011,8 @@ void main() {
           ],
         );
         addTearDown(scoped.dispose);
+        var resyncs = 0;
+        scoped.read(coreStateSyncProvider).onApplied = () => resyncs++;
 
         final succeeded = await scoped
             .read(setupActionProvider.notifier)
@@ -2019,6 +2021,8 @@ void main() {
         expect(succeeded, isFalse);
         expect(pushedConfig, isEmpty);
         expect(scoped.read(currentProfileIdProvider), profile.id);
+        expect(scoped.read(coreStateSyncProvider).rejected, isTrue);
+        expect(resyncs, 0);
       },
     );
 
