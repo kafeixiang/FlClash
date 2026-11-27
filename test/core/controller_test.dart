@@ -376,12 +376,14 @@ void main() {
           return Future.value(const []);
         });
 
+        var applied = false;
         final setupFuture = controller.setupConfig(
           params: params,
           preloadInvoke: () async {
             events.add('preload');
             await preloadCompleter.future;
           },
+          onApplied: () => applied = true,
         );
         var completed = false;
         unawaited(setupFuture.then((_) => completed = true));
@@ -389,10 +391,12 @@ void main() {
 
         expect(events, ['setup', 'preload']);
         expect(completed, isFalse);
+        expect(applied, isFalse);
 
         preloadCompleter.complete();
         await setupFuture;
         expect(completed, isTrue);
+        expect(applied, isTrue);
       });
 
       test('surfaces what the Core refuses', () async {

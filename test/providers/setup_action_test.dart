@@ -2023,6 +2023,45 @@ void main() {
       expect(sync.resync(), isNotNull);
     });
 
+    test('a profile build failure that applies empty config while '
+        'preloadInvoke fails marks sync rejected', () async {
+      final profile = Profile.normal(label: 'broken');
+      final mocks = coreMocks();
+      when(
+        () => mocks.api.inspectProfile(any()),
+      ).thenThrow(Exception('broken yaml'));
+      when(() => _applied(mocks.api)).thenAnswer((_) async => const []);
+      final scoped = ProviderContainer(
+        overrides: [
+          profilesProvider.overrideWith(() => TestProfiles([profile])),
+          currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+          setupStateProvider.overrideWith(
+            (_, profileId) =>
+                nullProfileSetupState.copyWith(profileId: profileId),
+          ),
+          coreHandlerProvider.overrideWithValue(mocks.controller),
+          setupActionProvider.overrideWith(SetupAction.new),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      final sync = scoped.read(coreStateSyncProvider);
+
+      await expectLater(
+        scoped
+            .read(setupActionProvider.notifier)
+            .applyProfile(
+              force: true,
+              preloadInvoke: () async => throw StateError('vpn refused'),
+            ),
+        throwsA(
+          isA<StateError>().having((e) => e.message, 'message', 'vpn refused'),
+        ),
+      );
+      expect(sync.rejected, isTrue);
+      expect(sync.profileId, isNull);
+      expect(sync.resync(), isNull);
+    });
+
     test('a resume that finds the config already applied still shows the '
         'warnings the Core kept from it', () async {
       final profile = Profile.normal(label: 'p', url: 'http://127.0.0.1:9/');
