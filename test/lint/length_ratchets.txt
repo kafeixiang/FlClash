@@ -8,7 +8,6 @@ file-lines lib/models/clash_config.dart 2396
 file-lines lib/models/common.dart 1121
 file-lines lib/pages/editor.dart 1363
 file-lines lib/pages/scan.dart 887
-file-lines lib/providers/actions/setup.dart 1083
 file-lines lib/providers/app.dart 845
 file-lines lib/providers/database.dart 1185
 file-lines lib/providers/state/custom.dart 1091
@@ -35,7 +34,6 @@ fn-lines lib/models/clash_config.dart::CustomProxyExt._offers 157
 fn-lines lib/pages/editor.dart::_CodeEditorState._showContextMenu 124
 fn-lines lib/pages/error.dart::_InitErrorScreenState.build 128
 fn-lines lib/pages/scan.dart::_ScanPageState.build 121
-fn-lines lib/providers/actions/setup.dart::SetupAction._setupConfig 140
 fn-lines lib/ui/list_item.dart::ListItem.build 147
 fn-lines lib/ui/scaffold/scaffold_search.dart::_BarSearch.build 182
 fn-lines lib/ui/scaffold/scaffold_search.dart::_SearchMove.at 125
