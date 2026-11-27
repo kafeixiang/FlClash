@@ -149,6 +149,11 @@ and `.codex/config.toml` run after the tool and hand offending lines back as fee
 write. The `comment-density` pre-commit hook fails the commit, and it is the only hard gate that covers every tool.
 Behavior is pinned by `tool/hooks/comment_density_test.sh`, which CI runs through `tool/hooks/test.sh`.
 
+Run by hand, give it paths (`tool/hooks/comment_density.sh lib/a.dart test/b.dart`; exit 0 means pass): with no
+arguments it runs as a hook and reads the tool payload from stdin, so it waits forever on a terminal. Only a single line
+holding `Copyright`, `SPDX-` or `Licensed under` is exempt; the rest of a license text written with `//` counts toward
+the density, so a vendored header goes in a `/* ... */` block whose body lines carry no `//` or `*` prefix.
+
 When a change genuinely warrants more, raise the ceiling for that run rather than working around it:
 `COMMENT_DENSITY_MAX=20 git commit`, or `SKIP=comment-density git commit` to step past it entirely.
 
