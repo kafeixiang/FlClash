@@ -126,6 +126,7 @@
   "safeModeAppTitle": "{appName}（セーフモード）",
   "project": "プロジェクト",
   "core": "コア",
+  "uiLibrary": "UI ライブラリ",
   "tabAnimation": "タブアニメーション",
   "desc": "ClashMetaベースのマルチプラットフォーム対応プロキシクライアント。シンプルで使いやすく、オープンソースで広告もありません。",
   "startVpn": "VPNを起動しています…",

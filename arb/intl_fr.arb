@@ -126,6 +126,7 @@
   "safeModeAppTitle": "{appName} (mode sans échec)",
   "project": "Projet",
   "core": "Cœur",
+  "uiLibrary": "Bibliothèque d'interface",
   "tabAnimation": "Animation des onglets",
   "desc": "Un client proxy multiplateforme basé sur ClashMeta, simple d’utilisation, open source et sans publicité.",
   "startVpn": "Démarrage du VPN…",

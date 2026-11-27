@@ -419,6 +419,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get core => 'Cœur';
 
   @override
+  String get uiLibrary => 'Bibliothèque d\'interface';
+
+  @override
   String get tabAnimation => 'Animation des onglets';
 
   @override

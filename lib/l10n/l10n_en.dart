@@ -412,6 +412,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get core => 'Core';
 
   @override
+  String get uiLibrary => 'UI library';
+
+  @override
   String get tabAnimation => 'Tab animation';
 
   @override

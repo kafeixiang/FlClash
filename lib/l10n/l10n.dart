@@ -870,6 +870,12 @@ abstract class AppLocalizations {
   /// **'Core'**
   String get core;
 
+  /// No description provided for @uiLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'UI library'**
+  String get uiLibrary;
+
   /// No description provided for @tabAnimation.
   ///
   /// In en, this message translates to:

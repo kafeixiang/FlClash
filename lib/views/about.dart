@@ -132,6 +132,12 @@ class AboutView extends ConsumerWidget {
                 label: 'github.com/chen08209/Clash.Meta',
               ),
               _buildLinkItem(
+                glyph: AppGlyphs.layers,
+                title: appLocalizations.uiLibrary,
+                url: 'https://github.com/chen08209/prism_ui',
+                label: 'github.com/chen08209/prism_ui',
+              ),
+              _buildLinkItem(
                 glyph: AppGlyphs.send,
                 title: 'Telegram',
                 url: 'https://t.me/FlClash',

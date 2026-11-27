@@ -397,6 +397,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get core => '内核';
 
   @override
+  String get uiLibrary => '界面库';
+
+  @override
   String get tabAnimation => '选项卡动画';
 
   @override

@@ -399,6 +399,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get core => 'コア';
 
   @override
+  String get uiLibrary => 'UI ライブラリ';
+
+  @override
   String get tabAnimation => 'タブアニメーション';
 
   @override

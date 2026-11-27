@@ -398,6 +398,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get core => '코어';
 
   @override
+  String get uiLibrary => 'UI 라이브러리';
+
+  @override
   String get tabAnimation => '탭 애니메이션';
 
   @override

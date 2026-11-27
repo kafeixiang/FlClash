@@ -419,6 +419,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get core => 'Núcleo';
 
   @override
+  String get uiLibrary => 'Biblioteca de interfaz';
+
+  @override
   String get tabAnimation => 'Animación de pestañas';
 
   @override

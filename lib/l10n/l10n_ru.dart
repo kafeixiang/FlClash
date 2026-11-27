@@ -411,6 +411,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get core => 'Ядро';
 
   @override
+  String get uiLibrary => 'Библиотека интерфейса';
+
+  @override
   String get tabAnimation => 'Анимация вкладок';
 
   @override
