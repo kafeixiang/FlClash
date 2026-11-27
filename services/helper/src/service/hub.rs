@@ -847,4 +847,327 @@ mod tests {
             assert_eq!(response.status(), StatusCode::LENGTH_REQUIRED);
         }
     }
+
+    mod wire_contract {
+        use super::*;
+        use std::collections::HashMap;
+        use std::net::{Ipv4Addr, SocketAddr};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpStream;
+        use tokio::sync::oneshot;
+
+        struct RawResponse {
+            status: u16,
+            headers: HashMap<String, String>,
+            body: Vec<u8>,
+        }
+
+        async fn spawn_server() -> (SocketAddr, oneshot::Sender<()>) {
+            let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
+            let (addr, server) = warp::serve(routes()).bind_with_graceful_shutdown(
+                (Ipv4Addr::LOCALHOST, 0),
+                async move {
+                    let _ = shutdown_rx.await;
+                },
+            );
+            tokio::spawn(server);
+            (addr, shutdown_tx)
+        }
+
+        async fn send_raw(addr: SocketAddr, request: &[u8]) -> RawResponse {
+            let mut stream = TcpStream::connect(addr).await.unwrap();
+            stream.write_all(request).await.unwrap();
+            let mut raw = Vec::new();
+            stream.read_to_end(&mut raw).await.unwrap();
+            let split = raw
+                .windows(4)
+                .position(|w| w == b"\r\n\r\n")
+                .expect("HTTP response header terminator");
+            let head = std::str::from_utf8(&raw[..split]).unwrap();
+            let mut lines = head.split("\r\n");
+            let status_line = lines.next().unwrap();
+            let status = status_line
+                .split_whitespace()
+                .nth(1)
+                .unwrap()
+                .parse::<u16>()
+                .unwrap();
+            let mut headers = HashMap::new();
+            for line in lines {
+                if let Some((name, value)) = line.split_once(':') {
+                    headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
+                }
+            }
+            RawResponse {
+                status,
+                headers,
+                body: raw[split + 4..].to_vec(),
+            }
+        }
+
+        #[tokio::test]
+        async fn wire_ping_valid_missing_extra_and_mismatch() {
+            let (addr, shutdown) = spawn_server().await;
+
+            let ok_or_conflict = send_raw(
+                addr,
+                format!(
+                    "GET /ping?coreSha256={EXPECTED_CORE_SHA256} HTTP/1.1\r\n\
+                     Host: 127.0.0.1:{}\r\n\
+                     Connection: close\r\n\r\n",
+                    addr.port()
+                )
+                .as_bytes(),
+            )
+            .await;
+            assert!(ok_or_conflict.status == 200 || ok_or_conflict.status == 409);
+            assert_eq!(
+                ok_or_conflict
+                    .headers
+                    .get(PROTOCOL_VERSION_HEADER)
+                    .map(String::as_str),
+                Some(PROTOCOL_VERSION)
+            );
+
+            for path in ["/ping", "/ping?coreSha256=abc&extra=1"] {
+                let bad = send_raw(
+                    addr,
+                    format!(
+                        "GET {path} HTTP/1.1\r\n\
+                         Host: localhost:{}\r\n\
+                         Connection: close\r\n\r\n",
+                        addr.port()
+                    )
+                    .as_bytes(),
+                )
+                .await;
+                assert_eq!(bad.status, 400, "{path}");
+                assert_eq!(
+                    bad.headers.get(PROTOCOL_VERSION_HEADER).map(String::as_str),
+                    Some(PROTOCOL_VERSION)
+                );
+                let body: serde_json::Value = serde_json::from_slice(&bad.body).unwrap();
+                assert_eq!(body["code"], "invalidRequest");
+            }
+
+            let wrong = if EXPECTED_CORE_SHA256.starts_with('0') {
+                format!("1{}", EXPECTED_CORE_SHA256.get(1..).unwrap_or(""))
+            } else {
+                format!("0{}", EXPECTED_CORE_SHA256.get(1..).unwrap_or(""))
+            };
+            let mismatch = send_raw(
+                addr,
+                format!(
+                    "GET /ping?coreSha256={wrong} HTTP/1.1\r\n\
+                     Host: FlClashHelperService\r\n\
+                     Connection: close\r\n\r\n"
+                )
+                .as_bytes(),
+            )
+            .await;
+            assert_eq!(mismatch.status, 409);
+            assert_eq!(
+                mismatch
+                    .headers
+                    .get(PROTOCOL_VERSION_HEADER)
+                    .map(String::as_str),
+                Some(PROTOCOL_VERSION)
+            );
+            let body: serde_json::Value = serde_json::from_slice(&mismatch.body).unwrap();
+            assert_eq!(body["code"], "coreSha256Mismatch");
+
+            let _ = shutdown.send(());
+        }
+
+        #[tokio::test]
+        async fn wire_logs_and_not_found_and_method_not_allowed() {
+            let (addr, shutdown) = spawn_server().await;
+
+            let logs = send_raw(
+                addr,
+                b"GET /logs HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+            )
+            .await;
+            assert_eq!(logs.status, 200);
+            assert_eq!(
+                logs.headers.get("content-type").map(String::as_str),
+                Some("text/plain; charset=utf-8")
+            );
+            assert_eq!(
+                logs.headers.get("cache-control").map(String::as_str),
+                Some("no-store")
+            );
+
+            for (method, path) in [("GET", "/nope"), ("POST", "/nope"), ("GET", "/ping/extra")] {
+                let resp = send_raw(
+                    addr,
+                    format!(
+                        "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+                    )
+                    .as_bytes(),
+                )
+                .await;
+                assert_eq!(resp.status, 404, "{method} {path}");
+                let body: serde_json::Value = serde_json::from_slice(&resp.body).unwrap();
+                assert_eq!(body["code"], "notFound");
+            }
+
+            for (method, path) in [
+                ("POST", "/ping"),
+                ("GET", "/start"),
+                ("GET", "/stop"),
+                ("POST", "/logs"),
+            ] {
+                let resp = send_raw(
+                    addr,
+                    format!(
+                        "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+                    )
+                    .as_bytes(),
+                )
+                .await;
+                assert_eq!(resp.status, 405, "{method} {path}");
+                let body: serde_json::Value = serde_json::from_slice(&resp.body).unwrap();
+                assert_eq!(body["code"], "invalidRequest");
+            }
+
+            let _ = shutdown.send(());
+        }
+
+        #[tokio::test]
+        #[allow(clippy::await_holding_lock)]
+        async fn wire_start_and_stop_body_limits_and_json_validation() {
+            let _state = lock_process_state();
+            let (addr, shutdown) = spawn_server().await;
+
+            for path in ["/start", "/stop"] {
+                let missing_len = send_raw(
+                    addr,
+                    format!(
+                        "POST {path} HTTP/1.1\r\n\
+                         Host: 127.0.0.1\r\n\
+                         Content-Type: application/json\r\n\
+                         Transfer-Encoding: chunked\r\n\
+                         Connection: close\r\n\r\n\
+                         2\r\n{{}}\r\n0\r\n\r\n"
+                    )
+                    .as_bytes(),
+                )
+                .await;
+                assert_eq!(missing_len.status, 411, "{path}");
+                let body: serde_json::Value = serde_json::from_slice(&missing_len.body).unwrap();
+                assert_eq!(body["code"], "invalidRequest");
+
+                let oversized = " ".repeat(MAX_REQUEST_BODY_BYTES as usize + 1);
+                let too_large = send_raw(
+                    addr,
+                    format!(
+                        "POST {path} HTTP/1.1\r\n\
+                         Host: 127.0.0.1\r\n\
+                         Content-Type: application/json\r\n\
+                         Content-Length: {}\r\n\r\n{}",
+                        oversized.len(),
+                        oversized
+                    )
+                    .as_bytes(),
+                )
+                .await;
+                assert_eq!(too_large.status, 413, "{path}");
+                assert_eq!(
+                    too_large
+                        .headers
+                        .get("connection")
+                        .map(|v| v.to_ascii_lowercase())
+                        .as_deref(),
+                    Some("close")
+                );
+                let body: serde_json::Value = serde_json::from_slice(&too_large.body).unwrap();
+                assert_eq!(body["code"], "invalidRequest");
+
+                let malformed_json = send_raw(
+                    addr,
+                    format!(
+                        "POST {path} HTTP/1.1\r\n\
+                         Host: 127.0.0.1\r\n\
+                         Content-Type: application/json\r\n\
+                         Content-Length: 4\r\n\
+                         Connection: close\r\n\r\n{{bad"
+                    )
+                    .as_bytes(),
+                )
+                .await;
+                assert_eq!(malformed_json.status, 400, "{path}");
+                let body: serde_json::Value = serde_json::from_slice(&malformed_json.body).unwrap();
+                assert_eq!(body["code"], "invalidRequest");
+            }
+
+            let stop_payload = r#"{"sessionId":"0123456789abcdef0123456789abcdef"}"#;
+            let stop_ok = send_raw(
+                addr,
+                format!(
+                    "POST /stop HTTP/1.1\r\n\
+                     Host: 127.0.0.1\r\n\
+                     Content-Type: application/json\r\n\
+                     Content-Length: {}\r\n\
+                     Connection: close\r\n\r\n{stop_payload}",
+                    stop_payload.len()
+                )
+                .as_bytes(),
+            )
+            .await;
+            assert_eq!(stop_ok.status, 200);
+            let body: serde_json::Value = serde_json::from_slice(&stop_ok.body).unwrap();
+            assert_eq!(body["stopped"], false);
+            assert_eq!(body["reason"], "notRunning");
+
+            let _ = shutdown.send(());
+        }
+
+        #[tokio::test]
+        async fn wire_origin_host_malformed_and_oversized_headers() {
+            let (addr, shutdown) = spawn_server().await;
+
+            for (header, value) in [
+                ("Origin", "https://attacker.test"),
+                ("Origin", "null"),
+                ("Host", "attacker.test:47890"),
+                ("Host", "127.0.0.1.evil.test"),
+            ] {
+                let host_line = if header == "Host" {
+                    format!("Host: {value}\r\n")
+                } else {
+                    format!("Host: 127.0.0.1\r\n{header}: {value}\r\n")
+                };
+                let resp = send_raw(
+                    addr,
+                    format!("GET /logs HTTP/1.1\r\n{host_line}\r\n").as_bytes(),
+                )
+                .await;
+                assert_eq!(resp.status, 403, "{header}: {value}");
+                assert_eq!(
+                    resp.headers
+                        .get("connection")
+                        .map(|v| v.to_ascii_lowercase())
+                        .as_deref(),
+                    Some("close")
+                );
+                assert!(!resp.headers.contains_key("access-control-allow-origin"));
+                let body: serde_json::Value = serde_json::from_slice(&resp.body).unwrap();
+                assert_eq!(body["code"], "invalidRequest");
+            }
+
+            let malformed = send_raw(addr, b"NOT_HTTP\r\n\r\n").await;
+            assert_eq!(malformed.status, 400);
+
+            let mut many_headers = String::from("GET /logs HTTP/1.1\r\nHost: 127.0.0.1\r\n");
+            for i in 0..120 {
+                many_headers.push_str(&format!("X-H-{i}: v\r\n"));
+            }
+            many_headers.push_str("\r\n");
+            let too_many = send_raw(addr, many_headers.as_bytes()).await;
+            assert_eq!(too_many.status, 431);
+
+            let _ = shutdown.send(());
+        }
+    }
 }

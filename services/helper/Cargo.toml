@@ -36,7 +36,7 @@ tokio = { version = "1.54.1", features = ["macros", "signal"] }
 tokio-stream = { version = "0.1", default-features = false }
 
 [dev-dependencies]
-tokio = { version = "1.54.1", features = ["macros"] }
+tokio = { version = "1.54.1", features = ["io-util", "macros"] }
 
 [profile.release]
 panic = "abort"
