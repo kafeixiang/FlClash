@@ -318,6 +318,11 @@ class Windows {
     return _instance!;
   }
 
+  /// Runs [command] elevated via `ShellExecuteExW`.
+  ///
+  /// Returns `null` if launching fails (including UAC cancel); returns `0` when
+  /// [waitExit] is omitted or no process handle is returned, or the child exit
+  /// code (259 if still running when [waitExit] elapses).
   Future<int?> runas(
     String command,
     String arguments, {
