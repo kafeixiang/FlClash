@@ -195,4 +195,82 @@ void main() {
       await controller.close();
     },
   );
+
+  test(
+    'concurrent ensureInitialized keeps the shared subscription when only the first call fails',
+    () async {
+      var cancelled = false;
+      final controller = StreamController<WindowSignal>(
+        onCancel: () {
+          cancelled = true;
+        },
+      );
+      final firstInit = Completer<void>();
+      final secondInit = Completer<void>();
+      var initAttempts = 0;
+
+      final nativeWindow = createNativeDesktopWindowForTesting(
+        openSignals: () => controller.stream,
+        initNative: () {
+          initAttempts++;
+          return initAttempts == 1 ? firstInit.future : secondInit.future;
+        },
+      );
+
+      final listener = _RecordingListener();
+      nativeWindow.addListener(listener);
+
+      final first = nativeWindow.ensureInitialized();
+      final second = nativeWindow.ensureInitialized();
+
+      firstInit.completeError(StateError('first init failed'));
+      await expectLater(first, throwsStateError);
+      expect(cancelled, isFalse);
+
+      secondInit.complete();
+      await second;
+
+      controller.add(WindowSignal.close);
+      await Future<void>.delayed(Duration.zero);
+      expect(listener.log, ['event:close', 'close']);
+
+      await controller.close();
+    },
+  );
+
+  test(
+    'concurrent ensureInitialized cancels the shared subscription when every call fails',
+    () async {
+      var cancelled = false;
+      final controller = StreamController<WindowSignal>(
+        onCancel: () {
+          cancelled = true;
+        },
+      );
+      final firstInit = Completer<void>();
+      final secondInit = Completer<void>();
+      var initAttempts = 0;
+
+      final nativeWindow = createNativeDesktopWindowForTesting(
+        openSignals: () => controller.stream,
+        initNative: () {
+          initAttempts++;
+          return initAttempts == 1 ? firstInit.future : secondInit.future;
+        },
+      );
+
+      final first = nativeWindow.ensureInitialized();
+      final second = nativeWindow.ensureInitialized();
+
+      firstInit.completeError(StateError('first init failed'));
+      await expectLater(first, throwsStateError);
+      expect(cancelled, isFalse);
+
+      secondInit.completeError(StateError('second init failed'));
+      await expectLater(second, throwsStateError);
+      expect(cancelled, isTrue);
+
+      await controller.close();
+    },
+  );
 }

@@ -247,6 +247,8 @@ class _NativeDesktopWindow extends DesktopWindow {
   final Stream<native.WindowSignal> Function() _openSignals;
   final Future<void> Function() _initNative;
   StreamSubscription<native.WindowSignal>? _signals;
+  bool _initialized = false;
+  int _pendingInits = 0;
 
   _NativeDesktopWindow({
     Stream<native.WindowSignal> Function()? openSignals,
@@ -275,19 +277,18 @@ class _NativeDesktopWindow extends DesktopWindow {
 
   @override
   Future<void> ensureInitialized() async {
-    StreamSubscription<native.WindowSignal>? created;
-    if (_signals == null) {
-      created = _openSignals().listen(_onSignal);
-      _signals = created;
-    }
+    _signals ??= _openSignals().listen(_onSignal);
+    _pendingInits++;
     try {
       await _initNative();
+      _initialized = true;
+      _pendingInits--;
     } catch (_) {
-      if (created != null) {
-        if (identical(_signals, created)) {
-          _signals = null;
-        }
-        await created.cancel();
+      _pendingInits--;
+      if (!_initialized && _pendingInits == 0) {
+        final signals = _signals;
+        _signals = null;
+        await signals?.cancel();
       }
       rethrow;
     }
