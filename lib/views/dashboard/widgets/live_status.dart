@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import 'live_status_deck.dart';
+import 'status_badge.dart';
 
 /// What is happening now and still needs the user: one card each in the deck,
 /// in this order of importance.
@@ -157,19 +158,12 @@ class _RunningCoreButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
-    final fill = colorScheme.successContainer;
-    final pane = TonalButtonTheme.glassOf(context)
-        ? LiquidGlassStyle.tinted(colorScheme, fill)
-        : null;
     return IconButton.filled(
       tooltip: context.appLocalizations.liveStatus,
-      style: ButtonStyle.from(
-        backgroundColor: pane == null ? fill : Colors.transparent,
-        foregroundColor: colorScheme.onSuccessContainer,
-        backgroundBuilder: pane == null
-            ? null
-            : LiquidGlass.buttonBackground((_) => pane),
-        pressLook: PressLook.none,
+      style: statusBadgeStyle(
+        context,
+        background: colorScheme.successContainer,
+        foreground: colorScheme.onSuccessContainer,
       ),
       onPressed: onPressed,
       icon: const GlyphIcon(AppGlyphs.check, fill: 1),
@@ -244,16 +238,10 @@ class _LiveStatusPill extends StatelessWidget {
       _ when count > 1 => '$count',
       _ => null,
     };
-    final pane = TonalButtonTheme.glassOf(context) && fill != null
-        ? LiquidGlassStyle.tinted(colorScheme, fill)
-        : null;
-    final style = ButtonStyle.from(
-      backgroundColor: pane == null ? fill : Colors.transparent,
-      foregroundColor: content,
-      backgroundBuilder: pane == null
-          ? null
-          : LiquidGlass.buttonBackground((_) => pane),
-      pressLook: PressLook.none,
+    final style = statusBadgeStyle(
+      context,
+      background: fill,
+      foreground: content,
     );
     return Semantics(
       label: shown == null ? label : '$label, $shown',
