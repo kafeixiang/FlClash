@@ -11,7 +11,7 @@ import 'completion_matcher.dart';
 final _identifier = RegExp(r'^[A-Za-z_$][\w$]*$');
 final _bracketKey = RegExp(r'''([\w$]+)\s*\[\s*['"]([\w-]*)$''');
 final _stringValue = RegExp(
-  r'''(?:(?:([\w$]+)(?:\[[^\]]*\])?\s*\.\s*([\w$]+))|(?:([\w$]+)\s*\[\s*(?:'([\w-]+)'|"([\w-]+)")\s*\])|([\w$]+)|'([\w-]+)'|"([\w-]+)")\s*(?::|[!=]==?)\s*['"]([\w.\-]*)$''',
+  r'''(?:(?:([\w$]+)(?:(?:\?\.)?\[[^\]]*\])?\s*\??\.\s*([\w$]+))|(?:([\w$]+)\s*(?:\?\.)?\[\s*(?:'([\w-]+)'|"([\w-]+)")\s*\])|([\w$]+)|'([\w-]+)'|"([\w-]+)")\s*(?::|[!=]==?)\s*['"]([\w.\-]*)$''',
 );
 final _member = RegExp(r'([\w$]+|[\])])\s*(\.\s*([\w$]*))$');
 final _word = RegExp(r'[\w$]+$');
@@ -129,35 +129,33 @@ class ScriptCompletionSource {
     ])
       ...schema.fieldsFor(null),
   };
-  late final _valuesByKey = _collectValues(clashConfigSchema);
+  late final _valuesByKey = _collectValues();
   final _directValuesBySchema = <YamlSchema, Map<String, Set<String>>>{};
 
-  Map<String, Set<String>> _collectValues(YamlSchema root) {
+  Map<String, Set<String>> _collectValues() {
     final values = <String, Set<String>>{};
     final visited = <YamlSchema>{};
     void visit(YamlSchema schema) {
       if (!visited.add(schema)) {
         return;
       }
-      void visitFields(Map<String, YamlSchema> fields) {
-        for (final MapEntry(:key, :value) in fields.entries) {
-          if (value.values.isNotEmpty) {
-            (values[key] ??= {}).addAll(value.values);
-          }
-          visit(value);
-        }
+      for (final MapEntry(:key, :value) in _directValues(schema).entries) {
+        (values[key] ??= {}).addAll(value);
       }
-
-      visitFields(schema.fields);
+      for (final child in schema.fields.values) {
+        visit(child);
+      }
       for (final variant in schema.variants.values) {
-        visitFields(variant);
+        for (final child in variant.values) {
+          visit(child);
+        }
       }
       if (schema.entry case final entry?) {
         visit(entry);
       }
     }
 
-    visit(root);
+    visit(clashConfigSchema);
     return values;
   }
 
@@ -198,27 +196,24 @@ class ScriptCompletionSource {
   }
 
   List<YamlSchema>? _schemasForTarget(String target) {
-    if (target == 'config') {
-      return const [clashConfigSchema];
-    }
-    final lower = target.toLowerCase();
     final fields = clashConfigSchema.fields;
-    return switch (lower) {
+    return switch (target) {
+      'config' => const [clashConfigSchema],
       'proxy' || 'proxies' || 'node' || 'nodes' => [fields['proxies']!.entry!],
       'group' ||
       'groups' ||
-      'proxygroup' ||
-      'proxygroups' => [fields['proxy-groups']!.entry!],
+      'proxyGroup' ||
+      'proxyGroups' => [fields['proxy-groups']!.entry!],
       'listener' || 'listeners' => [fields['listeners']!.entry!],
-      'proxyprovider' ||
-      'proxyproviders' => [fields['proxy-providers']!.entry!],
-      'ruleprovider' || 'ruleproviders' => [fields['rule-providers']!.entry!],
+      'proxyProvider' ||
+      'proxyProviders' => [fields['proxy-providers']!.entry!],
+      'ruleProvider' || 'ruleProviders' => [fields['rule-providers']!.entry!],
       'provider' || 'providers' => [
         fields['proxy-providers']!.entry!,
         fields['rule-providers']!.entry!,
       ],
       _ => switch (fields[target]) {
-        final section? => [section],
+        final section? => [section.entry ?? section],
         null => null,
       },
     };
