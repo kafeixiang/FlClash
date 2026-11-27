@@ -450,12 +450,12 @@ listener exceptions so one faulty observer does not prevent the remaining events
 ## User-Facing Core And Delay Feedback
 
 `LiveStatusButton` in `lib/views/dashboard/widgets/live_status.dart` is the dashboard's status surface beside the
-service faults badge, shown outside edit mode. It wears the most important live status (the Core's phase, an update,
-resources updating, config warnings) and opens the deck of them in `live_status_deck.dart`. The deck takes an alert's
-scrim and motion through `AlertMotionRouteMixin.scaleOrigin`; its front card sits where a phone's alert sits, or under
-the bar at the right edge on a desktop, and a card with a list opens it in place while the rest of the deck steps away.
-A Core in its own process (`coreLib == null`) adds its starting and running phases; an in-app Core only ever shows
-having stopped:
+service faults badge, shown outside edit mode. It wears the most important live status (the Core's phase, an app update,
+a MITM module waiting for consent, config warnings; `liveStatusSources` in `live_status.dart` lists them) and opens the
+deck of them in `live_status_deck.dart`. The deck takes an alert's scrim and motion through
+`AlertMotionRouteMixin.scaleOrigin`; its front card sits where a phone's alert sits, or under the bar at the right edge
+on a desktop, and a card with a list opens it in place while the rest of the deck steps away. A Core in its own process
+(`coreLib == null`) adds its starting and running phases; an in-app Core only ever shows having stopped:
 
 - Provider state remains authoritative. The button keeps a separate display-only hold so a fast
   `connecting -> connected` transition still shows at least 600 milliseconds of progress instead of flashing.
@@ -795,8 +795,11 @@ over it, as iOS's does, and lets go 0.2 s after the change, as LiquidGlassKit's 
   lens moves, which both capture at full resolution. Three was measured before a menu's capture was held to eight
   screen pixels to one, and two, which glass uses, has not been timed. Reading the backdrop under each pane
   instead adds 27 to 61 ms to the same frames. A software renderer weighs passes and texture reads unlike a
-  phone's GPU, so the figures rank the captures rather than price them; no phone has measured them. A still screen
-  draws no frames.
+  phone's GPU, so the figures rank the captures rather than price them. On a Mi 11 (Vulkan, 120 Hz) they do not carry
+  over: a trial that drew every band of a capture in one blur pass cut an alert's offscreen passes from about 14 to 4 yet saved
+  only 0.35 ms of waiting before the frame started, with raster time, dropped frames and GPU work unchanged. What costs
+  there is shading the panes: GPU work (busy share times clock) is about 145 on a still page without glass and 375 to
+  404 with an alert open, of which the alert's pane takes about 110 and its shadow 39. A still screen draws no frames.
 - Rendered under `flutter test --enable-impeller` at density 3, against a capture with a sigma over three pixels, one
   pixel blurs text under the dark dock into blocks that set 16% of its pixels apart side by side (CIEDE2000 above 2),
   and two sets 0.5% apart. Reading a coarse capture through a bicubic filter barely helps: the blocks are in the
