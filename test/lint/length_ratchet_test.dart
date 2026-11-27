@@ -33,25 +33,29 @@ List<File> _dartSourceFiles() {
   return files;
 }
 
+const _prunedAndroidDirs = {'build', '.gradle', 'test', 'androidTest'};
+
 List<File> _kotlinSourceFiles() {
-  final dir = Directory('android');
-  if (!dir.existsSync()) {
+  final root = Directory('android');
+  if (!root.existsSync()) {
     return const [];
   }
   final files = <File>[];
-  for (final entity in dir.listSync(recursive: true, followLinks: false)) {
-    if (entity is! File || !entity.path.endsWith('.kt')) {
-      continue;
+  final queue = <Directory>[root];
+  while (queue.isNotEmpty) {
+    final dir = queue.removeLast();
+    for (final entity in dir.listSync(followLinks: false)) {
+      if (entity is Directory) {
+        final name = p.basename(entity.path);
+        final relative = p.relative(entity.path);
+        if (_prunedAndroidDirs.contains(name) || relative == 'android/tests') {
+          continue;
+        }
+        queue.add(entity);
+      } else if (entity is File && entity.path.endsWith('.kt')) {
+        files.add(entity);
+      }
     }
-    final relative = p.relative(entity.path);
-    if (relative.startsWith('android/tests/') ||
-        relative.contains('/test/') ||
-        relative.contains('/androidTest/') ||
-        relative.contains('/build/') ||
-        relative.contains('/.gradle/')) {
-      continue;
-    }
-    files.add(entity);
   }
   files.sort((a, b) => p.relative(a.path).compareTo(p.relative(b.path)));
   return files;
@@ -82,20 +86,30 @@ class _FunctionCollector extends SimpleAstVisitor<void> {
     return end - start + 1;
   }
 
+  static String _accessorPrefix({
+    required bool isGetter,
+    required bool isSetter,
+  }) => isGetter
+      ? 'get '
+      : isSetter
+      ? 'set '
+      : '';
+
+  void _record(Map<String, int> seen, String base, AnnotatedNode node) {
+    final count = (seen[base] ?? 0) + 1;
+    seen[base] = count;
+    entries.add((count == 1 ? base : '$base#$count', _linesOf(node)));
+  }
+
   void _visitMembers(String owner, NodeList<ClassMember> members) {
     final seen = <String, int>{};
     for (final member in members) {
       if (member is MethodDeclaration) {
-        final kind = member.isGetter
-            ? 'get '
-            : member.isSetter
-            ? 'set '
-            : '';
-        final base = '$owner.$kind${member.name.lexeme}';
-        final count = (seen[base] ?? 0) + 1;
-        seen[base] = count;
-        final key = count == 1 ? base : '$base#$count';
-        entries.add((key, _linesOf(member)));
+        final kind = _accessorPrefix(
+          isGetter: member.isGetter,
+          isSetter: member.isSetter,
+        );
+        _record(seen, '$owner.$kind${member.name.lexeme}', member);
       } else if (member is ConstructorDeclaration) {
         final ctor = member.name?.lexeme ?? 'new';
         entries.add(('$owner.$ctor', _linesOf(member)));
@@ -115,15 +129,11 @@ class _FunctionCollector extends SimpleAstVisitor<void> {
     final topSeen = <String, int>{};
     for (final decl in node.declarations) {
       if (decl is FunctionDeclaration) {
-        final kind = decl.isGetter
-            ? 'get '
-            : decl.isSetter
-            ? 'set '
-            : '';
-        final base = '$kind${decl.name.lexeme}';
-        final count = (topSeen[base] ?? 0) + 1;
-        topSeen[base] = count;
-        entries.add((count == 1 ? base : '$base#$count', _linesOf(decl)));
+        final kind = _accessorPrefix(
+          isGetter: decl.isGetter,
+          isSetter: decl.isSetter,
+        );
+        _record(topSeen, '$kind${decl.name.lexeme}', decl);
       } else if (decl is ClassDeclaration) {
         _visitBody(decl.namePart.typeName.lexeme, decl.body);
       } else if (decl is MixinDeclaration) {

@@ -26,9 +26,9 @@ class SetupAction extends _$SetupAction {
     readRunTime: () => ref.read(runTimeProvider),
     writeRunTime: (value) => ref.read(runTimeProvider.notifier).value = value,
   );
-  late final _profileBuilder = _SetupProfileBuilder(ref, () => _core);
+  late final _profileBuilder = _SetupProfileBuilder(() => ref, () => _core);
   late final _applier = _SetupConfigApplier(
-    ref: ref,
+    ref: () => ref,
     core: () => _core,
     requestAdmin: requestAdmin,
     buildProfile: getProfile,
@@ -355,7 +355,7 @@ class SetupAction extends _$SetupAction {
       final token = sync.patchStarted();
       final seq = await _core.updateConfig(
         configPatchOf(
-          _effectivePatchConfig(patchConfig),
+          _applier.effectivePatchConfig(patchConfig),
           authentication: networkSetting.authentication.credentials,
           hostCredential: ref.read(hostCredentialProvider),
           options: ref.read(coreOptionsProvider),
@@ -551,9 +551,6 @@ class SetupAction extends _$SetupAction {
     }
     return '';
   }
-
-  PatchClashConfig _effectivePatchConfig(PatchClashConfig patchConfig) =>
-      _applier.effectivePatchConfig(patchConfig);
 
   @protected
   Future<AuthorizeCode> authorizeCore() {
