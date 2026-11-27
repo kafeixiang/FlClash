@@ -1,4 +1,2 @@
 # Real hosts the MITM sources and fixtures may name: "<path> <host> # why".
 # A host passes with its subdomains, in that path only.
-lib/common/mitm_module_file.dart link.stash.ws # Stash install links come from this host.
-test/common/mitm_module_file_test.dart link.stash.ws # Stash install links come from this host.
