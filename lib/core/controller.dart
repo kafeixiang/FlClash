@@ -180,7 +180,15 @@ extension type CoreController._(CoreBackend _backend) implements CoreBackend {
       await apply;
       return;
     }
-    await (apply, preloadInvoke()).wait;
+    try {
+      await (apply, preloadInvoke()).wait;
+    } on ParallelWaitError<
+      (List<WarningInfo>?, void),
+      (AsyncError?, AsyncError?)
+    > catch (error) {
+      final failure = error.errors.$1 ?? error.errors.$2!;
+      Error.throwWithStackTrace(failure.error, failure.stackTrace);
+    }
   }
 
   Future<int> updateConfig(ConfigPatch patch) => api.patchConfig(patch);

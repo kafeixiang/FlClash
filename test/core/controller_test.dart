@@ -411,6 +411,90 @@ void main() {
           throwsA(isA<CoreMethodException>()),
         );
       });
+
+      test(
+        'surfaces the apply error directly when preload is present',
+        () async {
+          when(
+            () => api.applyConfig(
+              profilePath: any(named: 'profilePath'),
+              overlay: any(named: 'overlay'),
+              selection: any(named: 'selection'),
+              options: any(named: 'options'),
+            ),
+          ).thenAnswer(
+            (_) async => throw const CoreMethodException(
+              code: 'rejected',
+              message: 'bad',
+            ),
+          );
+
+          await expectLater(
+            controller.setupConfig(
+              params: const SetupParams(selectedMap: {}, options: _options),
+              preloadInvoke: () async {},
+            ),
+            throwsA(
+              isA<CoreMethodException>().having(
+                (e) => e.message,
+                'message',
+                'bad',
+              ),
+            ),
+          );
+        },
+      );
+
+      test(
+        'prefers the apply error when both apply and preload fail',
+        () async {
+          when(
+            () => api.applyConfig(
+              profilePath: any(named: 'profilePath'),
+              overlay: any(named: 'overlay'),
+              selection: any(named: 'selection'),
+              options: any(named: 'options'),
+            ),
+          ).thenAnswer(
+            (_) async => throw const CoreMethodException(
+              code: 'rejected',
+              message: 'apply failed',
+            ),
+          );
+
+          await expectLater(
+            controller.setupConfig(
+              params: const SetupParams(selectedMap: {}, options: _options),
+              preloadInvoke: () async => throw StateError('preload failed'),
+            ),
+            throwsA(
+              isA<CoreMethodException>().having(
+                (e) => e.message,
+                'message',
+                'apply failed',
+              ),
+            ),
+          );
+        },
+      );
+
+      test('surfaces the preload error directly when apply succeeds', () async {
+        stubApply();
+
+        await expectLater(
+          controller.setupConfig(
+            params: const SetupParams(selectedMap: {}, options: _options),
+            preloadInvoke: () async => throw StateError('preload failed'),
+          ),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              'preload failed',
+            ),
+          ),
+        );
+      });
     });
   });
 

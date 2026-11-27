@@ -1885,6 +1885,90 @@ void main() {
       );
     });
 
+    test('a rejected config with preloadInvoke clears stale warnings, marks '
+        'sync rejected, and shows the rejection message', () async {
+      final profile = Profile.normal(label: 'p', url: 'http://127.0.0.1:9/');
+      final mocks = coreMocks();
+      const warningInfo = WarningInfo(
+        level: 'warning',
+        path: 'inbound-tfo',
+        message: 'unsupported',
+      );
+      const warning = ConfigWarning(
+        level: ConfigWarningLevel.warning,
+        path: 'inbound-tfo',
+        message: 'unsupported',
+      );
+      var rejecting = false;
+      var currentWarnings = <WarningInfo>[warningInfo];
+      when(() => _applied(mocks.api)).thenAnswer((_) async {
+        if (rejecting) {
+          throw CoreMethodException.fromError({
+            'message': 'rules[0] error: proxy [Missing] not found',
+            'data': {
+              'kind': 'rejected',
+              'issues': [
+                {'message': 'rules[0] error: proxy [Missing] not found'},
+              ],
+              'fellBack': true,
+            },
+          });
+        }
+        return const [];
+      });
+      when(
+        () => mocks.api.lastWarnings(),
+      ).thenAnswer((_) async => currentWarnings);
+      final scoped = ProviderContainer(
+        overrides: [
+          profilesProvider.overrideWith(() => TestProfiles([profile])),
+          currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+          setupStateProvider.overrideWith((_, _) => nullProfileSetupState),
+          coreHandlerProvider.overrideWithValue(mocks.controller),
+          setupActionProvider.overrideWith(SetupAction.new),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      scoped.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+      final setupAction = scoped.read(setupActionProvider.notifier);
+
+      expect(await setupAction.applyProfile(force: true), isTrue);
+      expect(scoped.read(configWarningsStateProvider), [warning]);
+
+      final banners = <String>[];
+      final print = debugPrint;
+      debugPrint = (message, {wrapWidth}) => banners.add(message ?? '');
+      addTearDown(() => debugPrint = print);
+
+      rejecting = true;
+      currentWarnings = const [];
+      var preloaded = false;
+      await expectLater(
+        setupAction.applyProfile(
+          force: true,
+          preloadInvoke: () async => preloaded = true,
+        ),
+        throwsA(
+          isA<MessageException>().having(
+            (e) => e.message,
+            'message',
+            'rules[0] error: proxy [Missing] not found',
+          ),
+        ),
+      );
+      expect(preloaded, isTrue);
+      expect(scoped.read(coreStateSyncProvider).rejected, isTrue);
+      expect(scoped.read(configWarningsStateProvider), isEmpty);
+      expect(
+        banners,
+        contains('[APP] banner: rules[0] error: proxy [Missing] not found'),
+      );
+      expect(
+        banners.where((line) => line.contains('ParallelWaitError')),
+        isEmpty,
+      );
+    });
+
     test('a resume that finds the config already applied still shows the '
         'warnings the Core kept from it', () async {
       final profile = Profile.normal(label: 'p', url: 'http://127.0.0.1:9/');
@@ -3087,6 +3171,10 @@ void main() {
       () async {
         final mocks = coreMocks();
         when(() => mocks.api.resetTraffic()).thenAnswer((_) async {});
+        when(
+          () => mocks.api.watchTraffic(intervalMs: any(named: 'intervalMs')),
+        ).thenAnswer((_) => const Stream.empty());
+        when(() => mocks.api.lastWarnings()).thenAnswer((_) async => const []);
         when(() => _applied(mocks.api)).thenAnswer(
           (_) async => throw CoreMethodException.fromError({
             'message': 'config rejected',
@@ -3108,6 +3196,18 @@ void main() {
           ],
         );
         addTearDown(scoped.dispose);
+        scoped.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+        scoped.read(configWarningsStateProvider.notifier).value = const [
+          ConfigWarning(
+            level: ConfigWarningLevel.warning,
+            path: 'stale',
+            message: 'old',
+          ),
+        ];
+        final banners = <String>[];
+        final print = debugPrint;
+        debugPrint = (message, {wrapWidth}) => banners.add(message ?? '');
+        addTearDown(() => debugPrint = print);
         final messageAction =
             scoped.read(setupActionProvider.notifier)
                 as _MessageFailureSetupAction;
@@ -3116,6 +3216,13 @@ void main() {
 
         expect(messageAction.coreRunningCalls, [true, false]);
         expect(scoped.read(runTimeProvider), isNull);
+        expect(scoped.read(coreStateSyncProvider).rejected, isTrue);
+        expect(scoped.read(configWarningsStateProvider), isEmpty);
+        expect(banners, contains('[APP] banner: config rejected'));
+        expect(
+          banners.where((line) => line.contains('ParallelWaitError')),
+          isEmpty,
+        );
         verify(() => _applied(mocks.api)).called(1);
       },
     );
