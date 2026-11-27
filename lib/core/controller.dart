@@ -167,6 +167,7 @@ extension type CoreController._(CoreBackend _backend) implements CoreBackend {
   Future<void> setupConfig({
     required SetupParams params,
     Future<void> Function()? preloadInvoke,
+    void Function()? onApplied,
   }) async {
     final base = params.base;
     final apply = api.applyConfig(
@@ -178,14 +179,18 @@ extension type CoreController._(CoreBackend _backend) implements CoreBackend {
     );
     if (preloadInvoke == null) {
       await apply;
+      onApplied?.call();
       return;
     }
     try {
       await (apply, preloadInvoke()).wait;
+      onApplied?.call();
     } on ParallelWaitError<Object?, (AsyncError?, AsyncError?)> catch (error) {
       final applyError = error.errors.$1;
       final preloadError = error.errors.$2;
-      if (applyError != null && preloadError != null) {
+      if (applyError == null) {
+        onApplied?.call();
+      } else if (preloadError != null) {
         commonPrint.log(
           'preload failed alongside config apply: ${compactError(preloadError.error)}',
           logLevel: coreFailureLogLevel(preloadError.error),

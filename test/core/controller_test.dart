@@ -430,10 +430,12 @@ void main() {
             ),
           );
 
+          var applied = false;
           await expectLater(
             controller.setupConfig(
               params: const SetupParams(selectedMap: {}, options: _options),
               preloadInvoke: () async {},
+              onApplied: () => applied = true,
             ),
             throwsA(
               isA<CoreMethodException>().having(
@@ -443,6 +445,7 @@ void main() {
               ),
             ),
           );
+          expect(applied, isFalse);
         },
       );
 
@@ -467,10 +470,12 @@ void main() {
             ),
           );
 
+          var applied = false;
           await expectLater(
             controller.setupConfig(
               params: const SetupParams(selectedMap: {}, options: _options),
               preloadInvoke: () async => throw StateError('preload failed'),
+              onApplied: () => applied = true,
             ),
             throwsA(
               isA<CoreMethodException>().having(
@@ -480,6 +485,7 @@ void main() {
               ),
             ),
           );
+          expect(applied, isFalse);
           expect(
             logs,
             contains(
@@ -489,23 +495,29 @@ void main() {
         },
       );
 
-      test('surfaces the preload error directly when apply succeeds', () async {
-        stubApply();
+      test(
+        'surfaces the preload error directly and signals onApplied when apply succeeds',
+        () async {
+          stubApply();
 
-        await expectLater(
-          controller.setupConfig(
-            params: const SetupParams(selectedMap: {}, options: _options),
-            preloadInvoke: () async => throw StateError('preload failed'),
-          ),
-          throwsA(
-            isA<StateError>().having(
-              (e) => e.message,
-              'message',
-              'preload failed',
+          var applied = false;
+          await expectLater(
+            controller.setupConfig(
+              params: const SetupParams(selectedMap: {}, options: _options),
+              preloadInvoke: () async => throw StateError('preload failed'),
+              onApplied: () => applied = true,
             ),
-          ),
-        );
-      });
+            throwsA(
+              isA<StateError>().having(
+                (e) => e.message,
+                'message',
+                'preload failed',
+              ),
+            ),
+          );
+          expect(applied, isTrue);
+        },
+      );
     });
   });
 

@@ -186,10 +186,12 @@ class _SetupConfigApplier {
       await _core().setupConfig(
         params: setupParams,
         preloadInvoke: preloadInvoke,
+        onApplied: () {
+          outcome = realProfile == null
+              ? ApplyOutcome.rejected
+              : ApplyOutcome.applied;
+        },
       );
-      outcome = realProfile == null
-          ? ApplyOutcome.rejected
-          : ApplyOutcome.applied;
     } on CoreMethodException catch (error) {
       if (error.kind != 'rejected') {
         rethrow;

@@ -1969,6 +1969,60 @@ void main() {
       );
     });
 
+    test('an apply that succeeds while preloadInvoke fails clears rejected and '
+        'resumes state sync', () async {
+      final profile = Profile.normal(label: 'p', url: 'http://127.0.0.1:9/');
+      final mocks = coreMocks();
+      var rejecting = true;
+      when(() => _applied(mocks.api)).thenAnswer((_) async {
+        if (rejecting) {
+          throw CoreMethodException.fromError({
+            'message': 'rules[0] error: proxy [Missing] not found',
+            'data': {
+              'kind': 'rejected',
+              'issues': [
+                {'message': 'rules[0] error: proxy [Missing] not found'},
+              ],
+              'fellBack': true,
+            },
+          });
+        }
+        return const [];
+      });
+      when(() => mocks.api.lastWarnings()).thenAnswer((_) async => const []);
+      final scoped = ProviderContainer(
+        overrides: [
+          profilesProvider.overrideWith(() => TestProfiles([profile])),
+          currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+          setupStateProvider.overrideWith((_, _) => nullProfileSetupState),
+          coreHandlerProvider.overrideWithValue(mocks.controller),
+          setupActionProvider.overrideWith(SetupAction.new),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      scoped.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+      final setupAction = scoped.read(setupActionProvider.notifier);
+      final sync = scoped.read(coreStateSyncProvider);
+
+      expect(await setupAction.applyProfile(force: true), isFalse);
+      expect(sync.rejected, isTrue);
+      expect(sync.resync(), isNull);
+
+      rejecting = false;
+      await expectLater(
+        setupAction.applyProfile(
+          force: true,
+          preloadInvoke: () async => throw StateError('vpn refused'),
+        ),
+        throwsA(
+          isA<StateError>().having((e) => e.message, 'message', 'vpn refused'),
+        ),
+      );
+      expect(sync.rejected, isFalse);
+      expect(sync.profileId, profile.id);
+      expect(sync.resync(), isNotNull);
+    });
+
     test('a resume that finds the config already applied still shows the '
         'warnings the Core kept from it', () async {
       final profile = Profile.normal(label: 'p', url: 'http://127.0.0.1:9/');
