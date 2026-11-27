@@ -53,7 +53,7 @@ const concordKeyTiers = <String, Map<String, ConcordTier>>{
     'tunnels': ConcordTier.t1,
     'ss-config': ConcordTier.t1,
     'vmess-config': ConcordTier.t1,
-    'tuic-server': ConcordTier.t2,
+    'tuic-server': ConcordTier.t1,
     'iptables': ConcordTier.t2,
     'clash-for-android': ConcordTier.t2,
     'inbound-tfo': ConcordTier.t2,
