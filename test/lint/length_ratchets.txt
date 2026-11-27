@@ -1,6 +1,5 @@
 # File and function line ceilings (ratchet: ceilings only move down).
 # Defaults: 800 lines per file (lib/**/*.dart, android/**/*.kt), 120 lines per Dart function/method.
-file-lines android/app/src/main/kotlin/com/follow/clash/plugins/AppPlugin.kt 916
 file-lines lib/database/database.dart 818
 file-lines lib/enum/enum.dart 912
 file-lines lib/features/editor/clash_schema.dart 2010
