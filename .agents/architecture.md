@@ -482,6 +482,12 @@ test button, the tab page's action and the list page's group header alike, spins
 holds the group; `delayTestPageGroup` marks it, ignores a second request for the same group, and clears it in `finally`,
 so an RPC failure cannot leave the button spinning and remounting a header does not lose the state.
 
+The deck ranks its statuses in the order of `liveStatusSources`: a stopped or starting Core, an app update, a MITM
+module waiting for consent, config warnings, then a running Core. The bar button wears the first one's glyph and, with
+more than one, the total count. An action that needs confirming, such as a force restart, does not open an alert over
+the deck: its card swaps its foot in place, with a cross-fade, for the question and a Cancel and confirm pair of equal
+width, at the same size.
+
 The dashboard's probe cards, `ServiceStatusCard` and `CurrentOutboundCard`, hold nothing back themselves: a card
 shows its cache entry as it is. What keeps one from flashing a failure through a start and taking it back is in the
 cache (Route Consistency): no probe leaves on the tap, since `proxied` turns with the Core's epoch once the listeners
