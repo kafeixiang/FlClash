@@ -63,6 +63,23 @@ class _CoreContainerState extends ConsumerState<CoreManager>
         ref.read(setupActionProvider.notifier).applyIfGlobalRulesUsed();
       }
     });
+    ref.listenManual(
+      patchClashConfigProvider.select((state) => state.mitm.enable),
+      (prev, next) {
+        if (prev == false && next) {
+          unawaited(ref.read(mitmModulesActionProvider.notifier).autoUpdate());
+        }
+      },
+    );
+    ref.listenManual(mitmModulesProvider, (prev, next) {
+      if (prev?.value != null &&
+          next.hasValue &&
+          ref.read(patchClashConfigProvider).mitm.enable) {
+        ref
+            .read(setupActionProvider.notifier)
+            .applyProfileDebounce(silence: true);
+      }
+    });
     ref.listenManual(appSettingProvider.select((state) => state.openLogs), (
       prev,
       next,

@@ -6,9 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 bool httpCapturing(PatchClashConfig state) => state.mitm.capturesHttp;
 
-/// With no listed host, capture records nothing.
-bool httpCaptureHasNoHost(PatchClashConfig state) =>
-    state.mitm.hostname.every((line) => line.startsWith('-'));
+/// No listed host and no module to list one: capture records nothing.
+bool httpCaptureHasNoHost(PatchClashConfig state, bool hasModule) =>
+    !hasModule && state.mitm.hostname.every((line) => line.startsWith('-'));
 
 void _update(WidgetRef ref, Mitm Function(Mitm) update) {
   ref

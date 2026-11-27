@@ -40,6 +40,7 @@ class MitmExchangeView extends ConsumerWidget {
     final appLocalizations = context.appLocalizations;
     final value = ref.watch(mitmExchangeProvider(id));
     final exchange = value.value;
+    final modules = watchLocalMitmModules(ref);
     final menu = exchange == null
         ? null
         : DetailMenuButton(
@@ -50,6 +51,7 @@ class MitmExchangeView extends ConsumerWidget {
               pending: exchange.pending,
               status: exchange.status,
               responseSize: exchange.responseSize,
+              modules: modules,
               load: () async => exchange,
             ),
           );

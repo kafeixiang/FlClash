@@ -774,8 +774,15 @@ class _RequestsViewState extends ConsumerState<RequestsView>
     return Consumer(
       builder: (context, ref, _) {
         final appLocalizations = context.appLocalizations;
+        final hasModule = ref.watch(
+          mitmModulesProvider.select(
+            (state) => state.value?.any((module) => module.enabled) == true,
+          ),
+        );
         final noHost = ref.watch(
-          patchClashConfigProvider.select(httpCaptureHasNoHost),
+          patchClashConfigProvider.select(
+            (state) => httpCaptureHasNoHost(state, hasModule),
+          ),
         );
         return HttpRequestList(
           feed: _httpFeed,

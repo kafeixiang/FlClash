@@ -111,8 +111,8 @@ void main() {
       expect(workDirs(), isEmpty);
     });
 
-    test('brings back the attachments of local modules and leaves other '
-        'files to the Core', () async {
+    test('brings back the attachments of local modules and cleans the '
+        'rest', () async {
       final module = MitmModule(
         id: 9,
         name: 'Mine',
@@ -138,7 +138,7 @@ void main() {
 
       expect(restored, isTrue);
       expect(own.readAsStringSync(), '{}');
-      expect(stale.existsSync(), isTrue);
+      expect(stale.existsSync(), isFalse);
     });
 
     test('removes the work directory when delivery fails', () async {

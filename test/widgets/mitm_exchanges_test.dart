@@ -78,6 +78,7 @@ Future<ProviderContainer> _pumpDetail(
   MitmExchange? exchange,
   bool capture = true,
   MitmBody responseBody = const MitmBody(),
+  List<MitmModule> modules = const [],
   bool inSheet = false,
   bool inPane = false,
   bool retry = false,
@@ -104,6 +105,7 @@ Future<ProviderContainer> _pumpDetail(
             ? readMitmBody((responseBody, contentType, grpcOverLimitNote: null))
             : throw bodyError;
       }),
+      mitmModulesProvider.overrideWith(() => _Modules(modules)),
     ],
   );
   addTearDown(container.dispose);
@@ -135,6 +137,15 @@ Future<ProviderContainer> _pumpDetail(
   );
   await tester.pumpAndSettle();
   return container;
+}
+
+class _Modules extends MitmModules {
+  _Modules(this.modules);
+
+  final List<MitmModule> modules;
+
+  @override
+  Stream<List<MitmModule>> build() => Stream.value(modules);
 }
 
 Finder _inMenu(Finder finder) =>
@@ -862,6 +873,46 @@ void main() {
     expect(copied, hasLength(2));
 
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a rule goes to a new module or one the user wrote, and only '
+      'an answered request maps locally', (tester) async {
+    final now = DateTime.utc(2026);
+    final waiting = _exchange.copyWith(pending: true, status: 0);
+    for (final exchange in [_exchange, waiting]) {
+      await _pumpDetail(
+        tester,
+        list: MitmExchangeList(
+          capturing: true,
+          since: _start,
+          exchanges: [_summary(exchange)],
+        ),
+        exchange: exchange,
+        modules: [
+          MitmModule(id: 1, name: 'Mine', lastUpdateTime: now),
+          MitmModule(
+            id: 2,
+            name: 'Subscribed',
+            url: 'https://a.test/m',
+            lastUpdateTime: now,
+          ),
+        ],
+      );
+      await _openRequest(tester);
+      await _openBarMenu(tester);
+      final l10n = currentAppLocalizations;
+      expect(
+        _inMenu(find.text(l10n.mitmAddMapLocalRule)),
+        exchange.pending ? findsNothing : findsOneWidget,
+      );
+      await tester.tap(_inMenu(find.text(l10n.mitmAddRejectRule)));
+      await tester.pumpAndSettle();
+      expect(_inMenu(find.text(l10n.mitmNewModule)), findsOneWidget);
+      expect(_inMenu(find.text('Mine')), findsOneWidget);
+      expect(_inMenu(find.text('Subscribed')), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
   });
 
   testWidgets('a refresh that brings the same requests rebuilds nothing', (

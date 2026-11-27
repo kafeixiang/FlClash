@@ -111,6 +111,7 @@ class _MitmExchangeItem extends ConsumerWidget {
         pending: exchange.pending,
         status: exchange.status,
         responseSize: exchange.responseSize,
+        modules: watchLocalMitmModules(ref),
         load: () => ref.read(coreHandlerProvider).getMitmExchange(exchange.id),
       ),
       child: DecorationListItem(

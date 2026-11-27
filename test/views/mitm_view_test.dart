@@ -283,6 +283,7 @@ void main() {
 
     for (final label in [
       currentAppLocalizations.httpsDecryption,
+      currentAppLocalizations.mitmModules,
       currentAppLocalizations.hostname,
     ]) {
       expect(find.text(label), findsOneWidget);

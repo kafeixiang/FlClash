@@ -70,6 +70,7 @@ class _CurrentOutboundCardState extends ConsumerState<CurrentOutboundCard> {
     );
     final isStart = ref.watch(isStartProvider);
     final suspended = isStart && ref.watch(suspendProvider);
+    final rootAccess = (ref.watch(rootAccessProvider).value ?? false);
     final entry = ref.watch(
       outboundIpProbeProvider.select((state) => state.entryOf(routedOutbound)),
     );
@@ -92,9 +93,22 @@ class _CurrentOutboundCardState extends ConsumerState<CurrentOutboundCard> {
         : isStart
         ? (appLocalizations.running, DashboardChipTone.ok)
         : (appLocalizations.notRunning, DashboardChipTone.idle);
-    return DashboardCard(
-      padding: EdgeInsets.zero,
-      semanticLabel: appLocalizations.status,
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: rootAccess ? 1 : 0),
+      duration: context.motionDuration(commonDuration),
+      builder: (context, root, child) => DashboardCard(
+        padding: EdgeInsets.zero,
+        semanticLabel: rootAccess
+            ? '${appLocalizations.status} ${appLocalizations.root}'
+            : appLocalizations.status,
+        side: root == 0
+            ? BorderSide.none
+            : BorderSide(
+                color: context.colorScheme.primary.withValues(alpha: root),
+                width: 1.5,
+              ),
+        child: child!,
+      ),
       child: Stack(
         children: [
           Positioned.fill(

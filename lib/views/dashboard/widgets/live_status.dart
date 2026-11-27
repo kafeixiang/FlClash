@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import 'live_status_deck.dart';
+import 'mitm_consent_status.dart';
 import 'status_badge.dart';
 
 /// What is happening now and still needs the user: one card each in the deck.
@@ -112,6 +113,7 @@ typedef LiveStatusSource = ({
 const liveStatusSources = <LiveStatusSource>[
   (watch: watchCoreStatuses, previews: coreStatusPreviews),
   (watch: watchUpdateStatuses, previews: updateStatusPreviews),
+  (watch: watchMitmConsentStatuses, previews: mitmConsentStatusPreviews),
 ];
 
 bool _isRunningCore(LiveStatus status) =>
