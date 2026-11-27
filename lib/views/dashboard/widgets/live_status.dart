@@ -28,6 +28,10 @@ abstract class LiveStatus {
 
   bool get confirms => false;
 
+  /// Whether its card grows in place to show a list; see
+  /// [LiveStatusCardScope.expansion].
+  bool get expands => false;
+
   LiveStatusPill pillOf(BuildContext context);
 
   String? pillNumber(int count) => count > 1 ? '$count' : null;
@@ -74,6 +78,10 @@ class LiveStatusCardScope {
     required this.live,
     required this.ask,
     required this.neutral,
+    required this.expansion,
+    required this.listOpen,
+    required this.toggleList,
+    this.listScroll,
   });
 
   final bool live;
@@ -81,6 +89,16 @@ class LiveStatusCardScope {
   final VoidCallback ask;
 
   final Color neutral;
+
+  /// How far the card has grown toward its whole list, which its hero lays
+  /// out to measure while [listScroll] is set.
+  final Animation<double> expansion;
+
+  final bool listOpen;
+
+  final VoidCallback toggleList;
+
+  final ScrollController? listScroll;
 
   VoidCallback effect(VoidCallback run) => live ? run : () {};
 }

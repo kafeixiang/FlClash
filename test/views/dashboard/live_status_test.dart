@@ -121,6 +121,78 @@ void main() {
     expect(front('Core stopped'), findsOneWidget);
   });
 
+  group('a card with a list', () {
+    Future<void> openList(WidgetTester tester, Size size) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      container.read(viewSizeProvider.notifier).value = size;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: TestApp(
+            locale: const Locale('en'),
+            child: HostScaffold(
+              body: Builder(
+                builder: (context) => GestureDetector(
+                  onTap: () => Navigator.of(context).push(
+                    LiveStatusRoute(
+                      anchor: Rect.fromLTWH(size.width - 60, 8, 44, 44),
+                      separateCore: false,
+                      barrierColor: const Color(0x80000000),
+                      barrierLabel: 'Close',
+                      statuses: const [_ListStatus(30)],
+                    ),
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await settle(tester);
+    }
+
+    Rect cardRect(WidgetTester tester) =>
+        tester.getRect(find.byKey(const ValueKey<Object>(_ListStatus)).last);
+
+    testWidgets('grows down from under the bar on a desktop, scrolls by key '
+        'and shrinks back', (tester) async {
+      await openList(tester, const Size(1200, 900));
+      final rest = cardRect(tester);
+      expect(rest.height, 300);
+
+      await tester.tap(front('All'));
+      await settle(tester);
+      final open = cardRect(tester);
+      expect(open.top, rest.top);
+      expect(open.height, liveStatusMaxCardHeight);
+      expect(front('Less'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await settle(tester);
+      final list = tester.state<ScrollableState>(find.byType(Scrollable).last);
+      expect(list.position.pixels, greaterThan(0));
+
+      await tester.tap(front('Less'));
+      await settle(tester);
+      expect(cardRect(tester), rest);
+    });
+
+    testWidgets('grows about its center on a phone', (tester) async {
+      await openList(tester, const Size(390, 844));
+      final rest = cardRect(tester);
+
+      await tester.tap(front('All'));
+      await settle(tester);
+      final open = cardRect(tester);
+      expect(open.height, greaterThan(rest.height));
+      expect(open.center.dy, closeTo(rest.center.dy, 0.5));
+    });
+  });
+
   testWidgets('is gone while nothing is happening', (tester) async {
     await pumpButton(tester);
 
@@ -520,4 +592,46 @@ void main() {
       );
     });
   });
+}
+
+final class _ListStatus extends LiveStatus {
+  const _ListStatus(this.rows);
+
+  final int rows;
+
+  @override
+  bool get expands => true;
+
+  @override
+  LiveStatusPill pillOf(BuildContext context) =>
+      (fill: null, content: null, label: 'Rows', glyph: const SizedBox());
+
+  @override
+  LiveStatusCard cardOf(
+    BuildContext context,
+    WidgetRef ref,
+    LiveStatusCardScope scope,
+  ) => (
+    tint: scope.neutral,
+    hero: scope.listScroll == null
+        ? const SizedBox()
+        : SingleChildScrollView(
+            controller: scope.listScroll,
+            child: Column(
+              children: [
+                for (var i = 0; i < rows; i++)
+                  SizedBox(height: 40, child: Text('row $i')),
+              ],
+            ),
+          ),
+    title: 'Rows',
+    body: '$rows rows',
+    action: (
+      label: scope.listOpen ? 'Less' : 'All',
+      onPressed: scope.effect(scope.toggleList),
+      background: scope.neutral,
+      foreground: const Color(0xff000000),
+    ),
+    ask: null,
+  );
 }

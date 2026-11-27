@@ -9,6 +9,7 @@ import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,8 +25,12 @@ const _heroHeight = 156.0;
 const liveStatusHeroCorner = AppCorner.alert - _cardInset;
 const _actionHeight = 44.0;
 const _textTop = 12.0;
+const _listTop = 8.0;
 const _actionBottom = 4.0;
 const _bottomHeight = _cardHeight - _cardInset * 2 - _heroHeight;
+const _openBottomHeight = _listTop + _actionHeight + _actionBottom;
+const liveStatusMaxCardHeight = 460.0;
+const _growMargin = 24.0;
 const _anchorGap = 8.0;
 const _windowEdge = 16.0;
 // Room above the front card for the cards behind it to show.
@@ -41,6 +46,8 @@ const _wheelInterval = Duration(milliseconds: 350);
 const _labelFade = Duration(milliseconds: 160);
 const _askDuration = Duration(milliseconds: 200);
 const _askGap = 8.0;
+const _expandDuration = Duration(milliseconds: 320);
+const _listStep = 48.0;
 
 typedef _Pose = ({
   double x,
@@ -116,7 +123,16 @@ Matrix4 _transformOf(_Pose pose) => _isFlat(pose)
         ..rotateX(pose.tilt * math.pi / 180)
         ..rotateY(pose.turn * math.pi / 180));
 
-Rect _frontOf(BuildContext context, Size size, {required Rect anchor}) {
+/// Where the front card rests and how far an opened list may grow it: about
+/// its center where a phone's alert sits, down from under the bar on a
+/// desktop.
+typedef DeckPlacement = ({Rect front, bool growDown, double maxHeight});
+
+DeckPlacement _placementOf(
+  BuildContext context,
+  Size size, {
+  required Rect anchor,
+}) {
   final padding = MediaQuery.paddingOf(context);
   final width = _cardSize.width;
   final height = _cardSize.height;
@@ -126,11 +142,18 @@ Rect _frontOf(BuildContext context, Size size, {required Rect anchor}) {
       safe.center.dx - width / 2,
       safe.right - width - _rightGutter,
     );
-    return Rect.fromLTWH(
-      math.max(0, left),
-      safe.center.dy - height / 2,
-      width,
-      height,
+    return (
+      front: Rect.fromLTWH(
+        math.max(0, left),
+        safe.center.dy - height / 2,
+        width,
+        height,
+      ),
+      growDown: false,
+      maxHeight: (safe.height - _growMargin * 2).clamp(
+        height,
+        liveStatusMaxCardHeight,
+      ),
     );
   }
   final bottom = size.height - padding.bottom - _windowEdge;
@@ -138,11 +161,18 @@ Rect _frontOf(BuildContext context, Size size, {required Rect anchor}) {
     anchor.bottom + _anchorGap + _stackRise,
     bottom - height,
   );
-  return Rect.fromLTWH(
-    math.max(0, size.width - _windowEdge - _rightGutter - width),
-    math.max(0, top),
-    width,
-    height,
+  return (
+    front: Rect.fromLTWH(
+      math.max(0, size.width - _windowEdge - _rightGutter - width),
+      math.max(0, top),
+      width,
+      height,
+    ),
+    growDown: true,
+    maxHeight: (bottom - math.max(0, top)).clamp(
+      height,
+      liveStatusMaxCardHeight,
+    ),
   );
 }
 
@@ -176,7 +206,7 @@ class LiveStatusRoute extends PopupRoute<void>
 
   @override
   AlertScaleOrigin get scaleOrigin => (context, size) {
-    final center = _frontOf(context, size, anchor: anchor).center;
+    final center = _placementOf(context, size, anchor: anchor).front.center;
     return Alignment(
       center.dx / size.width * 2 - 1,
       center.dy / size.height * 2 - 1,
@@ -193,7 +223,7 @@ class LiveStatusRoute extends PopupRoute<void>
       builder: (context, constraints) => LiveStatusDeck(
         separateCore: separateCore,
         statuses: statuses,
-        front: _frontOf(context, constraints.biggest, anchor: anchor),
+        placement: _placementOf(context, constraints.biggest, anchor: anchor),
       ),
     );
   }
@@ -208,13 +238,13 @@ class LiveStatusDeck extends ConsumerStatefulWidget {
   const LiveStatusDeck({
     super.key,
     required this.separateCore,
-    required this.front,
+    required this.placement,
     this.statuses,
   });
 
   final bool separateCore;
 
-  final Rect front;
+  final DeckPlacement placement;
 
   final List<LiveStatus>? statuses;
 
@@ -243,10 +273,20 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
     parent: _asking,
     curve: Curves.easeOut,
   );
+  late final AnimationController _opening = AnimationController(
+    vsync: this,
+    duration: _expandDuration,
+  )..addStatusListener(_onOpeningStatus);
+  late final Animation<double> _expansion = CurvedAnimation(
+    parent: _opening,
+    curve: _settleCurve,
+  );
+  late final ScrollController _listScroll;
   List<LiveStatus> _statuses = const [];
   int _count = 0;
   Object? _shownKey;
   Object? _askKey;
+  Object? _openKey;
   int _target = 0;
   double _dragOrigin = 0;
   double _dragDistance = 0;
@@ -259,15 +299,23 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
 
   bool get _cycles => _statuses.length > 1;
 
-  bool get _held => _askKey != null;
+  bool get _held => _askKey != null || _openKey != null;
 
   int _indexOf(int target) => target % _statuses.length;
+
+  @override
+  void initState() {
+    super.initState();
+    _listScroll = sheetScrollController(context);
+  }
 
   @override
   void dispose() {
     _position.dispose();
     _reflow.dispose();
     _asking.dispose();
+    _opening.dispose();
+    _listScroll.dispose();
     super.dispose();
   }
 
@@ -287,6 +335,11 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
         !statuses.any((it) => it.key == _askKey && it.confirms)) {
       _askKey = null;
       _asking.value = 0;
+    }
+    if (_openKey != null &&
+        !statuses.any((it) => it.key == _openKey && it.expands)) {
+      _openKey = null;
+      _opening.value = 0;
     }
     final kept = statuses.indexWhere((status) => status.key == _shownKey);
     final shown = kept >= 0 ? kept : _indexOf(_target);
@@ -382,6 +435,42 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
     }
   }
 
+  void _onOpeningStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && _openKey != null) {
+      setState(() => _openKey = null);
+    }
+  }
+
+  void _toggleList(Object key) {
+    final opening = !_opening.status.isForwardOrCompleted;
+    setState(() {
+      if (opening) _openKey = key;
+    });
+    if (context.disableAnimations) {
+      _opening.value = opening ? 1 : 0;
+    } else if (opening) {
+      unawaited(_opening.forward().orCancel.catchError((_) {}));
+    } else {
+      unawaited(_opening.reverse().orCancel.catchError((_) {}));
+    }
+  }
+
+  void _scrollList(int direction) {
+    if (!_listScroll.hasClients) return;
+    final position = _listScroll.position;
+    final target = (position.pixels + direction * _listStep).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    if (context.disableAnimations) {
+      position.jumpTo(target);
+      return;
+    }
+    unawaited(
+      position.animateTo(target, duration: _labelFade, curve: Curves.easeOut),
+    );
+  }
+
   void _ask(Object key) {
     setState(() => _askKey = key);
     _runAsking(forward: true);
@@ -455,18 +544,21 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (_held || event is! KeyDownEvent && event is! KeyRepeatEvent) {
+    if (_askKey != null || event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
-    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-      _step(1);
-      return KeyEventResult.handled;
+    final direction = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowDown => 1,
+      LogicalKeyboardKey.arrowUp => -1,
+      _ => 0,
+    };
+    if (direction == 0) return KeyEventResult.ignored;
+    if (_openKey != null) {
+      _scrollList(direction);
+    } else {
+      _step(direction);
     }
-    if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-      _step(-1);
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
+    return KeyEventResult.handled;
   }
 
   /// Where a card [offset] places from the front sits in the stack. Once the
@@ -501,6 +593,7 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
     final fill = SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme);
     final held = _held;
     final asking = _asking.status.isForwardOrCompleted;
+    final listOpen = _opening.status.isForwardOrCompleted;
     final cards = <Object, Widget>{
       for (final status in statuses)
         status.key: RepaintBoundary(
@@ -513,6 +606,12 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
             confirming: status.key == _askKey && asking,
             onAsk: () => _ask(status.key),
             onUnask: _unask,
+            expansion: status.key == _openKey
+                ? _expansion
+                : kAlwaysDismissedAnimation,
+            listScroll: status.key == _openKey ? _listScroll : null,
+            listOpen: status.key == _openKey && listOpen,
+            onToggleList: () => _toggleList(status.key),
           ),
         ),
       for (final (:status, from: _) in _leaving)
@@ -524,6 +623,9 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
             confirming: false,
             onAsk: _inert,
             onUnask: _inert,
+            expansion: kAlwaysDismissedAnimation,
+            listOpen: false,
+            onToggleList: _inert,
           ),
         ),
     };
@@ -548,10 +650,11 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
                 ? null
                 : () => _onDragEnd(DragEndDetails()),
             child: AnimatedBuilder(
-              animation: Listenable.merge([_position, _reflow]),
+              animation: Listenable.merge([_position, _reflow, _opening]),
               builder: (context, _) {
                 final placed = _layout()
                   ..sort((a, b) => b.slot.depth.compareTo(a.slot.depth));
+                final away = _openKey == null ? 0.0 : _expansion.value;
                 return Stack(
                   clipBehavior: Clip.none,
                   children: [
@@ -560,7 +663,13 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
                         _placeCard(
                           card: cards[status.key]!,
                           status: status,
-                          pose: slot.pose,
+                          pose: away == 0 || status.key == _openKey
+                              ? slot.pose
+                              : _lerpPose(
+                                  slot.pose,
+                                  _faded(_poseAt(slot.depth + 1)),
+                                  away,
+                                ),
                           front: !leaving && slot.depth.abs() < 0.5,
                           fill: fill,
                           shadows: slot.depth < 0.5
@@ -585,32 +694,111 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
     required Color fill,
     required List<BoxShadow> shadows,
   }) {
-    return Positioned.fromRect(
+    return Positioned.fill(
       key: card.key,
-      rect: widget.front,
-      child: IgnorePointer(
-        ignoring: !front,
-        child: Opacity(
-          opacity: pose.opacity.clamp(0, 1),
-          child: Transform(
-            alignment: Alignment.center,
-            transform: _transformOf(pose),
-            child: DecoratedBox(
-              decoration: ShapeDecoration(
-                color: fill,
-                shape: AppShape.all(AppCorner.alert),
-                shadows: shadows,
-              ),
-              child: _LeaningRaster(
-                leaning: !_isFlat(pose),
-                content: status,
-                child: card,
+      child: CustomSingleChildLayout(
+        delegate: _CardSlot(widget.placement),
+        child: IgnorePointer(
+          ignoring: !front,
+          child: Opacity(
+            opacity: pose.opacity.clamp(0, 1),
+            child: Transform(
+              alignment: Alignment.center,
+              transform: _transformOf(pose),
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: fill,
+                  shape: AppShape.all(AppCorner.alert),
+                  shadows: shadows,
+                ),
+                child: _LeaningRaster(
+                  leaning: !_isFlat(pose),
+                  content: status,
+                  child: card,
+                ),
               ),
             ),
           ),
         ),
       ),
     );
+  }
+}
+
+/// Lays a card out at its resting place; an opened one grows as tall as the
+/// placement allows, about its center or down from its top.
+class _CardSlot extends SingleChildLayoutDelegate {
+  const _CardSlot(this.placement);
+
+  final DeckPlacement placement;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.tightFor(
+        width: placement.front.width,
+      ).copyWith(maxHeight: placement.maxHeight);
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final front = placement.front;
+    return Offset(
+      front.left,
+      placement.growDown ? front.top : front.center.dy - childSize.height / 2,
+    );
+  }
+
+  @override
+  bool shouldRelayout(_CardSlot oldDelegate) =>
+      oldDelegate.placement != placement;
+}
+
+/// A card [progress] of the way from its resting height to the height its
+/// content asks for, which only an opened card measures.
+class _ExpandingBox extends SingleChildRenderObjectWidget {
+  const _ExpandingBox({required this.progress, super.child});
+
+  final double progress;
+
+  @override
+  _RenderExpandingBox createRenderObject(BuildContext context) =>
+      _RenderExpandingBox(progress);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderExpandingBox renderObject,
+  ) {
+    renderObject.progress = progress;
+  }
+}
+
+class _RenderExpandingBox extends RenderProxyBox {
+  _RenderExpandingBox(this._progress);
+
+  double _progress;
+  set progress(double value) {
+    if (value == _progress) return;
+    _progress = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final child = this.child!;
+    final width = constraints.maxWidth;
+    var height = _cardHeight;
+    if (_progress > 0) {
+      final ceiling = math.max(_cardHeight, constraints.maxHeight);
+      final full = child
+          .getMaxIntrinsicHeight(width)
+          .clamp(_cardHeight, ceiling);
+      height = _cardHeight + (full - _cardHeight) * _progress;
+    }
+    child.layout(
+      BoxConstraints.tight(constraints.constrain(Size(width, height))),
+      parentUsesSize: true,
+    );
+    size = child.size;
   }
 }
 
@@ -705,6 +893,10 @@ class _StatusCard extends ConsumerWidget {
     required this.confirming,
     required this.onAsk,
     required this.onUnask,
+    required this.expansion,
+    required this.listOpen,
+    required this.onToggleList,
+    this.listScroll,
   });
 
   final LiveStatus status;
@@ -719,6 +911,14 @@ class _StatusCard extends ConsumerWidget {
 
   final VoidCallback onUnask;
 
+  final Animation<double> expansion;
+
+  final bool listOpen;
+
+  final VoidCallback onToggleList;
+
+  final ScrollController? listScroll;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = context.colorScheme;
@@ -732,6 +932,10 @@ class _StatusCard extends ConsumerWidget {
         live: status.preview == null,
         ask: onAsk,
         neutral: neutral,
+        expansion: expansion,
+        listOpen: listOpen,
+        toggleList: onToggleList,
+        listScroll: listScroll,
       ),
     );
     final heroBox = DecoratedBox(
@@ -739,7 +943,12 @@ class _StatusCard extends ConsumerWidget {
         color: tint,
         shape: AppShape.all(liveStatusHeroCorner),
       ),
-      child: hero,
+      child: listScroll == null
+          ? hero
+          : ClipRSuperellipse(
+              borderRadius: AppRadius.all(liveStatusHeroCorner),
+              child: hero,
+            ),
     );
     Widget lines(String title, String body) => Column(
       mainAxisSize: MainAxisSize.min,
@@ -829,46 +1038,54 @@ class _StatusCard extends ConsumerWidget {
 
     return SurfaceScope(
       level: level,
-      child: Padding(
-        padding: const EdgeInsets.all(_cardInset),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(child: heroBox),
-            SizedBox(
-              height: _bottomHeight,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  8,
-                  _textTop,
-                  8,
-                  _actionBottom,
-                ),
-                child: AnimatedBuilder(
-                  animation: asking,
-                  builder: (context, _) {
-                    final a = asking.value;
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          child: ClipRect(
-                            child: OverflowBox(
-                              alignment: AlignmentDirectional.topStart,
-                              maxHeight: double.infinity,
-                              child: fade(a, restText, askText),
+      child: AnimatedBuilder(
+        animation: Listenable.merge([asking, expansion]),
+        builder: (context, _) {
+          final a = asking.value;
+          final t = expansion.value;
+          double toward(double from, double to) => from + (to - from) * t;
+          return _ExpandingBox(
+            progress: t,
+            child: Padding(
+              padding: const EdgeInsets.all(_cardInset),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: heroBox),
+                  SizedBox(
+                    height: toward(_bottomHeight, _openBottomHeight),
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        8,
+                        toward(_textTop, _listTop),
+                        8,
+                        _actionBottom,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: ClipRect(
+                              child: Opacity(
+                                opacity: 1 - t,
+                                child: OverflowBox(
+                                  alignment: AlignmentDirectional.topStart,
+                                  maxHeight: double.infinity,
+                                  child: fade(a, restText, askText),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                        if (button != null) fade(a, button, askButtons),
-                      ],
-                    );
-                  },
-                ),
+                          if (button != null) fade(a, button, askButtons),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
