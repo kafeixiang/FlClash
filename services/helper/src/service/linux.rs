@@ -1,6 +1,6 @@
-use crate::service::hub::{
-    ensure_core_sha256_configured, log_message, release_managed_core_on_shutdown, routes,
-};
+use crate::service::core::{ensure_core_sha256_configured, release_managed_core_on_shutdown};
+use crate::service::hub::routes;
+use crate::service::logs::log_message;
 
 use anyhow::{bail, Context, Result};
 use std::ffi::{OsStr, OsString};

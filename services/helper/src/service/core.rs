@@ -1,0 +1,545 @@
+use crate::service::logs::{lock_surviving_poison, log_message};
+use once_cell::sync::Lazy;
+use sha2::{Digest, Sha256};
+use std::fs::{File, OpenOptions};
+use std::io::{Error, Read, Write};
+#[cfg(windows)]
+use std::os::windows::fs::OpenOptionsExt;
+#[cfg(windows)]
+use std::os::windows::io::AsRawHandle;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+use std::thread;
+use std::time::{Duration, Instant};
+#[cfg(windows)]
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+#[cfg(windows)]
+use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+#[cfg(windows)]
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+    SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+};
+
+pub(super) const EXPECTED_CORE_SHA256: &str = env!("CORE_SHA256");
+const CORE_EXIT_TIMEOUT: Duration = Duration::from_millis(1500);
+const CORE_GRACEFUL_EXIT_TIMEOUT: Duration = Duration::from_millis(3000);
+const CORE_EXIT_POLL_INTERVAL: Duration = Duration::from_millis(20);
+
+pub(super) static MANAGED_CORE: Lazy<Mutex<Option<ManagedCore>>> = Lazy::new(|| Mutex::new(None));
+
+pub(super) struct ManagedCore {
+    pub(super) session_id: String,
+    pub(super) child: Child,
+    #[cfg(windows)]
+    _job: CoreJob,
+}
+
+impl ManagedCore {
+    pub(super) fn adopt(session_id: String, child: Child) -> Result<Self, Error> {
+        #[cfg(windows)]
+        let job = CoreJob::bind(&child)?;
+        Ok(Self {
+            session_id,
+            child,
+            #[cfg(windows)]
+            _job: job,
+        })
+    }
+
+    pub(super) fn terminate(&mut self) -> Result<(), Error> {
+        if self.request_exit() && self.wait_for_exit(CORE_GRACEFUL_EXIT_TIMEOUT)? {
+            return Ok(());
+        }
+        let _ = self.child.kill();
+        if self.wait_for_exit(CORE_EXIT_TIMEOUT)? {
+            return Ok(());
+        }
+        Err(Error::other("Core did not exit after termination"))
+    }
+
+    fn wait_for_exit(&mut self, timeout: Duration) -> Result<bool, Error> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if self.child.try_wait()?.is_some() {
+                return Ok(true);
+            }
+            if Instant::now() >= deadline {
+                return Ok(false);
+            }
+            thread::sleep(CORE_EXIT_POLL_INTERVAL);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn request_exit(&mut self) -> bool {
+        // SAFETY: the child is unreaped, so its pid cannot have been recycled.
+        unsafe { libc::kill(self.child.id() as libc::pid_t, libc::SIGTERM) == 0 }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn request_exit(&mut self) -> bool {
+        false
+    }
+}
+
+#[cfg(windows)]
+struct CoreJob(HANDLE);
+
+#[cfg(windows)]
+impl CoreJob {
+    fn bind(child: &Child) -> Result<Self, Error> {
+        // SAFETY: plain kernel32 calls on handles this process owns; the job
+        // handle is closed by Drop and the process handle stays with `child`.
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job == 0 {
+                return Err(Error::last_os_error());
+            }
+            let job = Self(job);
+            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if SetInformationJobObject(
+                job.0,
+                JobObjectExtendedLimitInformation,
+                &limits as *const _ as *const _,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            ) == 0
+            {
+                return Err(Error::last_os_error());
+            }
+            if AssignProcessToJobObject(job.0, child.as_raw_handle() as HANDLE) == 0 {
+                return Err(Error::last_os_error());
+            }
+            Ok(job)
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for CoreJob {
+    fn drop(&mut self) {
+        // SAFETY: the handle came from CreateJobObjectW and is closed once.
+        unsafe {
+            CloseHandle(self.0);
+        }
+    }
+}
+
+pub(super) struct VerifiedCore {
+    path: PathBuf,
+    directory: PathBuf,
+    _handle: File,
+}
+
+impl VerifiedCore {
+    pub(super) fn open() -> Result<Self, Error> {
+        let path = core_path()?;
+        let directory = path
+            .parent()
+            .ok_or_else(|| Error::other("Core executable has no parent directory"))?
+            .to_path_buf();
+        let handle = open_verified_core(&path, EXPECTED_CORE_SHA256)?;
+        Ok(Self {
+            path,
+            directory,
+            _handle: handle,
+        })
+    }
+
+    pub(super) fn spawn(&self, address: &str, session_id: &str) -> Result<Child, Error> {
+        let mut command = Command::new(&self.path);
+        command
+            .current_dir(&self.directory)
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .arg(address);
+        #[cfg(target_os = "linux")]
+        adopt_core_owner(&mut command)?;
+        let mut child = command.spawn()?;
+        if let Err(error) = hand_over_session(&mut child, session_id) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+        Ok(child)
+    }
+}
+
+fn hand_over_session(child: &mut Child, session_id: &str) -> Result<(), Error> {
+    let Some(mut stdin) = child.stdin.take() else {
+        return Err(Error::other("Core has no standard input"));
+    };
+    writeln!(stdin, "{session_id}")
+}
+
+#[cfg(target_os = "linux")]
+fn adopt_core_owner(command: &mut Command) -> Result<(), Error> {
+    use std::os::unix::process::CommandExt;
+
+    let (uid, gid) = super::linux::core_owner()?;
+    // SAFETY: async-signal-safe calls touching only this child, before exec.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::setresgid(gid, 0, 0) != 0 || libc::setresuid(uid, 0, 0) != 0 {
+                return Err(Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    Ok(())
+}
+
+pub(super) fn core_path() -> Result<PathBuf, Error> {
+    let helper_path = std::env::current_exe()?;
+    let directory = helper_path
+        .parent()
+        .ok_or_else(|| Error::other("helper executable has no parent directory"))?;
+    Ok(directory.join(env!("CORE_NAME")))
+}
+
+pub(super) fn open_core(path: &Path) -> Result<File, Error> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    options.share_mode(FILE_SHARE_READ);
+    options.open(path)
+}
+
+fn sha256_file(file: &mut File) -> Result<String, Error> {
+    let mut hasher = Sha256::new();
+    let mut buffer = [0; 4096];
+
+    loop {
+        let bytes_read = file.read(&mut buffer)?;
+        if bytes_read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..bytes_read]);
+    }
+
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn open_verified_core(path: &Path, expected_sha256: &str) -> Result<File, Error> {
+    if expected_sha256.is_empty() {
+        return Err(Error::other("expected Core SHA256 is empty"));
+    }
+    let mut core_file = open_core(path)?;
+    if sha256_file(&mut core_file)? != expected_sha256 {
+        return Err(Error::other("Core executable SHA256 mismatch"));
+    }
+    Ok(core_file)
+}
+
+pub(super) fn probe_helper_path() -> Result<PathBuf, Error> {
+    open_core(&core_path()?)?;
+    std::env::current_exe()
+}
+
+pub(super) fn reap_exited_core(session_id: &str) {
+    let deadline = Instant::now() + CORE_EXIT_TIMEOUT;
+    loop {
+        {
+            let mut managed = lock_surviving_poison(&MANAGED_CORE);
+            let Some(core) = managed
+                .as_mut()
+                .filter(|core| core.session_id == session_id)
+            else {
+                return;
+            };
+            match core.child.try_wait() {
+                Ok(Some(status)) => {
+                    log_message(format!("Core exited on its own: {status}"));
+                    *managed = None;
+                    return;
+                }
+                Ok(None) => {}
+                Err(_) => return,
+            }
+        }
+        if Instant::now() >= deadline {
+            return;
+        }
+        thread::sleep(CORE_EXIT_POLL_INTERVAL);
+    }
+}
+
+pub(super) fn release_managed_core(managed: &mut Option<ManagedCore>) -> Result<(), Error> {
+    let Some(core) = managed.as_mut() else {
+        return Ok(());
+    };
+    core.terminate()?;
+    *managed = None;
+    Ok(())
+}
+
+pub(super) fn ensure_core_sha256_configured() -> anyhow::Result<()> {
+    if EXPECTED_CORE_SHA256.is_empty() {
+        anyhow::bail!("expected Core SHA256 is empty");
+    }
+    Ok(())
+}
+
+pub(super) fn release_managed_core_on_shutdown() {
+    let mut managed = lock_surviving_poison(&MANAGED_CORE);
+    if let Err(error) = release_managed_core(&mut managed) {
+        log_message(format!(
+            "Helper could not stop the managed Core on shutdown: {error}"
+        ));
+    }
+}
+
+#[cfg(test)]
+pub(super) mod test_support {
+    use super::*;
+
+    static PROCESS_STATE: Mutex<()> = Mutex::new(());
+
+    pub(in crate::service) fn lock_process_state() -> std::sync::MutexGuard<'static, ()> {
+        PROCESS_STATE
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+    }
+
+    pub(in crate::service) fn spawn_placeholder_core() -> Child {
+        #[cfg(windows)]
+        let mut command = {
+            let mut command = Command::new("cmd");
+            command.args(["/c", "exit"]);
+            command
+        };
+        #[cfg(not(windows))]
+        let mut command = Command::new("true");
+        command
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn placeholder Core")
+    }
+
+    pub(in crate::service) fn spawn_running_core() -> Child {
+        #[cfg(windows)]
+        let mut command = {
+            let mut command = Command::new("ping");
+            command.args(["-n", "60", "127.0.0.1"]);
+            command
+        };
+        #[cfg(not(windows))]
+        let mut command = {
+            let mut command = Command::new("sleep");
+            command.arg("60");
+            command
+        };
+        command
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn running Core")
+    }
+
+    pub(in crate::service) fn adopt_core(session_id: &str) {
+        *lock_surviving_poison(&MANAGED_CORE) =
+            Some(ManagedCore::adopt(session_id.to_string(), spawn_running_core()).unwrap());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_support::{
+        adopt_core, lock_process_state, spawn_placeholder_core, spawn_running_core,
+    };
+    use super::*;
+    #[cfg(target_os = "linux")]
+    use std::io::BufRead;
+
+    #[test]
+    fn a_core_that_exits_on_its_own_is_reaped() {
+        let _state = lock_process_state();
+        let session_id = "0123456789abcdef0123456789abcdef";
+        *lock_surviving_poison(&MANAGED_CORE) =
+            Some(ManagedCore::adopt(session_id.to_string(), spawn_placeholder_core()).unwrap());
+
+        reap_exited_core(session_id);
+
+        assert!(lock_surviving_poison(&MANAGED_CORE).is_none());
+    }
+
+    #[test]
+    fn reaping_leaves_a_running_or_newer_core_owned() {
+        let _state = lock_process_state();
+        let session_id = "0123456789abcdef0123456789abcdef";
+        *lock_surviving_poison(&MANAGED_CORE) =
+            Some(ManagedCore::adopt(session_id.to_string(), spawn_placeholder_core()).unwrap());
+
+        reap_exited_core("fedcba9876543210fedcba9876543210");
+        assert!(lock_surviving_poison(&MANAGED_CORE).is_some());
+
+        adopt_core(session_id);
+        reap_exited_core(session_id);
+
+        let mut managed = lock_surviving_poison(&MANAGED_CORE);
+        assert!(managed
+            .as_mut()
+            .unwrap()
+            .child
+            .try_wait()
+            .unwrap()
+            .is_none());
+        release_managed_core(&mut managed).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn spawn_shell_core_once_ready(script: &str) -> Child {
+        let mut child = Command::new("sh")
+            .args(["-c", script])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn shell core");
+        let mut ready = String::new();
+        std::io::BufReader::new(child.stdout.take().expect("piped stdout"))
+            .read_line(&mut ready)
+            .expect("read readiness");
+        assert_eq!(ready, "ready\n");
+        child
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn terminate_lets_the_core_exit_on_its_own_before_killing_it() {
+        use std::os::unix::process::ExitStatusExt;
+
+        let mut core = ManagedCore::adopt(
+            "0123456789abcdef0123456789abcdef".to_string(),
+            spawn_shell_core_once_ready(
+                "trap 'exit 0' TERM; echo ready; while :; do sleep 0.05; done",
+            ),
+        )
+        .unwrap();
+
+        core.terminate().unwrap();
+
+        let status = core.child.try_wait().unwrap().expect("Core exited");
+        assert_eq!(status.code(), Some(0));
+        assert_eq!(status.signal(), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn terminate_kills_a_core_that_ignores_the_exit_request() {
+        use std::os::unix::process::ExitStatusExt;
+
+        let mut core = ManagedCore::adopt(
+            "0123456789abcdef0123456789abcdef".to_string(),
+            spawn_shell_core_once_ready("trap '' TERM; echo ready; exec sleep 30"),
+        )
+        .unwrap();
+
+        core.terminate().unwrap();
+
+        let status = core.child.try_wait().unwrap().expect("Core exited");
+        assert_eq!(status.signal(), Some(libc::SIGKILL));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn closing_the_job_takes_the_core_down_with_the_helper() {
+        let core = ManagedCore::adopt(
+            "0123456789abcdef0123456789abcdef".to_string(),
+            spawn_running_core(),
+        )
+        .unwrap();
+        let ManagedCore {
+            mut child, _job, ..
+        } = core;
+
+        drop(_job);
+
+        let deadline = Instant::now() + CORE_EXIT_TIMEOUT;
+        while child.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < deadline, "Core outlived its job");
+            thread::sleep(CORE_EXIT_POLL_INTERVAL);
+        }
+    }
+
+    #[test]
+    fn terminate_confirms_the_exit_of_a_running_core() {
+        let mut managed = Some(
+            ManagedCore::adopt(
+                "0123456789abcdef0123456789abcdef".to_string(),
+                spawn_running_core(),
+            )
+            .unwrap(),
+        );
+
+        release_managed_core(&mut managed).unwrap();
+
+        assert!(managed.is_none());
+        assert!(release_managed_core(&mut managed).is_ok());
+    }
+
+    #[test]
+    fn verifies_core_sha256_in_all_build_modes() {
+        let path =
+            std::env::temp_dir().join(format!("flclash-helper-core-sha256-{}", std::process::id()));
+        let mut file = File::create(&path).unwrap();
+        file.write_all(b"test").unwrap();
+        drop(file);
+
+        assert!(open_verified_core(
+            &path,
+            "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        )
+        .is_ok());
+        assert_eq!(
+            open_verified_core(&path, "invalid")
+                .unwrap_err()
+                .to_string(),
+            "Core executable SHA256 mismatch"
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn core_path_is_fixed_beside_the_helper() {
+        assert_eq!(
+            core_path().unwrap().file_name().unwrap(),
+            std::ffi::OsStr::new(env!("CORE_NAME"))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_session_reaches_the_core_on_standard_input_only() {
+        let session = "0123456789abcdef0123456789abcdef";
+        let mut child = Command::new("sh")
+            .args(["-c", r#"IFS= read -r line; printf '%s|%s' "$line" "$#""#])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("spawn shell core");
+
+        hand_over_session(&mut child, session).unwrap();
+
+        let mut output = String::new();
+        child
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_string(&mut output)
+            .unwrap();
+        child.wait().unwrap();
+        assert_eq!(output, format!("{session}|0"));
+    }
+
+    #[test]
+    fn a_core_without_standard_input_is_not_given_the_session() {
+        let mut child = spawn_placeholder_core();
+
+        assert!(hand_over_session(&mut child, "0123456789abcdef0123456789abcdef").is_err());
+        child.wait().unwrap();
+    }
+}
