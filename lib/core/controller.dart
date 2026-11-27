@@ -182,11 +182,16 @@ extension type CoreController._(CoreBackend _backend) implements CoreBackend {
     }
     try {
       await (apply, preloadInvoke()).wait;
-    } on ParallelWaitError<
-      (List<WarningInfo>?, void),
-      (AsyncError?, AsyncError?)
-    > catch (error) {
-      final failure = error.errors.$1 ?? error.errors.$2!;
+    } on ParallelWaitError<Object?, (AsyncError?, AsyncError?)> catch (error) {
+      final applyError = error.errors.$1;
+      final preloadError = error.errors.$2;
+      if (applyError != null && preloadError != null) {
+        commonPrint.log(
+          'preload failed alongside config apply: ${compactError(preloadError.error)}',
+          logLevel: coreFailureLogLevel(preloadError.error),
+        );
+      }
+      final failure = applyError ?? preloadError!;
       Error.throwWithStackTrace(failure.error, failure.stackTrace);
     }
   }

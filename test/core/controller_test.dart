@@ -11,6 +11,7 @@ import 'package:fl_clash/core/controller.dart';
 import 'package:fl_clash/core/desktop/model.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -446,8 +447,12 @@ void main() {
       );
 
       test(
-        'prefers the apply error when both apply and preload fail',
+        'prefers the apply error when both apply and preload fail and logs the preload failure',
         () async {
+          final logs = <String>[];
+          final print = debugPrint;
+          debugPrint = (message, {wrapWidth}) => logs.add(message ?? '');
+          addTearDown(() => debugPrint = print);
           when(
             () => api.applyConfig(
               profilePath: any(named: 'profilePath'),
@@ -473,6 +478,12 @@ void main() {
                 'message',
                 'apply failed',
               ),
+            ),
+          );
+          expect(
+            logs,
+            contains(
+              '[APP] preload failed alongside config apply: Bad state: preload failed',
             ),
           );
         },
