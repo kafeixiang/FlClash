@@ -52,7 +52,8 @@ class CoreStateSync {
   /// Picks reported meanwhile may belong to the config being replaced.
   bool get applying => _applying > 0;
 
-  /// True while the Core runs its empty fallback after a rejected apply.
+  /// True while the Core runs an empty config (rejected or failed profile
+  /// build).
   bool get rejected => _rejected;
 
   /// The profile the Core last applied, which a pick it reports belongs to.
@@ -71,7 +72,10 @@ class CoreStateSync {
     _profileId = null;
   }
 
-  int resync() {
+  int? resync() {
+    if (_rejected) {
+      return null;
+    }
     _seen = null;
     _held.clear();
     _heldPicks.clear();
@@ -81,7 +85,7 @@ class CoreStateSync {
   /// A pick the app has and the Core lacks is kept: it may name a node of a
   /// provider that has not loaded yet.
   List<StateWrite> settle(int generation, GeneralStateDto state) {
-    if (generation != _generation || _rejected) {
+    if (generation != _generation) {
       return const [];
     }
     _seen = state.seq;
@@ -183,14 +187,11 @@ class CoreStateSync {
 
   void applyStarted() => _applying++;
 
-  void applyEnded(
-    int? appliedProfileId, {
-    ApplyOutcome outcome = ApplyOutcome.applied,
-  }) {
+  void applyEnded(int? profileId, {required ApplyOutcome outcome}) {
     switch (outcome) {
       case ApplyOutcome.applied:
         _rejected = false;
-        _profileId = appliedProfileId;
+        _profileId = profileId;
       case ApplyOutcome.rejected:
         _rejected = true;
         _profileId = null;
@@ -198,7 +199,7 @@ class CoreStateSync {
       case ApplyOutcome.failed:
         break;
     }
-    if (_applying > 0 && --_applying == 0 && outcome == ApplyOutcome.applied) {
+    if (_applying > 0 && --_applying == 0 && !_rejected) {
       onApplied?.call();
     }
   }

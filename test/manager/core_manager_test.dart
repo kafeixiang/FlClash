@@ -1645,9 +1645,14 @@ void main() {
           generalCalls++;
           if (initialSync) {
             initialSync = false;
-            throw const CoreMethodException(
-              code: 'conflict',
-              message: 'config.apply has not run',
+            return const GeneralStateDto(
+              seq: 1,
+              general: GeneralChange(
+                mixedPort: 7890,
+                mode: 'global',
+                allowLan: true,
+              ),
+              selections: {},
             );
           }
           return rejecting
@@ -1749,6 +1754,23 @@ void main() {
         await tester.pump();
         expect(generalCalls, 0);
 
+        harness.feeds.events.add(const [
+          StateChangedEvent(
+            seq: 2,
+            origin: ChangeOrigin.controller,
+            change: GeneralChange(mixedPort: 0),
+          ),
+        ]);
+        await tester.pump();
+        expect(
+          banners,
+          contains(
+            '[APP] banner: The mixed port cannot be 0, so it was set back to 7890',
+          ),
+        );
+        expect(container.read(patchClashConfigProvider).mixedPort, 7890);
+
+        banners.clear();
         rejecting = false;
         expect(
           await tester.runAsync(

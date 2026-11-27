@@ -1027,7 +1027,6 @@ class SetupAction extends _$SetupAction {
             }
           }
           final sync = ref.read(coreStateSyncProvider);
-          int? appliedProfileId;
           var outcome = ApplyOutcome.failed;
           sync.applyStarted();
           try {
@@ -1035,7 +1034,6 @@ class SetupAction extends _$SetupAction {
               params: setupParams,
               preloadInvoke: preloadInvoke,
             );
-            appliedProfileId = profileId;
             outcome = profileFailed
                 ? ApplyOutcome.rejected
                 : ApplyOutcome.applied;
@@ -1050,7 +1048,7 @@ class SetupAction extends _$SetupAction {
             await globalState.safeRun(() => onUpdated?.call());
             throw MessageException(error.message);
           } finally {
-            sync.applyEnded(appliedProfileId, outcome: outcome);
+            sync.applyEnded(profileId, outcome: outcome);
           }
         } catch (e, s) {
           setupFailed = true;

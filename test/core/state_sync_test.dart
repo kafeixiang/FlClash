@@ -42,7 +42,7 @@ List<SelectionWrite> _picks(List<StateWrite> writes) =>
 
 CoreStateSync _settled(int seq) {
   final sync = CoreStateSync();
-  sync.settle(sync.resync(), _state(seq));
+  sync.settle(sync.resync()!, _state(seq));
   return sync;
 }
 
@@ -50,7 +50,7 @@ void main() {
   test('events before the baseline answers wait for it and are dropped at '
       'or below its seq', () {
     final sync = CoreStateSync();
-    final generation = sync.resync();
+    final generation = sync.resync()!;
     expect(sync.take(_selected(3, 'G', 'old')), isEmpty);
     expect(sync.take(_selected(5, 'G', 'new')), isEmpty);
     final writes = sync.settle(
@@ -65,8 +65,8 @@ void main() {
 
   test('a baseline a newer one replaced writes nothing', () {
     final sync = CoreStateSync();
-    final stale = sync.resync();
-    final current = sync.resync();
+    final stale = sync.resync()!;
+    final current = sync.resync()!;
     expect(sync.settle(stale, _state(9, selections: {'G': 'a'})), isEmpty);
     expect(_picks(sync.settle(current, _state(2, selections: {'G': 'b'}))), [
       const SelectionWrite('G', 'b'),
@@ -147,7 +147,7 @@ void main() {
     sync.applyStarted();
     expect(sync.take(_selected(2, 'G', 'old-profile')), isEmpty);
     expect(_modes(sync.take(_mode(3, 'global'))), ['global']);
-    sync.applyEnded(7);
+    sync.applyEnded(7, outcome: ApplyOutcome.applied);
     expect(resyncs, 1);
     expect(sync.profileId, 7);
     expect(sync.take(_selected(4, 'G', 'HK')), [
@@ -155,20 +155,20 @@ void main() {
     ]);
   });
 
-  test('a failed apply keeps the profile the Core still runs and skips '
-      'resync', () {
+  test('a failed apply keeps the profile the Core still runs and asks for a '
+      'new baseline', () {
     final sync = _settled(1);
     var resyncs = 0;
     sync.onApplied = () => resyncs++;
     sync.applyStarted();
-    sync.applyEnded(3);
+    sync.applyEnded(3, outcome: ApplyOutcome.applied);
     expect(resyncs, 1);
 
     sync.applyStarted();
     sync.applyEnded(null, outcome: ApplyOutcome.failed);
     expect(sync.profileId, 3);
     expect(sync.rejected, isFalse);
-    expect(resyncs, 1);
+    expect(resyncs, 2);
   });
 
   test('a rejected apply skips resync and drops in-flight baselines until a '
@@ -177,14 +177,15 @@ void main() {
     var resyncs = 0;
     sync.onApplied = () => resyncs++;
     sync.applyStarted();
-    sync.applyEnded(3);
+    sync.applyEnded(3, outcome: ApplyOutcome.applied);
     expect(resyncs, 1);
 
-    final inFlight = sync.resync();
+    final inFlight = sync.resync()!;
     sync.applyStarted();
     sync.applyEnded(null, outcome: ApplyOutcome.rejected);
     expect(sync.rejected, isTrue);
     expect(sync.profileId, isNull);
+    expect(sync.resync(), isNull);
     expect(resyncs, 1);
     expect(
       sync.settle(
@@ -199,17 +200,69 @@ void main() {
     );
 
     sync.applyStarted();
-    sync.applyEnded(4);
+    sync.applyEnded(4, outcome: ApplyOutcome.applied);
     expect(sync.rejected, isFalse);
     expect(sync.profileId, 4);
+    expect(sync.resync(), isNotNull);
     expect(resyncs, 2);
+  });
+
+  test('a failed apply after a rejection stays rejected and skips resync', () {
+    final sync = _settled(1);
+    var resyncs = 0;
+    sync.onApplied = () => resyncs++;
+    sync.applyStarted();
+    sync.applyEnded(null, outcome: ApplyOutcome.rejected);
+    expect(sync.rejected, isTrue);
+    expect(resyncs, 0);
+
+    sync.applyStarted();
+    sync.applyEnded(9, outcome: ApplyOutcome.failed);
+    expect(sync.rejected, isTrue);
+    expect(sync.profileId, isNull);
+    expect(sync.resync(), isNull);
+    expect(resyncs, 0);
+  });
+
+  test('reset clears rejected so resync resumes on reconnect', () {
+    final sync = _settled(1);
+    sync.applyStarted();
+    sync.applyEnded(null, outcome: ApplyOutcome.rejected);
+    expect(sync.rejected, isTrue);
+    expect(sync.resync(), isNull);
+
+    sync.reset();
+    expect(sync.rejected, isFalse);
+    final generation = sync.resync();
+    expect(generation, isNotNull);
+    expect(_modes(sync.settle(generation!, _state(0))), ['rule']);
+  });
+
+  test('controller general changes still apply while rejected when a baseline '
+      'was already seen', () {
+    final sync = _settled(1);
+    sync.applyStarted();
+    sync.applyEnded(null, outcome: ApplyOutcome.rejected);
+    expect(sync.resync(), isNull);
+
+    final writes = sync.take(
+      const StateChangedEvent(
+        seq: 2,
+        origin: ChangeOrigin.controller,
+        change: GeneralChange(mixedPort: 0),
+      ),
+    );
+    expect(
+      writes.single,
+      isA<GeneralWrite>().having((w) => w.change.mixedPort, 'mixedPort', 0),
+    );
   });
 
   test('a baseline taken during an apply leaves the picks alone', () {
     final sync = CoreStateSync();
     sync.applyStarted();
     final writes = sync.settle(
-      sync.resync(),
+      sync.resync()!,
       _state(2, selections: {'G': 'a'}),
     );
     expect(_picks(writes), isEmpty);
@@ -220,7 +273,7 @@ void main() {
     final sync = CoreStateSync();
     sync.selectStarted('G');
     sync.patchScheduled();
-    final generation = sync.resync();
+    final generation = sync.resync()!;
     final writes = sync.settle(
       generation,
       _state(3, selections: {'G': 'old', 'H': 'kept'}),
@@ -231,7 +284,7 @@ void main() {
 
   test('a baseline read before the app\'s answered change leaves it alone', () {
     final sync = CoreStateSync();
-    final generation = sync.resync();
+    final generation = sync.resync()!;
     sync.selectStarted('G');
     sync.selectEnded('G', 6);
     sync.patchScheduled();
@@ -245,7 +298,7 @@ void main() {
     sync.selectStarted('G');
     sync.selectEnded('G', 41);
     sync.reset();
-    expect(_picks(sync.settle(sync.resync(), _state(0))), isEmpty);
+    expect(_picks(sync.settle(sync.resync()!, _state(0))), isEmpty);
     expect(sync.take(_selected(1, 'G', 'HK')), [
       const SelectionWrite('G', 'HK'),
     ]);
@@ -256,15 +309,15 @@ void main() {
     final sync = CoreStateSync();
     sync.patchScheduled();
     sync.patchStarted();
-    expect(_modes(sync.settle(sync.resync(), _state(1))), isEmpty);
+    expect(_modes(sync.settle(sync.resync()!, _state(1))), isEmpty);
 
     sync.patchScheduled();
     sync.patched(sync.patchStarted(), 2);
-    expect(_modes(sync.settle(sync.resync(), _state(3))), ['rule']);
+    expect(_modes(sync.settle(sync.resync()!, _state(3))), ['rule']);
 
     sync.patchScheduled();
     sync.patchStarted();
     sync.reset();
-    expect(_modes(sync.settle(sync.resync(), _state(0))), ['rule']);
+    expect(_modes(sync.settle(sync.resync()!, _state(0))), ['rule']);
   });
 }
