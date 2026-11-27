@@ -288,9 +288,10 @@ choose one for a new setting.
 - Observable phases are `idle`, `starting`, `running`, `stopping`, `failed`, and `closed`.
 - A completed command reports `applied`, `coalesced`, or `superseded`, allowing callers and tests to distinguish a command
   that won from one satisfied or replaced by a newer compatible intent.
-- Startup resets a transport that still holds a peer nobody owns, opens it, resolves a launcher, generates a 128-bit
-  lowercase hexadecimal session ID, launches Core, and accepts the peer the transport holds once the launcher has
-  returned. The connection timeout starts there, so a slow launch does not use it up, and a Core that connected and
+- Startup generates a 128-bit lowercase hexadecimal session ID and resolves a launcher, which may wait on the Helper's
+  readiness probe; only then does it reset a transport that still holds a peer nobody owns and open it, so a peer that
+  connects while the launcher is resolved is never taken for the Core. It then launches Core and accepts the peer the
+  transport holds once the launcher has returned. The connection timeout starts there, so a slow launch does not use it up, and a Core that connected and
   died during the launch is never accepted. Windows additionally verifies that the named-pipe peer PID equals the
   process PID returned by the Helper lease.
 - Each running session retains its process owner, lease, PID, session ID, and transport connection generation. Stop
