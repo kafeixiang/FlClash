@@ -8,21 +8,22 @@ typedef BuiltProfile = ({
 });
 
 class _SetupProfileBuilder {
-  _SetupProfileBuilder(this._ref, this._core);
+  _SetupProfileBuilder(this._readRef, this._core);
 
-  final Ref Function() _ref;
+  final Ref Function() _readRef;
   final CoreController Function() _core;
   ({String digest, Set<String> names})? _outboundNames;
+
+  Ref get _ref => _readRef();
 
   Future<BuiltProfile> build({
     required SetupState setupState,
     required PatchClashConfig patchConfig,
   }) async {
-    final ref = _ref();
     final core = _core();
     final profileId = setupState.profileId;
     final defaultUA = globalState.packageInfo.ua;
-    final networkSetting = ref.read(
+    final networkSetting = _ref.read(
       networkSettingProvider.select(
         (state) => (
           appendSystemDns: state.appendSystemDns,
@@ -92,7 +93,7 @@ class _SetupProfileBuilder {
         defaultExitTarget: profileBase == null
             ? null
             : lastMatchTarget(profileBase.base.matchRules),
-        safeMode: ref.read(safeModeProvider),
+        safeMode: _ref.read(safeModeProvider),
         mitmModules: setupState.mitmModules,
         keepOverlay: profileBase != null,
       ),
@@ -162,7 +163,7 @@ class _SetupProfileBuilder {
         ...?options[entry.key]?.definition,
       };
     }
-    final clashProvidersAction = _ref().read(
+    final clashProvidersAction = _ref.read(
       clashProvidersActionProvider.notifier,
     );
     final ruleProviders = <String, dynamic>{};
