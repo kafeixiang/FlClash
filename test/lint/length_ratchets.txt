@@ -27,7 +27,6 @@ file-lines lib/views/profiles/custom/members.dart 874
 file-lines lib/views/proxies/list.dart 853
 file-lines lib/views/theme.dart 1191
 file-lines lib/views/theme_preview.dart 891
-fn-lines lib/common/task.dart::_makeRealProfileTask 269
 fn-lines lib/common/task.dart::migrateLegacyConfig 129
 fn-lines lib/database/database.dart::Database._migrateToCustomProfiles 133
 fn-lines lib/features/connection/mitm_exchange_detail.dart::_MitmExchangeDetail._buildOverview 127
