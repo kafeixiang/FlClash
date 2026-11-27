@@ -25,7 +25,6 @@ const _overscroll = 0.3;
 const _settleDuration = Duration(milliseconds: 460);
 const _settleCurve = Cubic(0.2, 0.9, 0.25, 1);
 const _wheelInterval = Duration(milliseconds: 350);
-const _labelFade = Duration(milliseconds: 160);
 const _askDuration = Duration(milliseconds: 200);
 const _expandDuration = Duration(milliseconds: 320);
 const _listStep = 48.0;
@@ -448,7 +447,11 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
       return;
     }
     unawaited(
-      position.animateTo(target, duration: _labelFade, curve: Curves.easeOut),
+      position.animateTo(
+        target,
+        duration: liveStatusLabelFade,
+        curve: Curves.easeOut,
+      ),
     );
   }
 

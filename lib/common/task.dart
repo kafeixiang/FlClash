@@ -450,9 +450,6 @@ void _applyDnsAndNtp(
   if (data.appendSystemDns) {
     rawConfig['dns']['append-system'] = true;
   }
-  if (data.safeMode) {
-    disableHostEffects(rawConfig);
-  }
 }
 
 void _applyRulesAndGroups(
@@ -511,6 +508,9 @@ Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
   _applySnifferAndMitm(rawConfig, data, os, tun);
   _applyProviders(rawConfig, data);
   _applyDnsAndNtp(rawConfig, data);
+  if (data.safeMode) {
+    disableHostEffects(rawConfig);
+  }
   _applyRulesAndGroups(rawConfig, data);
   final yaml = await _encodeYaml(Map<String, dynamic>.from(rawConfig));
   return (

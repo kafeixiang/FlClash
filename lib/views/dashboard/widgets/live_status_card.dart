@@ -21,7 +21,7 @@ const _actionBottom = 4.0;
 const _bottomHeight = liveStatusCardHeight - _cardInset * 2 - _heroHeight;
 const _openBottomHeight = _listTop + _actionHeight + _actionBottom;
 const liveStatusMaxCardHeight = 460.0;
-const _labelFade = Duration(milliseconds: 160);
+const liveStatusLabelFade = Duration(milliseconds: 160);
 const _askGap = 8.0;
 
 class LiveStatusDeckCard extends ConsumerWidget {
@@ -184,7 +184,7 @@ class LiveStatusDeckCard extends ConsumerWidget {
             onPressed: action.onPressed,
             style: _buttonStyle(action.background, action.foreground),
             child: AnimatedSwitcher(
-              duration: _labelFade,
+              duration: liveStatusLabelFade,
               child: Text(action.label, key: ValueKey(action.label)),
             ),
           );
