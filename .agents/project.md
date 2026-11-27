@@ -3,6 +3,12 @@
 FlClash is a multi-platform proxy client built with Flutter around Concord, a Rust core in `concord/` that reads
 Clash configuration. It supports Android, Windows, macOS, and Linux, drawing its own components in `plugins/prism_ui`: a Material You color scheme with Apple's Human Interface interaction conventions.
 
+## Branches
+
+Development happens on `rs`: every branch starts from it and lands on it. `dev`, the line built around the Go core, no
+longer moves and takes nothing new. If `rs` does not become the next stable release, it is split back onto `dev` and
+rebased then; until that happens there is nothing to port between the two.
+
 ## Version Notes
 
 - Flutter stays on the 3.50.x line. Release CI pins 3.50.1 and is the source
