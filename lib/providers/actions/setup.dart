@@ -1,14 +1,5 @@
 part of '../action.dart';
 
-enum _SetupTaskResult { completed, handoffToCoreRestart, failed }
-
-typedef _SetupInputs = (
-  SetupState,
-  PatchClashConfig,
-  NetworkProps,
-  SetupParams,
-);
-
 class _RunRequest {
   final bool running;
   final bool initialize;
@@ -35,15 +26,20 @@ class SetupAction extends _$SetupAction {
     readRunTime: () => ref.read(runTimeProvider),
     writeRunTime: (value) => ref.read(runTimeProvider.notifier).value = value,
   );
-  final _profileBuilder = SetupProfileBuilder();
+  late final _profileBuilder = _SetupProfileBuilder(ref, () => _core);
+  late final _applier = _SetupConfigApplier(
+    ref: ref,
+    core: () => _core,
+    requestAdmin: requestAdmin,
+    buildProfile: getProfile,
+    recoverMissing: recoverMissingProfile,
+  );
   final _setupScheduler = SerialTaskScheduler();
   final _listenerScheduler = SerialTaskScheduler();
   _RunRequest? _latestRunRequest;
   Future<void>? _initialRun;
   var _resumeOnRestart = false;
   var _exiting = false;
-  _SetupInputs? _appliedInputs;
-  var _lastPushDuration = Duration.zero;
   var _pendingForceApply = false;
 
   @override
@@ -75,21 +71,6 @@ class SetupAction extends _$SetupAction {
         ref.read(appSettingProvider).showTrayTitle;
     return titled ? TrafficFeed.changesOnly : TrafficFeed.off;
   }
-
-  SetupParams get _setupParams => SetupParams(
-    selectedMap: ref.read(selectedMapProvider),
-    options: ref.read(coreOptionsProvider),
-    host: hostSettingsOf(
-      ref.read(patchClashConfigProvider),
-      credential: ref.read(hostCredentialProvider),
-      safeMode: ref.read(safeModeProvider),
-    ),
-  );
-
-  // The selection reaches the Core through changeProxy and the host settings
-  // through a patch, not through an apply.
-  SetupParams get _appliedParams =>
-      _setupParams.copyWith(selectedMap: const {}, host: null);
 
   Future<bool> fullSetup() async {
     if (!ref.read(initProvider)) return true;
@@ -153,7 +134,7 @@ class SetupAction extends _$SetupAction {
     if (_initialRun != null) {
       return;
     }
-    _runtime.startTime = startTime;
+    _runtime.restoreStartTime(startTime);
     if (running) {
       globalState.lastConfigMd5 = digest;
       await _run(true, initialize: true, resume: true);
@@ -339,7 +320,7 @@ class SetupAction extends _$SetupAction {
     if (!_isCurrent(request)) {
       return;
     }
-    _runtime.startTime = request.previousStartTime;
+    _runtime.restoreStartTime(request.previousStartTime);
     _setLocalRunning(!request.running);
   }
 
@@ -403,7 +384,7 @@ class SetupAction extends _$SetupAction {
       },
       args: [silence],
       duration: Duration(
-        microseconds: _lastPushDuration.inMicroseconds.clamp(
+        microseconds: _applier.lastPushDuration.inMicroseconds.clamp(
           minApplyDebounce.inMicroseconds,
           maxApplyDebounce.inMicroseconds,
         ),
@@ -478,26 +459,7 @@ class SetupAction extends _$SetupAction {
   }
 
   /// Whether the Core runs what the current profile and settings make now.
-  Future<bool> inputsApplied() async {
-    final applied = _appliedInputs;
-    if (applied == null) {
-      return false;
-    }
-    final profileId = ref.read(currentProfileIdProvider);
-    final SetupState setupState;
-    try {
-      setupState = await ref.read(setupStateProvider(profileId).future);
-    } catch (_) {
-      return false;
-    }
-    return applied ==
-        (
-          setupState,
-          _effectivePatchConfig(ref.read(patchClashConfigProvider)),
-          ref.read(networkSettingProvider),
-          _appliedParams,
-        );
-  }
+  Future<bool> inputsApplied() => _applier.inputsApplied();
 
   // False means building the profile, the config write, or the Core setup
   // step failed; a profile that fails to build is still pushed to the Core
@@ -522,7 +484,7 @@ class SetupAction extends _$SetupAction {
     Future<void> Function()? preloadInvoke,
   }) async {
     final result = await _setupScheduler.run(() {
-      return _setupConfig(
+      return _applier.apply(
         force: force,
         silence: silence,
         preloadInvoke: preloadInvoke,
@@ -549,9 +511,9 @@ class SetupAction extends _$SetupAction {
     }
   }
 
-  /// A restart asks first, as [_setupConfig] would before handing off to it:
-  /// the apply inside the restart must not hand off to the restart it runs in.
-  /// Returns whether it was granted now.
+  /// A restart asks first, as [_SetupConfigApplier.apply] would before handing
+  /// off to it: the apply inside the restart must not hand off to the restart
+  /// it runs in. Returns whether it was granted now.
   Future<bool> _authorizeTunBeforeRestart() async {
     return !await requestAdmin(ref.read(patchClashConfigProvider).tun.enable);
   }
@@ -567,8 +529,6 @@ class SetupAction extends _$SetupAction {
     required PatchClashConfig patchConfig,
   }) {
     return _profileBuilder.build(
-      ref: ref,
-      core: _core,
       setupState: setupState,
       patchConfig: patchConfig,
     );
@@ -593,7 +553,7 @@ class SetupAction extends _$SetupAction {
   }
 
   PatchClashConfig _effectivePatchConfig(PatchClashConfig patchConfig) =>
-      _profileBuilder.effectivePatchConfig(ref, patchConfig);
+      _applier.effectivePatchConfig(patchConfig);
 
   @protected
   Future<AuthorizeCode> authorizeCore() {
@@ -660,105 +620,5 @@ class SetupAction extends _$SetupAction {
     );
     ref.read(currentProfileIdProvider.notifier).value = fallback.id;
     return fallback;
-  }
-
-  Future<_SetupTaskResult> _setupConfig({
-    bool force = false,
-    bool silence = false,
-    Future<void> Function()? preloadInvoke,
-    FutureOr Function()? onUpdated,
-  }) async {
-    final profile = await _profileBuilder.refreshCurrentProfile(
-      ref: ref,
-      core: _core,
-      recoverMissing: recoverMissingProfile,
-    );
-    commonPrint.log('setup ===> ${profile?.realLabel}');
-    final patchConfig = ref.read(patchClashConfigProvider);
-    final shouldContinueSetup = await requestAdmin(patchConfig.tun.enable);
-    if (!shouldContinueSetup) {
-      return _SetupTaskResult.handoffToCoreRestart;
-    }
-    final pushWatch = Stopwatch()..start();
-    final realPatchConfig = _effectivePatchConfig(patchConfig);
-    final networkSetting = ref.read(networkSettingProvider);
-    SetupState? setupState;
-    final realProfile = await globalState.safeRun(() async {
-      final state = await ref.read(setupStateProvider(profile?.id).future);
-      setupState = state;
-      return getProfile(setupState: state, patchConfig: realPatchConfig);
-    }, title: 'build profile');
-    final profileFailed = realProfile == null;
-    final setupParams = _setupParams.copyWith(base: realProfile?.base);
-    final inputs = switch (setupState) {
-      final state? when !profileFailed => (
-        state,
-        realPatchConfig,
-        networkSetting,
-        _appliedParams,
-      ),
-      _ => null,
-    };
-    if (realProfile != null &&
-        realProfile.md5 == globalState.lastConfigMd5 &&
-        !force) {
-      _appliedInputs = inputs;
-      globalState.lastConfigCounts = realProfile.counts;
-      await preloadInvoke?.call();
-      await _profileBuilder.loadConfigWarnings(ref, _core);
-      await _profileBuilder.patchHostSettings(ref, _core, realPatchConfig);
-      return _SetupTaskResult.completed;
-    }
-    // Go answers a config it rejects by running its built-in default, which
-    // has no proxies, so until this push succeeds no applied config is known.
-    _appliedInputs = null;
-    globalState.lastConfigMd5 = null;
-    globalState.lastConfigCounts = null;
-    if (system.isAndroid) {
-      await ref.read(vpnOptionsProvider.future);
-      await preferences.saveShareState(ref.read(sharedStateProvider));
-      await preferences.saveAppliedConfigMd5(null);
-    }
-    // Recaptured so _start's catch can roll back after safeRun swallows it.
-    (Object, StackTrace)? handoffFailure;
-    var setupFailed = false;
-    await globalState.loadingRun(
-      () async {
-        try {
-          await _profileBuilder.pushToCore(
-            ref: ref,
-            core: _core,
-            profile: profile,
-            realProfile: realProfile,
-            setupParams: setupParams,
-            preloadInvoke: preloadInvoke,
-            onUpdated: onUpdated,
-          );
-        } catch (e, s) {
-          setupFailed = true;
-          if (preloadInvoke != null) {
-            handoffFailure = (e, s);
-          }
-          rethrow;
-        }
-        await _profileBuilder.recordApplied(
-          ref: ref,
-          core: _core,
-          realProfile: realProfile,
-          markApplied: () => _appliedInputs = inputs,
-          onUpdated: onUpdated,
-        );
-      },
-      silence: true,
-      tag: !silence ? LoadingTag.proxies : null,
-    );
-    _lastPushDuration = pushWatch.elapsed;
-    if (handoffFailure != null) {
-      Error.throwWithStackTrace(handoffFailure!.$1, handoffFailure!.$2);
-    }
-    if (setupFailed || profileFailed) {
-      return _SetupTaskResult.failed;
-    }
-    return _SetupTaskResult.completed;
   }
 }

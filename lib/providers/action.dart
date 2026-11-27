@@ -15,7 +15,6 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/app.dart';
 import 'package:fl_clash/plugins/service.dart';
-import 'package:fl_clash/providers/actions/setup_profile.dart';
 import 'package:fl_clash/providers/actions/setup_runtime.dart';
 import 'package:fl_clash/providers/actions/system_exit.dart';
 import 'package:fl_clash/providers/mitm.dart';
@@ -29,11 +28,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' show basename, basenameWithoutExtension, join;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-export 'package:fl_clash/providers/actions/setup_profile.dart'
-    show BuiltProfile;
-
 part 'actions/common.dart';
 part 'actions/setup.dart';
+part 'actions/setup_profile.dart';
+part 'actions/setup_apply.dart';
 part 'actions/backup.dart';
 part 'actions/core.dart';
 part 'actions/system.dart';

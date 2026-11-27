@@ -1,13 +1,4 @@
-import 'dart:async';
-import 'dart:io';
-
-import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/core/core.dart';
-import 'package:fl_clash/enum/enum.dart';
-import 'package:fl_clash/models/models.dart';
-import 'package:fl_clash/providers/providers.dart';
-import 'package:fl_clash/state.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+part of '../action.dart';
 
 typedef BuiltProfile = ({
   String yaml,
@@ -16,19 +7,21 @@ typedef BuiltProfile = ({
   SetupBase? base,
 });
 
-class SetupProfileBuilder {
+class _SetupProfileBuilder {
+  _SetupProfileBuilder(this._ref, this._core);
+
+  final Ref _ref;
+  final CoreController Function() _core;
   ({String digest, Set<String> names})? _outboundNames;
 
-  /// With a base, [BuiltProfile.yaml] is only the overlay the Core applies.
   Future<BuiltProfile> build({
-    required Ref ref,
-    required CoreController core,
     required SetupState setupState,
     required PatchClashConfig patchConfig,
   }) async {
+    final core = _core();
     final profileId = setupState.profileId;
     final defaultUA = globalState.packageInfo.ua;
-    final networkSetting = ref.read(
+    final networkSetting = _ref.read(
       networkSettingProvider.select(
         (state) => (
           appendSystemDns: state.appendSystemDns,
@@ -66,7 +59,6 @@ class SetupProfileBuilder {
         setupState.addedRules.any((rule) => rule.customExit) ||
         setupState.mitmModules.any((module) => module.policies.isNotEmpty);
     final injected = await _resolveInjectedProviders(
-      ref,
       setupState,
       proxyGroups: proxyGroups,
       rules: rules,
@@ -99,7 +91,7 @@ class SetupProfileBuilder {
         defaultExitTarget: profileBase == null
             ? null
             : lastMatchTarget(profileBase.base.matchRules),
-        safeMode: ref.read(safeModeProvider),
+        safeMode: _ref.read(safeModeProvider),
         mitmModules: setupState.mitmModules,
         keepOverlay: profileBase != null,
       ),
@@ -139,7 +131,6 @@ class SetupProfileBuilder {
   /// app-level provider costs nothing in the profiles that never name it.
   Future<({Map<String, dynamic> proxies, Map<String, dynamic> rules})>
   _resolveInjectedProviders(
-    Ref ref,
     SetupState setupState, {
     required List<ProxyGroup> proxyGroups,
     required List<Rule> rules,
@@ -170,7 +161,7 @@ class SetupProfileBuilder {
         ...?options[entry.key]?.definition,
       };
     }
-    final clashProvidersAction = ref.read(
+    final clashProvidersAction = _ref.read(
       clashProvidersActionProvider.notifier,
     );
     final ruleProviders = <String, dynamic>{};
@@ -184,156 +175,5 @@ class SetupProfileBuilder {
       );
     }
     return (proxies: proxies, rules: ruleProviders);
-  }
-
-  Future<Profile?> refreshCurrentProfile({
-    required Ref ref,
-    required CoreController core,
-    required Profile? Function() recoverMissing,
-  }) async {
-    var profile = ref.read(currentProfileProvider) ?? recoverMissing();
-    // A refresh failure is surfaced by safeRun; setup keeps the old profile.
-    final nextProfile = await globalState.safeRun(
-      () => profile?.checkAndUpdateAndCopy(
-        validate: (path, key) => core.validateProfile(path, key),
-      ),
-    );
-    if (nextProfile != null) {
-      profile = nextProfile;
-      ref.read(profilesProvider.notifier).put(nextProfile);
-    }
-    return profile;
-  }
-
-  Future<void> loadConfigWarnings(Ref ref, CoreController core) async {
-    try {
-      final warnings = await core.getConfigWarnings();
-      ref.read(configWarningsStateProvider.notifier).report(warnings);
-    } catch (error) {
-      commonPrint.log(
-        'config warnings unavailable: ${compactError(error)}',
-        logLevel: coreFailureLogLevel(error),
-      );
-    }
-  }
-
-  PatchClashConfig effectivePatchConfig(Ref ref, PatchClashConfig patchConfig) {
-    if (ref.read(safeModeProvider)) {
-      return patchConfig.copyWith(
-        tun: patchConfig.tun.copyWith(enable: false),
-        externalController: ExternalControllerStatus.close,
-      );
-    }
-    final authorized =
-        ref.read(authorizedTunEnableProvider) ==
-        TunAuthorizationState.authorized;
-    return patchConfig.copyWith(
-      tun: patchConfig.tun.copyWith(
-        enable:
-            patchConfig.tun.enable &&
-            authorized &&
-            !ref.read(tunDisabledThisRunProvider),
-      ),
-      externalController: effectiveControllerOf(patchConfig, safeMode: false),
-    );
-  }
-
-  /// An apply carries the host settings; a resume that applies nothing sends
-  /// them too, for a Core that started from params saved before they did, and
-  /// the options, which hand the CA trust a native start checked back to the
-  /// app's own check.
-  Future<void> patchHostSettings(
-    Ref ref,
-    CoreController core,
-    PatchClashConfig config,
-  ) async {
-    try {
-      await core.updateConfig(
-        ConfigPatch(
-          externalController: config.externalController.value,
-          secret: config.secret,
-          externalControllerCors: controllerCorsOf(
-            config.externalControllerCors,
-          ),
-          hostCredential: ref.read(hostCredentialProvider),
-          options: coreOptionsArgOf(ref.read(coreOptionsProvider)),
-        ),
-      );
-    } catch (error) {
-      commonPrint.log(
-        'host settings: ${compactError(error)}',
-        logLevel: coreFailureLogLevel(error),
-      );
-    }
-  }
-
-  Future<void> pushToCore({
-    required Ref ref,
-    required CoreController core,
-    required Profile? profile,
-    required BuiltProfile? realProfile,
-    required SetupParams setupParams,
-    required Future<void> Function()? preloadInvoke,
-    required FutureOr Function()? onUpdated,
-  }) async {
-    final yamlString = realProfile?.yaml ?? '';
-    if (setupParams.base == null) {
-      final configFilePath = await appPath.configFilePath;
-      await File(configFilePath).writeAsStringAtomically(yamlString);
-    }
-    final profileId = profile?.id;
-    if (profileId != null) {
-      // A Core that ran elevated may have left these root-owned; it
-      // reclaims them once it runs elevated again, so the config goes on.
-      try {
-        await appPath.ensureProviderDirs(profileId);
-      } on FileSystemException catch (error) {
-        commonPrint.log(
-          'provider directories unavailable: ${compactError(error)}',
-          logLevel: LogLevel.warning,
-        );
-      }
-    }
-    final sync = ref.read(coreStateSyncProvider);
-    var outcome = ApplyOutcome.failed;
-    sync.applyStarted();
-    try {
-      await core.setupConfig(params: setupParams, preloadInvoke: preloadInvoke);
-      outcome = realProfile == null
-          ? ApplyOutcome.rejected
-          : ApplyOutcome.applied;
-    } on CoreMethodException catch (error) {
-      if (error.kind != 'rejected') {
-        rethrow;
-      }
-      outcome = ApplyOutcome.rejected;
-      await loadConfigWarnings(ref, core);
-      ref.invalidate(activeRulesProvider);
-      globalState.lastConfigCounts = configCountsOf(const {});
-      await globalState.safeRun(() => onUpdated?.call());
-      throw MessageException(error.message);
-    } finally {
-      sync.applyEnded(profileId, outcome: outcome);
-    }
-  }
-
-  Future<void> recordApplied({
-    required Ref ref,
-    required CoreController core,
-    required BuiltProfile? realProfile,
-    required void Function() markApplied,
-    required FutureOr Function()? onUpdated,
-  }) async {
-    final yamlMd5 = realProfile?.md5 ?? '';
-    await loadConfigWarnings(ref, core);
-    globalState.lastConfigMd5 = yamlMd5;
-    ref.invalidate(activeRulesProvider);
-    globalState.lastConfigCounts =
-        realProfile?.counts ?? configCountsOf(const {});
-    markApplied();
-    if (system.isAndroid) {
-      await preferences.saveAppliedConfigMd5(yamlMd5);
-    }
-    await onUpdated?.call();
   }
 }

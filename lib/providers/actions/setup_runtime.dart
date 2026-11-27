@@ -6,7 +6,7 @@ import 'package:fl_clash/enum/enum.dart';
 const _trafficLapse = Duration(milliseconds: 1500);
 const _closestBeats = Duration(milliseconds: 500);
 
-int nextRunTimeMillis(int? shown, Duration elapsed) {
+int _nextRunTime(int? shown, Duration elapsed) {
   final rounded = (elapsed.inMilliseconds / 1000).round() * 1000;
   if (shown == null) {
     return rounded;
@@ -27,19 +27,25 @@ class SetupRuntimeTicker {
   final void Function(int? value) writeRunTime;
 
   Timer? _timer;
-  DateTime? startTime;
+  DateTime? _startTime;
   DateTime? _movedAt;
+
+  DateTime? get startTime => _startTime;
+
+  void restoreStartTime(DateTime? value) {
+    _startTime = value;
+  }
 
   void setRunning(bool running, {required TrafficFeed Function() feed}) {
     stop();
     if (!running) {
-      startTime = null;
+      _startTime = null;
       onFeedChanged(TrafficFeed.off);
-      updateRunTime();
+      _updateRunTime();
       return;
     }
-    startTime ??= clock.now();
-    updateRunTime();
+    _startTime ??= clock.now();
+    _updateRunTime();
     sync(feed());
   }
 
@@ -56,8 +62,11 @@ class SetupRuntimeTicker {
   }
 
   void _tickOnItsOwn() {
-    updateRunTime();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => updateRunTime());
+    _updateRunTime();
+    _timer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _updateRunTime(),
+    );
   }
 
   void tickWithTraffic() {
@@ -66,7 +75,7 @@ class SetupRuntimeTicker {
       return;
     }
     timer.cancel();
-    updateRunTime();
+    _updateRunTime();
     _timer = Timer(_trafficLapse, _tickOnItsOwn);
   }
 
@@ -75,8 +84,8 @@ class SetupRuntimeTicker {
     _timer = null;
   }
 
-  void updateRunTime() {
-    final started = startTime;
+  void _updateRunTime() {
+    final started = _startTime;
     if (started == null) {
       _movedAt = null;
       writeRunTime(null);
@@ -89,6 +98,6 @@ class SetupRuntimeTicker {
       return;
     }
     _movedAt = now;
-    writeRunTime(nextRunTimeMillis(readRunTime(), now.difference(started)));
+    writeRunTime(_nextRunTime(readRunTime(), now.difference(started)));
   }
 }
