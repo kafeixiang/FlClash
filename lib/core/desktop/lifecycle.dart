@@ -235,6 +235,11 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
     _publish(DesktopCoreStarting(revision: revision, sessionId: sessionId));
     CoreProcessLease? lease;
     try {
+      final launchEpoch = _revision;
+      final launcher = await launcherResolver.resolve();
+      if (!_wantsCore) {
+        return;
+      }
       if (transport.connection != null ||
           transport.state == DesktopTransportState.starting) {
         await transport.reset();
@@ -243,11 +248,6 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
         transport.open().timeout(timeouts.ready).then((_) => true),
       );
       if (listening == null) {
-        return;
-      }
-      final launchEpoch = _revision;
-      final launcher = await launcherResolver.resolve();
-      if (!_wantsCore) {
         return;
       }
       lease = await launcher.start(

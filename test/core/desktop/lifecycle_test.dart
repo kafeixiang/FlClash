@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fl_clash/core/desktop/lifecycle.dart';
 import 'package:fl_clash/core/desktop/model.dart';
+import 'package:fl_clash/core/desktop/transport.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes.dart';
@@ -656,6 +657,34 @@ void main() {
     );
 
     final start = lifecycle.start();
+    await pumpEventQueue();
+    expect(transport.resetCount, 1);
+    expect(launcher.startCount, 0);
+    transport.ready();
+    await launcher.started;
+    transport.connect(pid: 42, generation: 2);
+
+    expect((await start).session?.connectionGeneration, 2);
+    await _closeRunning(lifecycle, transport, launcher.lease, 2);
+  });
+
+  test('a peer that connects while the launcher is resolved is dropped '
+      'before the launch', () async {
+    final transport = FakeDesktopCoreTransport(
+      state: DesktopTransportState.ready,
+    );
+    final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+    final resolver = MutableLauncherResolver(launcher)
+      ..resolveGate = Completer<void>();
+    final lifecycle = _createLifecycle(
+      transport: transport,
+      resolver: resolver,
+    );
+
+    final start = lifecycle.start();
+    await pumpEventQueue();
+    transport.connect(pid: 7, generation: 1);
+    resolver.resolveGate!.complete();
     await pumpEventQueue();
     expect(transport.resetCount, 1);
     expect(launcher.startCount, 0);

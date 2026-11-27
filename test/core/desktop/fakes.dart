@@ -268,12 +268,14 @@ final class FakeLauncher implements CoreProcessLauncher {
 final class MutableLauncherResolver implements DesktopCoreLauncherResolver {
   CoreProcessLauncher launcher;
   int resolveCount = 0;
+  Completer<void>? resolveGate;
 
   MutableLauncherResolver(this.launcher);
 
   @override
   Future<CoreProcessLauncher> resolve() async {
     resolveCount++;
+    await resolveGate?.future;
     return launcher;
   }
 }
