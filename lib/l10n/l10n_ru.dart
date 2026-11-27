@@ -1529,9 +1529,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get scriptFailed => 'Не удалось выполнить скрипт';
 
   @override
-  String get sourceIp => 'IP источника';
-
-  @override
   String get noResolve => 'Не разрешать IP';
 
   @override
@@ -1844,13 +1841,6 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get connecting => 'Подключение…';
-
-  @override
-  String get restartCoreTip => 'Вы уверены, что хотите перезапустить ядро?';
-
-  @override
-  String get forceRestartCoreTip =>
-      'Вы уверены, что хотите принудительно перезапустить ядро?';
 
   @override
   String get dnsHijacking => 'Перехват DNS';
@@ -3416,12 +3406,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get traffic => 'Трафик';
 
   @override
-  String get totalDownload => 'Загружено';
-
-  @override
-  String get totalUpload => 'Отдано';
-
-  @override
   String get initiatorShort => 'Источник';
 
   @override
@@ -4153,9 +4137,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String invalidOfCount(Object invalid, Object total) {
     return 'Недействительно: $invalid из $total';
   }
-
-  @override
-  String get batchLineInputTip => 'По одному элементу в строке';
 
   @override
   String get downloadingUpdate => 'Загрузка обновления';

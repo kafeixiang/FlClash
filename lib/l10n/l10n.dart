@@ -2970,12 +2970,6 @@ abstract class AppLocalizations {
   /// **'The script failed'**
   String get scriptFailed;
 
-  /// No description provided for @sourceIp.
-  ///
-  /// In en, this message translates to:
-  /// **'Source IP'**
-  String get sourceIp;
-
   /// No description provided for @noResolve.
   ///
   /// In en, this message translates to:
@@ -3539,18 +3533,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Connecting…'**
   String get connecting;
-
-  /// No description provided for @restartCoreTip.
-  ///
-  /// In en, this message translates to:
-  /// **'Are you sure you want to restart the core?'**
-  String get restartCoreTip;
-
-  /// No description provided for @forceRestartCoreTip.
-  ///
-  /// In en, this message translates to:
-  /// **'Are you sure you want to force restart the core?'**
-  String get forceRestartCoreTip;
 
   /// No description provided for @dnsHijacking.
   ///
@@ -6090,18 +6072,6 @@ abstract class AppLocalizations {
   /// **'Traffic'**
   String get traffic;
 
-  /// No description provided for @totalDownload.
-  ///
-  /// In en, this message translates to:
-  /// **'Downloaded'**
-  String get totalDownload;
-
-  /// No description provided for @totalUpload.
-  ///
-  /// In en, this message translates to:
-  /// **'Uploaded'**
-  String get totalUpload;
-
   /// No description provided for @initiatorShort.
   ///
   /// In en, this message translates to:
@@ -7295,12 +7265,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{invalid} of {total} invalid'**
   String invalidOfCount(Object invalid, Object total);
-
-  /// No description provided for @batchLineInputTip.
-  ///
-  /// In en, this message translates to:
-  /// **'One item per line'**
-  String get batchLineInputTip;
 
   /// No description provided for @downloadingUpdate.
   ///

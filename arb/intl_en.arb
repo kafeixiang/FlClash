@@ -525,7 +525,6 @@
   "customExit": "Custom exit",
   "inputExitName": "Enter the exit name",
   "scriptFailed": "The script failed",
-  "sourceIp": "Source IP",
   "noResolve": "Don't resolve IP",
   "saveChanges": "Save the changes?",
   "applyNow": "Apply now",
@@ -645,8 +644,6 @@
   "connected": "Connected",
   "disconnected": "Disconnected",
   "connecting": "Connecting…",
-  "restartCoreTip": "Are you sure you want to restart the core?",
-  "forceRestartCoreTip": "Are you sure you want to force restart the core?",
   "dnsHijacking": "DNS hijacking",
   "coreStatus": "Core status",
   "appendSystemDns": "Append system DNS",
@@ -1136,8 +1133,6 @@
   "outboundExit": "Exit",
   "duration": "Duration",
   "traffic": "Traffic",
-  "totalDownload": "Downloaded",
-  "totalUpload": "Uploaded",
   "initiatorShort": "From",
   "result": "Result",
   "elapsed": "Took",
@@ -1370,7 +1365,6 @@
       "total": {}
     }
   },
-  "batchLineInputTip": "One item per line",
   "downloadingUpdate": "Downloading update",
   "updateFailed": "Update failed",
   "updateDownloadTest": "Update download test",

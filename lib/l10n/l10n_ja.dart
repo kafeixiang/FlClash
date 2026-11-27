@@ -1489,9 +1489,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get scriptFailed => 'スクリプトの実行に失敗しました';
 
   @override
-  String get sourceIp => '送信元IP';
-
-  @override
   String get noResolve => 'IPを解決しない';
 
   @override
@@ -1803,12 +1800,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get connecting => '接続中…';
-
-  @override
-  String get restartCoreTip => 'コアを再起動してもよろしいですか？';
-
-  @override
-  String get forceRestartCoreTip => 'コアを強制再起動してもよろしいですか？';
 
   @override
   String get dnsHijacking => 'DNSハイジャック';
@@ -3257,12 +3248,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get traffic => '通信量';
 
   @override
-  String get totalDownload => 'ダウンロード量';
-
-  @override
-  String get totalUpload => 'アップロード量';
-
-  @override
   String get initiatorShort => '発信元';
 
   @override
@@ -3954,9 +3939,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String invalidOfCount(Object invalid, Object total) {
     return '$total 件中 $invalid 件が無効';
   }
-
-  @override
-  String get batchLineInputTip => '1 行に 1 項目';
 
   @override
   String get downloadingUpdate => '更新をダウンロード中';

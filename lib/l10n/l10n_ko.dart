@@ -1489,9 +1489,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get scriptFailed => '스크립트 실행에 실패했습니다';
 
   @override
-  String get sourceIp => '출발지 IP';
-
-  @override
   String get noResolve => 'IP 확인 안 함';
 
   @override
@@ -1803,12 +1800,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get connecting => '연결 중…';
-
-  @override
-  String get restartCoreTip => '코어를 다시 시작하시겠습니까?';
-
-  @override
-  String get forceRestartCoreTip => '코어를 강제로 다시 시작하시겠습니까?';
 
   @override
   String get dnsHijacking => 'DNS 하이재킹';
@@ -3333,12 +3324,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get traffic => '트래픽';
 
   @override
-  String get totalDownload => '다운로드량';
-
-  @override
-  String get totalUpload => '업로드량';
-
-  @override
   String get initiatorShort => '출처';
 
   @override
@@ -4032,9 +4017,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String invalidOfCount(Object invalid, Object total) {
     return '$total개 중 $invalid개 무효';
   }
-
-  @override
-  String get batchLineInputTip => '한 줄에 한 항목';
 
   @override
   String get downloadingUpdate => '업데이트 다운로드 중';

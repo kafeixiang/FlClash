@@ -1547,9 +1547,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get scriptFailed => 'Le script a échoué';
 
   @override
-  String get sourceIp => 'IP source';
-
-  @override
   String get noResolve => 'Ne pas résoudre l’IP';
 
   @override
@@ -1862,13 +1859,6 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get connecting => 'Connexion…';
-
-  @override
-  String get restartCoreTip => 'Voulez-vous vraiment redémarrer le cœur ?';
-
-  @override
-  String get forceRestartCoreTip =>
-      'Voulez-vous vraiment forcer le redémarrage du cœur ?';
 
   @override
   String get dnsHijacking => 'Détournement DNS';
@@ -3461,12 +3451,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get traffic => 'Trafic';
 
   @override
-  String get totalDownload => 'Reçu';
-
-  @override
-  String get totalUpload => 'Envoyé';
-
-  @override
   String get initiatorShort => 'De';
 
   @override
@@ -4201,9 +4185,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String invalidOfCount(Object invalid, Object total) {
     return '$invalid sur $total invalides';
   }
-
-  @override
-  String get batchLineInputTip => 'Un élément par ligne';
 
   @override
   String get downloadingUpdate => 'Téléchargement de la mise à jour';

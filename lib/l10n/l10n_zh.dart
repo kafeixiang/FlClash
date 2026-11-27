@@ -1482,9 +1482,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get scriptFailed => '脚本运行失败';
 
   @override
-  String get sourceIp => '源IP';
-
-  @override
   String get noResolve => '不解析IP';
 
   @override
@@ -1795,12 +1792,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get connecting => '连接中…';
-
-  @override
-  String get restartCoreTip => '您确定要重启核心吗？';
-
-  @override
-  String get forceRestartCoreTip => '您确定要强制重启核心吗？';
 
   @override
   String get dnsHijacking => 'DNS劫持';
@@ -3225,12 +3216,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get traffic => '流量';
 
   @override
-  String get totalDownload => '下载总量';
-
-  @override
-  String get totalUpload => '上传总量';
-
-  @override
   String get initiatorShort => '发起';
 
   @override
@@ -3913,9 +3898,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String invalidOfCount(Object invalid, Object total) {
     return '$total 条中 $invalid 条无效';
   }
-
-  @override
-  String get batchLineInputTip => '每行一项';
 
   @override
   String get downloadingUpdate => '正在下载更新';
