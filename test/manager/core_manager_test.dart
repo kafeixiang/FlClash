@@ -1511,10 +1511,16 @@ void main() {
       var setupCalls = 0;
       when(() => _applied(harness.mocks.api)).thenAnswer((_) async {
         setupCalls++;
-        throw const CoreMethodException(
-          code: 'config_rejected',
-          message: 'rejected',
-        );
+        throw CoreMethodException.fromError({
+          'message': 'rejected',
+          'data': {
+            'kind': 'rejected',
+            'issues': [
+              {'message': 'rejected'},
+            ],
+            'fellBack': true,
+          },
+        });
       });
       final container = await _pumpCoreManager(
         tester,
@@ -1539,10 +1545,16 @@ void main() {
       var setupCalls = 0;
       when(() => _applied(harness.mocks.api)).thenAnswer((_) async {
         setupCalls++;
-        throw const CoreMethodException(
-          code: 'config_rejected',
-          message: 'rejected',
-        );
+        throw CoreMethodException.fromError({
+          'message': 'rejected',
+          'data': {
+            'kind': 'rejected',
+            'issues': [
+              {'message': 'rejected'},
+            ],
+            'fellBack': true,
+          },
+        });
       });
       final a = Profile.normal(label: 'a');
       final b = Profile.normal(label: 'b');
@@ -1577,10 +1589,16 @@ void main() {
         var setupCalls = 0;
         when(() => _applied(harness.mocks.api)).thenAnswer((_) async {
           setupCalls++;
-          throw const CoreMethodException(
-            code: 'config_rejected',
-            message: 'rejected',
-          );
+          throw CoreMethodException.fromError({
+            'message': 'rejected',
+            'data': {
+              'kind': 'rejected',
+              'issues': [
+                {'message': 'rejected'},
+              ],
+              'fellBack': true,
+            },
+          });
         });
         const missingId = -1;
         final container = await _pumpCoreManager(

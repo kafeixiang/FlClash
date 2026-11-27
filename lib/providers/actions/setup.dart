@@ -1036,10 +1036,11 @@ class SetupAction extends _$SetupAction {
             );
             appliedProfileId = profileId;
           } on CoreMethodException catch (error) {
-            if (error.code != 'config_rejected') {
+            if (error.kind != 'rejected') {
               rethrow;
             }
             await _loadConfigWarnings();
+            ref.invalidate(activeRulesProvider);
             globalState.lastConfigCounts = configCountsOf(const {});
             await globalState.safeRun(() => onUpdated?.call());
             throw MessageException(error.message);

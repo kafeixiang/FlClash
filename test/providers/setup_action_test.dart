@@ -1835,18 +1835,25 @@ void main() {
         message: 'unsupported',
       );
       var rejecting = false;
+      var currentWarnings = <WarningInfo>[warningInfo];
       when(() => _applied(mocks.api)).thenAnswer((_) async {
         if (rejecting) {
-          throw const CoreMethodException(
-            code: 'config_rejected',
-            message: 'rejected',
-          );
+          throw CoreMethodException.fromError({
+            'message': 'rules[0] error: proxy [Missing] not found',
+            'data': {
+              'kind': 'rejected',
+              'issues': [
+                {'message': 'rules[0] error: proxy [Missing] not found'},
+              ],
+              'fellBack': true,
+            },
+          });
         }
         return const [];
       });
       when(
         () => mocks.api.lastWarnings(),
-      ).thenAnswer((_) async => [warningInfo]);
+      ).thenAnswer((_) async => currentWarnings);
       final scoped = ProviderContainer(
         overrides: [
           profilesProvider.overrideWith(() => TestProfiles([profile])),
@@ -1859,15 +1866,23 @@ void main() {
       addTearDown(scoped.dispose);
       scoped.read(coreStatusProvider.notifier).value = CoreStatus.connected;
       final setupAction = scoped.read(setupActionProvider.notifier);
-      final warnings = configWarningsStateProvider.notifier;
 
       expect(await setupAction.applyProfile(force: true), isTrue);
       expect(scoped.read(configWarningsStateProvider), [warning]);
 
-      scoped.read(warnings).value = const [];
+      final banners = <String>[];
+      final print = debugPrint;
+      debugPrint = (message, {wrapWidth}) => banners.add(message ?? '');
+      addTearDown(() => debugPrint = print);
+
       rejecting = true;
+      currentWarnings = const [];
       expect(await setupAction.applyProfile(force: true), isFalse);
-      expect(scoped.read(configWarningsStateProvider), [warning]);
+      expect(scoped.read(configWarningsStateProvider), isEmpty);
+      expect(
+        banners,
+        contains('[APP] banner: rules[0] error: proxy [Missing] not found'),
+      );
     });
 
     test('a resume that finds the config already applied still shows the '
@@ -2338,10 +2353,16 @@ void main() {
       when(() => _applied(mocks.api)).thenAnswer((_) async {
         if (rejecting) {
           coreProxies = fallbackProxies;
-          throw const CoreMethodException(
-            code: 'config_rejected',
-            message: 'invalid hosts',
-          );
+          throw CoreMethodException.fromError({
+            'message': 'invalid hosts',
+            'data': {
+              'kind': 'rejected',
+              'issues': [
+                {'message': 'invalid hosts'},
+              ],
+              'fellBack': true,
+            },
+          });
         }
         coreProxies = profileProxies;
         return const [];
@@ -2454,10 +2475,16 @@ void main() {
       expect(pushed, hasLength(2));
 
       when(() => _applied(mocks.api)).thenAnswer(
-        (_) async => throw const CoreMethodException(
-          code: 'config_rejected',
-          message: 'rejected',
-        ),
+        (_) async => throw CoreMethodException.fromError({
+          'message': 'rejected',
+          'data': {
+            'kind': 'rejected',
+            'issues': [
+              {'message': 'rejected'},
+            ],
+            'fellBack': true,
+          },
+        }),
       );
       digest = 'third';
       expect(await setupAction.applyProfile(), isFalse);
@@ -3057,10 +3084,16 @@ void main() {
         final mocks = coreMocks();
         when(() => mocks.api.resetTraffic()).thenAnswer((_) async {});
         when(() => _applied(mocks.api)).thenAnswer(
-          (_) async => throw const CoreMethodException(
-            code: 'config_rejected',
-            message: 'config rejected',
-          ),
+          (_) async => throw CoreMethodException.fromError({
+            'message': 'config rejected',
+            'data': {
+              'kind': 'rejected',
+              'issues': [
+                {'message': 'config rejected'},
+              ],
+              'fellBack': true,
+            },
+          }),
         );
         final scoped = ProviderContainer(
           overrides: [
