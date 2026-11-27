@@ -1803,5 +1803,90 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    testWidgets(
+      'reconnecting to a Core running a rejected fallback skips fallback '
+      'general state and mixed port 0 warning',
+      (tester) async {
+        final harness = _harness();
+        var generalCalls = 0;
+        when(() => harness.mocks.api.general()).thenAnswer((_) async {
+          generalCalls++;
+          return const GeneralStateDto(
+            seq: 5,
+            general: GeneralChange(mixedPort: 0, mode: 'rule', allowLan: false),
+            selections: {},
+            fellBack: true,
+          );
+        });
+        when(
+          () => harness.mocks.api.providers(),
+        ).thenAnswer((_) async => const []);
+        when(() => harness.mocks.api.proxyGroups()).thenAnswer(
+          (_) async =>
+              const ProxyGroupsDto(order: ['GLOBAL'], groups: [], nodes: []),
+        );
+        when(
+          () => harness.mocks.api.patchConfig(any()),
+        ).thenAnswer((_) async => 7);
+
+        final banners = <String>[];
+        final print = debugPrint;
+        debugPrint = (message, {wrapWidth}) => banners.add(message ?? '');
+        addTearDown(() => debugPrint = print);
+
+        final container = await _pumpConnected(
+          tester,
+          harness,
+          overrides: [
+            ...profileOverrides(),
+            patchClashConfigProvider.overrideWithBuild(
+              (_, _) => const PatchClashConfig(
+                mixedPort: 7890,
+                mode: Mode.global,
+                allowLan: true,
+              ),
+            ),
+          ],
+        );
+        globalState.container = container;
+        await tester.pump();
+
+        expect(generalCalls, 1);
+        expect(container.read(coreStateSyncProvider).rejected, isTrue);
+        expect(
+          banners.where((line) => line.contains('mixed port cannot be 0')),
+          isEmpty,
+        );
+        final kept = container.read(patchClashConfigProvider);
+        expect(kept.mixedPort, 7890);
+        expect(kept.mode, Mode.global);
+        expect(kept.allowLan, isTrue);
+
+        harness.feeds.events.add(const [EventsResynced()]);
+        await tester.pump();
+        expect(generalCalls, 1);
+
+        harness.feeds.events.add(const [
+          StateChangedEvent(
+            seq: 6,
+            origin: ChangeOrigin.controller,
+            change: GeneralChange(mixedPort: 0),
+          ),
+        ]);
+        await tester.pump();
+        expect(
+          banners,
+          contains(
+            '[APP] banner: The mixed port cannot be 0, so it was set back to 7890',
+          ),
+        );
+        expect(container.read(patchClashConfigProvider).mixedPort, 7890);
+        debouncer.cancel(FunctionTag.updateConfig);
+        debouncer.cancel(FunctionTag.updateGroups);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   });
 }

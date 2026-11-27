@@ -171,11 +171,15 @@ void main() {
     expect(resyncs, 2);
   });
 
-  test('a rejected apply skips resync and drops in-flight baselines until a '
+  test('a rejected apply blocks resync and drops in-flight baselines until a '
       'later apply succeeds', () {
     final sync = _settled(1);
     var resyncs = 0;
-    sync.onApplied = () => resyncs++;
+    sync.onApplied = () {
+      if (sync.resync() != null) {
+        resyncs++;
+      }
+    };
     sync.applyStarted();
     sync.applyEnded(3, outcome: ApplyOutcome.applied);
     expect(resyncs, 1);
@@ -207,21 +211,74 @@ void main() {
     expect(resyncs, 2);
   });
 
-  test('a failed apply after a rejection stays rejected and skips resync', () {
+  test('a failed apply after a rejection stays rejected and resync stays '
+      'blocked', () {
     final sync = _settled(1);
-    var resyncs = 0;
-    sync.onApplied = () => resyncs++;
+    var startedResyncs = 0;
+    sync.onApplied = () {
+      if (sync.resync() != null) {
+        startedResyncs++;
+      }
+    };
     sync.applyStarted();
     sync.applyEnded(null, outcome: ApplyOutcome.rejected);
     expect(sync.rejected, isTrue);
-    expect(resyncs, 0);
+    expect(startedResyncs, 0);
 
     sync.applyStarted();
     sync.applyEnded(9, outcome: ApplyOutcome.failed);
     expect(sync.rejected, isTrue);
     expect(sync.profileId, isNull);
     expect(sync.resync(), isNull);
-    expect(resyncs, 0);
+    expect(startedResyncs, 0);
+  });
+
+  test('a fellBack baseline marks rejected, skips fallback writes, and drains '
+      'held events past its seq', () {
+    final sync = CoreStateSync();
+    final generation = sync.resync()!;
+    expect(sync.take(_mode(4, 'direct')), isEmpty);
+    expect(sync.take(_mode(6, 'global')), isEmpty);
+
+    final writes = sync.settle(
+      generation,
+      const GeneralStateDto(
+        seq: 5,
+        general: GeneralChange(mixedPort: 0, mode: 'rule', allowLan: false),
+        selections: {'G': 'old'},
+        fellBack: true,
+      ),
+    );
+    expect(sync.rejected, isTrue);
+    expect(sync.profileId, isNull);
+    expect(sync.resync(), isNull);
+    expect(_picks(writes), isEmpty);
+    expect(_modes(writes), ['global']);
+
+    sync.applyStarted();
+    sync.applyEnded(4, outcome: ApplyOutcome.applied);
+    expect(sync.rejected, isFalse);
+    expect(sync.profileId, 4);
+    expect(sync.resync(), isNotNull);
+  });
+
+  test('events held while rejected with no baseline are discarded when a later '
+      'apply resyncs, and post-resync events filter by seq', () {
+    final sync = CoreStateSync();
+    expect(sync.resync(), isNotNull);
+    sync.applyStarted();
+    sync.applyEnded(null, outcome: ApplyOutcome.rejected);
+    expect(sync.resync(), isNull);
+    expect(sync.take(_mode(2, 'global')), isEmpty);
+    expect(sync.take(_mode(5, 'direct')), isEmpty);
+
+    sync.applyStarted();
+    sync.applyEnded(4, outcome: ApplyOutcome.applied);
+    final generation = sync.resync()!;
+    expect(sync.take(_mode(2, 'global')), isEmpty);
+    expect(sync.take(_mode(6, 'direct')), isEmpty);
+    final writes = sync.settle(generation, _state(3, mode: 'rule'));
+    expect(_modes(writes), ['rule', 'direct']);
   });
 
   test('reset clears rejected so resync resumes on reconnect', () {

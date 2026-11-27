@@ -1178,11 +1178,13 @@ class GeneralStateDto {
   final int seq;
   final GeneralChange general;
   final Map<String, String> selections;
+  final bool fellBack;
 
   const GeneralStateDto({
     required this.seq,
     required this.general,
     required this.selections,
+    this.fellBack = false,
   });
 
   factory GeneralStateDto.fromJson(JsonMap json) => GeneralStateDto(
@@ -1192,6 +1194,7 @@ class GeneralStateDto {
       for (final MapEntry(:key, :value) in _map(json['selections']).entries)
         key: value as String,
     },
+    fellBack: json['fellBack'] as bool? ?? false,
   );
 }
 

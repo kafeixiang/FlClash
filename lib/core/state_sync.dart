@@ -1,4 +1,5 @@
 import 'package:fl_clash/core/api/dto.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 sealed class StateWrite {
   const StateWrite();
@@ -54,6 +55,7 @@ class CoreStateSync {
 
   /// True while the Core runs an empty config (rejected or failed profile
   /// build).
+  @visibleForTesting
   bool get rejected => _rejected;
 
   /// The profile the Core last applied, which a pick it reports belongs to.
@@ -90,17 +92,22 @@ class CoreStateSync {
     }
     _seen = state.seq;
     final writes = <StateWrite>[];
-    if (!applying) {
-      for (final MapEntry(key: group, value: proxy)
-          in state.selections.entries) {
-        if (!_selecting.containsKey(group) &&
-            (_ownSelects[group] ?? -1) <= state.seq) {
-          writes.add(SelectionWrite(group, proxy));
+    if (state.fellBack) {
+      _rejected = true;
+      _profileId = null;
+    } else {
+      if (!applying) {
+        for (final MapEntry(key: group, value: proxy)
+            in state.selections.entries) {
+          if (!_selecting.containsKey(group) &&
+              (_ownSelects[group] ?? -1) <= state.seq) {
+            writes.add(SelectionWrite(group, proxy));
+          }
         }
       }
-    }
-    if (_patchDone >= _patchWanted && _ownPatch <= state.seq) {
-      writes.add(GeneralWrite(state.general));
+      if (_patchDone >= _patchWanted && _ownPatch <= state.seq) {
+        writes.add(GeneralWrite(state.general));
+      }
     }
     final held = List.of(_held);
     _held.clear();
@@ -199,7 +206,7 @@ class CoreStateSync {
       case ApplyOutcome.failed:
         break;
     }
-    if (_applying > 0 && --_applying == 0 && !_rejected) {
+    if (_applying > 0 && --_applying == 0) {
       onApplied?.call();
     }
   }
