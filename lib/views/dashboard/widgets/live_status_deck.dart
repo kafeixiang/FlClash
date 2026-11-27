@@ -874,8 +874,6 @@ class _StatusCard extends ConsumerWidget {
   }
 }
 
-/// The app and the core, joined by what lies between them now: a broken line
-/// when the core stopped, a spinner while it starts, a line once it runs.
 /// The core's own phase. Starting and stopped lead the deck; a running core
 /// is only there to reach its restart, so it comes last.
 final class CoreLiveStatus extends LiveStatus {
@@ -1147,6 +1145,8 @@ class _RingPainter extends CustomPainter {
       oldDelegate.value != value || oldDelegate.color != color;
 }
 
+/// The app and the core, joined by what lies between them now: a broken line
+/// when the core stopped, a spinner while it starts, a line once it runs.
 class _CoreHero extends StatelessWidget {
   const _CoreHero(this.phase);
 
