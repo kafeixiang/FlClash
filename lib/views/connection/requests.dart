@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/features.dart';
 import 'package:fl_clash/models/models.dart';
@@ -13,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'http_capture.dart';
 import 'requests_connections.dart';
 import 'requests_detail_pane.dart';
+import 'requests_dns.dart';
 
 export 'requests_detail_pane.dart' show RequestsSegment;
 
@@ -47,6 +47,10 @@ class _RequestsViewState extends ConsumerState<RequestsView>
         RouteMotionHoldMixin<RequestsView>,
         ConnectionCountersMixin<RequestsView> {
   late final ConnectionsSegmentController _connections;
+  late final DnsSegmentController _dns;
+  late final HttpSegmentController _http;
+  ProviderSubscription<bool>? _httpVisibilitySubscription;
+
   var _query = '';
   late var _segment = widget.segment;
 
@@ -55,31 +59,18 @@ class _RequestsViewState extends ConsumerState<RequestsView>
   final _kept = <RequestsSegment, Offstage>{};
   final _scrollControllers = <RequestsSegment, ScrollController>{};
 
-  /// Hidden segments that missed a change, brought up to date when shown.
-  final _behind = <RequestsSegment>{};
-  final _dnsFeed = DnsQueryFeed();
-  final _dnsFilters = dnsFilters();
-  final _dnsSelected = ValueNotifier<DnsQuery?>(null);
-  List<DnsQuery>? _dnsOffered;
-  final _httpFeed = HttpRequestFeed();
-  final _httpFilters = httpFilters();
-  final _httpSelected = ValueNotifier<int?>(null);
-  List<MitmExchangeSummary>? _httpOffered;
-  var _httpRuns = 0;
-
   BuildContext? _sheet;
 
   /// Whether the detail stands beside the list rather than in a sheet.
   var _split = false;
 
-  CoreController get _core => ref.read(coreHandlerProvider);
-
-  /// The dashboard's sheet can show over this page, each refreshing its own.
-  late final _dnsRefreshTag = (FunctionTag.dnsQueries, this);
-
   @override
   void initState() {
     super.initState();
+    if (_segment == RequestsSegment.http &&
+        !_showsHttp(ref.read(patchClashConfigProvider))) {
+      _segment = RequestsSegment.connections;
+    }
     _connections = ConnectionsSegmentController(
       ref: ref,
       initialStatus: widget.status,
@@ -89,98 +80,39 @@ class _RequestsViewState extends ConsumerState<RequestsView>
       updateWhenRouteSettled: updateWhenRouteSettled,
       onSelectionGone: _closeSheet,
     );
-    _dnsFeed.addListener(_offerDns);
-    _httpFeed.addListener(_offerHttp);
-    if (_segment == RequestsSegment.http &&
-        !_showsHttp(ref.read(patchClashConfigProvider))) {
-      _segment = RequestsSegment.connections;
-    }
-    ref.listenManual(patchClashConfigProvider.select(_showsHttp), (_, shows) {
-      if (!shows && _segment == RequestsSegment.http) {
-        _setSegment(RequestsSegment.connections);
-      }
-    });
-    ref.listenManual(patchClashConfigProvider.select(httpCapturing), (
-      _,
-      capturing,
-    ) {
-      if (!capturing) {
-        _httpSelected.value = null;
-        _httpFeed.hovered = false;
-      }
-    });
-    ref.listenManual(coreStatusProvider, (previous, next) {
-      if (previous == CoreStatus.connected && next != CoreStatus.connected) {
-        _httpFeed.reset();
-        _httpSelected.value = null;
-      }
-    });
-    _setDnsQueries(ref.read(dnsQueriesProvider).list);
-    ref.listenManual(dnsQueriesProvider.select((state) => state.revision), (
-      _,
-      _,
-    ) {
-      throttler.call(_dnsRefreshTag, () {
-        if (!mounted) {
-          return;
+    _dns = DnsSegmentController(
+      ref: ref,
+      isMounted: () => mounted,
+      isShowing: () => _segment == RequestsSegment.dns,
+      updateWhenRouteSettled: updateWhenRouteSettled,
+    );
+    _http = HttpSegmentController(
+      ref: ref,
+      httpQuery: widget.httpQuery,
+      isMounted: () => mounted,
+    );
+    _httpVisibilitySubscription = ref.listenManual(
+      patchClashConfigProvider.select(_showsHttp),
+      (_, shows) {
+        if (!shows && _segment == RequestsSegment.http) {
+          _setSegment(RequestsSegment.connections);
         }
-        updateWhenRouteSettled(
-          () => _setDnsQueries(ref.read(dnsQueriesProvider).list),
-        );
-      }, duration: renderThrottleDuration);
-    });
-  }
-
-  void _followDns() {
-    _dnsFeed.following = true;
-    _setDnsQueries(ref.read(dnsQueriesProvider).list);
-  }
-
-  void _setDnsQueries(List<DnsQuery> dnsQueries) {
-    if (_segment != RequestsSegment.dns) {
-      _behind.add(RequestsSegment.dns);
-      return;
-    }
-    _dnsFeed.offer(dnsQueries);
-  }
-
-  void _offerDns() {
-    final shown = _dnsFeed.items;
-    if (identical(shown, _dnsOffered)) {
-      return;
-    }
-    _dnsOffered = shown;
-    _dnsFilters.offer(shown);
-    final selected = _dnsSelected.value;
-    if (selected != null && !shown.any((query) => identical(query, selected))) {
-      _dnsSelected.value = null;
-    }
-  }
-
-  void _offerHttp() {
-    final shown = _httpFeed.items;
-    if (identical(shown, _httpOffered)) {
-      return;
-    }
-    _httpOffered = shown;
-    _httpFilters.offer(shown);
+      },
+    );
   }
 
   @override
   void dispose() {
-    throttler.cancel(_dnsRefreshTag);
+    _httpVisibilitySubscription?.close();
+    _httpVisibilitySubscription = null;
     for (final controller in _scrollControllers.values) {
       if (controller != widget.scrollController) {
         controller.dispose();
       }
     }
     _connections.dispose();
-    _dnsFeed.dispose();
-    _dnsFilters.dispose();
-    _dnsSelected.dispose();
-    _httpFeed.dispose();
-    _httpFilters.dispose();
-    _httpSelected.dispose();
+    _dns.dispose();
+    _http.dispose();
     super.dispose();
   }
 
@@ -194,37 +126,8 @@ class _RequestsViewState extends ConsumerState<RequestsView>
   Future<void> poll(PollGuard isCurrent) async {
     await Future.wait([
       _connections.poll(),
-      if (_segment == RequestsSegment.http) _readHttp(),
+      if (_segment == RequestsSegment.http) _http.poll(),
     ]);
-  }
-
-  Future<void> _readHttp() async {
-    final query =
-        widget.httpQuery ??
-        (ref.read(coreStatusProvider) == CoreStatus.connected
-            ? _core.api.queryMitmExchanges
-            : null);
-    if (query == null || !httpCapturing(ref.read(patchClashConfigProvider))) {
-      return;
-    }
-    try {
-      await _httpFeed.read(query);
-    } catch (error) {
-      commonPrint.log(
-        'queryMitmExchanges error: $error',
-        logLevel: coreFailureLogLevel(error),
-      );
-    }
-    if (!mounted) {
-      return;
-    }
-    final restarted = _httpFeed.runs != _httpRuns;
-    _httpRuns = _httpFeed.runs;
-    final selected = _httpSelected.value;
-    if (selected != null &&
-        (restarted || !_httpFeed.items.any((item) => item.id == selected))) {
-      _httpSelected.value = null;
-    }
   }
 
   void _setSegment(RequestsSegment segment) {
@@ -234,16 +137,13 @@ class _RequestsViewState extends ConsumerState<RequestsView>
     setState(() => _segment = segment);
     syncConnectionCounters();
     _searchShown();
-    final behind = _behind.remove(segment);
     switch (segment) {
       case RequestsSegment.connections:
         _connections.catchUpIfBehind();
-      case RequestsSegment.dns when behind:
-        _setDnsQueries(ref.read(dnsQueriesProvider).list);
-      case RequestsSegment.http:
-        unawaited(_readHttp());
       case RequestsSegment.dns:
-        break;
+        _dns.catchUpIfBehind();
+      case RequestsSegment.http:
+        unawaited(_http.poll());
     }
   }
 
@@ -263,9 +163,9 @@ class _RequestsViewState extends ConsumerState<RequestsView>
       case RequestsSegment.connections:
         _connections.search(_query);
       case RequestsSegment.dns:
-        _dnsFeed.search(_query);
+        _dns.search(_query);
       case RequestsSegment.http:
-        _httpFeed.search(_query);
+        _http.search(_query);
     }
   }
 
@@ -274,10 +174,9 @@ class _RequestsViewState extends ConsumerState<RequestsView>
       showDnsQueryDetail(context, dnsQuery);
       return;
     }
-    _dnsSelected.value = _split && identical(_dnsSelected.value, dnsQuery)
-        ? null
-        : dnsQuery;
-    _showSelected();
+    if (_dns.select(dnsQuery, split: _split)) {
+      _showSelected();
+    }
   }
 
   void _selectHttp(MitmExchangeSummary exchange) {
@@ -289,39 +188,15 @@ class _RequestsViewState extends ConsumerState<RequestsView>
       );
       return;
     }
-    _httpSelected.value = _split && _httpSelected.value == exchange.id
-        ? null
-        : exchange.id;
-    _showSelected();
+    if (_http.select(exchange, split: _split)) {
+      _showSelected();
+    }
   }
 
   void _showSelected() {
     if (!_split && _sheet == null) {
       _openSheet();
     }
-  }
-
-  Future<void> _clearDnsCache() async {
-    final appLocalizations = context.appLocalizations;
-    var cleared = false;
-    try {
-      await _core.api.clearDnsCache();
-      cleared = true;
-    } catch (error) {
-      commonPrint.log(
-        'clearDnsCache error: $error',
-        logLevel: coreFailureLogLevel(error),
-      );
-    }
-    if (!mounted) {
-      return;
-    }
-    dialogs.showBanner(
-      cleared
-          ? appLocalizations.dnsCacheCleared
-          : appLocalizations.clearDnsCacheFailed,
-      level: cleared ? BannerLevel.success : BannerLevel.error,
-    );
   }
 
   void _select(TrackerInfo trackerInfo) {
@@ -333,8 +208,8 @@ class _RequestsViewState extends ConsumerState<RequestsView>
   /// The selection of the segment shown, which closing the sheet drops.
   Future<void> _openSheet() async {
     final segment = _segment;
-    final dnsQuery = _dnsSelected.value;
-    final httpId = _httpSelected.value;
+    final dnsQuery = _dns.selected.value;
+    final httpId = _http.selected.value;
     await showNestedSheet<void>(
       context,
       builder: (context) {
@@ -369,17 +244,17 @@ class _RequestsViewState extends ConsumerState<RequestsView>
       _connections.clearSelection();
     }
     if (kept != RequestsSegment.dns) {
-      _dnsSelected.value = null;
+      _dns.clearSelection();
     }
     if (kept != RequestsSegment.http) {
-      _httpSelected.value = null;
+      _http.clearSelection();
     }
   }
 
   bool get _hasSelection => switch (_segment) {
     RequestsSegment.connections => _connections.selected.value != null,
-    RequestsSegment.dns => _dnsSelected.value != null,
-    RequestsSegment.http => _httpSelected.value != null,
+    RequestsSegment.dns => _dns.selected.value != null,
+    RequestsSegment.http => _http.selected.value != null,
   };
 
   void _closeSheet() {
@@ -423,7 +298,7 @@ class _RequestsViewState extends ConsumerState<RequestsView>
           PopupMenuItem(
             label: appLocalizations.clearDnsCache,
             section: section,
-            onPressed: _clearDnsCache,
+            onPressed: () => _dns.clearCache(context.appLocalizations),
           ),
         ],
       },
@@ -503,14 +378,18 @@ class _RequestsViewState extends ConsumerState<RequestsView>
         controller: _connections,
         scrollController: scrollController,
       ),
-      RequestsSegment.http => _buildHttp(scrollController),
-      RequestsSegment.dns => DnsQueryList(
-        feed: _dnsFeed,
-        filters: _dnsFilters,
+      RequestsSegment.http => HttpSegmentList(
+        controller: _http,
         scrollController: scrollController,
-        selected: _dnsSelected,
+        onSelect: _selectHttp,
+      ),
+      RequestsSegment.dns => DnsQueryList(
+        feed: _dns.feed,
+        filters: _dns.filters,
+        scrollController: scrollController,
+        selected: _dns.selected,
         onSelect: _selectDns,
-        onFollow: _followDns,
+        onFollow: _dns.follow,
       ),
     };
   }
@@ -595,8 +474,8 @@ class _RequestsViewState extends ConsumerState<RequestsView>
                 segment: _segment,
                 selected: _connections.selected,
                 rows: _connections.rows,
-                dnsSelected: _dnsSelected,
-                httpSelected: _httpSelected,
+                dnsSelected: _dns.selected,
+                httpSelected: _http.selected,
                 detailTitle: connectionDetailTitle(context),
                 top: _headerTop,
                 onOpenConnection: _openConnection,
@@ -637,38 +516,12 @@ class _RequestsViewState extends ConsumerState<RequestsView>
               controller: _connections.filters,
             ),
             RequestsSegment.http => ConditionFilterRow(
-              controller: _httpFilters,
+              controller: _http.filters,
             ),
-            RequestsSegment.dns => ConditionFilterRow(controller: _dnsFilters),
+            RequestsSegment.dns => ConditionFilterRow(controller: _dns.filters),
           },
         ],
       ),
-    );
-  }
-
-  Widget _buildHttp(ScrollController scrollController) {
-    return Consumer(
-      builder: (context, ref, _) {
-        final appLocalizations = context.appLocalizations;
-        final hasModule = ref.watch(
-          mitmModulesProvider.select(
-            (state) => state.value?.any((module) => module.enabled) == true,
-          ),
-        );
-        final noHost = ref.watch(
-          patchClashConfigProvider.select(
-            (state) => httpCaptureHasNoHost(state, hasModule),
-          ),
-        );
-        return HttpRequestList(
-          feed: _httpFeed,
-          filters: _httpFilters,
-          scrollController: scrollController,
-          selected: _httpSelected,
-          onSelect: _selectHttp,
-          emptyDescription: noHost ? appLocalizations.httpCaptureNoHosts : null,
-        );
-      },
     );
   }
 }
