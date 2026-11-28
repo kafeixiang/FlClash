@@ -42,46 +42,87 @@ class BuildReport {
       {for (final output in outputs) p.dirname(output)}.toList()..sort();
 }
 
+typedef BuildEnv = ({
+  String rootDir,
+  BuildConfig config,
+  BuildCache cache,
+  BuildNotice notice,
+  List<String> harnessInputs,
+});
+
+typedef TsnetBuildStep =
+    Future<BuildExecution> Function(BuildEnv env, Target target);
+
+typedef PinnedBuildStep =
+    Future<BuildExecution> Function(BuildEnv env, Target target, String pin);
+
+Future<BuildExecution> _buildTsnet(BuildEnv env, Target target) => TsnetBuilder(
+  rootDir: env.rootDir,
+  config: env.config,
+  cache: env.cache,
+  notice: env.notice,
+  harnessInputs: env.harnessInputs,
+).build(target);
+
+Future<BuildExecution> _buildCore(
+  BuildEnv env,
+  Target target,
+  String tsnetSha256,
+) => ConcordBuilder(
+  rootDir: env.rootDir,
+  config: env.config,
+  cache: env.cache,
+  notice: env.notice,
+  harnessInputs: env.harnessInputs,
+).build(target, tsnetSha256: tsnetSha256);
+
+Future<BuildExecution> _buildHelper(
+  BuildEnv env,
+  Target target,
+  String coreSha256,
+) => RustBuilder(
+  rootDir: env.rootDir,
+  config: env.config,
+  cache: env.cache,
+  notice: env.notice,
+  harnessInputs: env.harnessInputs,
+).build(target, coreSha256);
+
 /// The Core pins the library's final bytes as the Helper pins the Core's.
-Future<BuildReport> buildPlatform(BuildRequest request) async {
+Future<BuildReport> buildPlatform(
+  BuildRequest request, {
+  TsnetBuildStep buildTsnet = _buildTsnet,
+  PinnedBuildStep buildCore = _buildCore,
+  PinnedBuildStep buildHelper = _buildHelper,
+}) async {
   final stopwatch = Stopwatch()..start();
   final target = request.target;
   final rootDir = request.rootDir;
   final config = BuildConfig.load(rootDir: rootDir);
-  final cache = BuildCache(rootDir: rootDir);
-  final notice = BuildNotice();
-  final harnessInputs = switch (request.harnessDir) {
-    null => const <String>[],
-    final dir => collectPackageInputs(dir),
-  };
+  final env = (
+    rootDir: rootDir,
+    config: config,
+    cache: BuildCache(rootDir: rootDir),
+    notice: BuildNotice(),
+    harnessInputs: switch (request.harnessDir) {
+      null => const <String>[],
+      final dir => collectPackageInputs(dir),
+    },
+  );
 
-  final tsnet = await TsnetBuilder(
-    rootDir: rootDir,
-    config: config,
-    cache: cache,
-    notice: notice,
-    harnessInputs: harnessInputs,
-  ).build(target);
-  final core = await ConcordBuilder(
-    rootDir: rootDir,
-    config: config,
-    cache: cache,
-    notice: notice,
-    harnessInputs: harnessInputs,
-  ).build(target, tsnetSha256: await calcSha256(tsnet.primaryOutput));
+  final tsnet = await buildTsnet(env, target);
+  final core = await buildCore(
+    env,
+    target,
+    await calcSha256(tsnet.primaryOutput),
+  );
   if (!target.hasHelper) {
     _log.info('Done in ${stopwatch.elapsed}: ${core.primaryOutput}');
     return _report([tsnet, core]);
   }
 
   final coreSha256 = await calcSha256(core.primaryOutput);
-  final helper = await RustBuilder(
-    rootDir: rootDir,
-    config: config,
-    cache: cache,
-    notice: notice,
-    harnessInputs: harnessInputs,
-  ).build(target, coreSha256);
+  final helper = await buildHelper(env, target, coreSha256);
   final manifestPath = p.join(
     rootDir,
     config.outputDir,

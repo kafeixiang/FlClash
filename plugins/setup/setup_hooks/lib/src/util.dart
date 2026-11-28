@@ -81,6 +81,14 @@ String cargoTargetDir(
   );
 }
 
+typedef SyncCommand =
+    ProcessResult Function(
+      String executable,
+      List<String> arguments, {
+      String? workingDirectory,
+      Map<String, String>? environment,
+    });
+
 typedef StreamedCommand =
     Future<void> Function(
       String executable,

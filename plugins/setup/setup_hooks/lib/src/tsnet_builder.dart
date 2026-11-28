@@ -21,6 +21,7 @@ class TsnetBuilder {
     required this.notice,
     this.harnessInputs = const [],
     this.run = runCommandStream,
+    this.runSync = runCommand,
   });
 
   final String rootDir;
@@ -29,6 +30,7 @@ class TsnetBuilder {
   final BuildNotice notice;
   final List<String> harnessInputs;
   final StreamedCommand run;
+  final SyncCommand runSync;
 
   String get _sources =>
       p.join(rootDir, config.concordDir, 'crates', 'tsnet', 'go');
@@ -75,7 +77,7 @@ class TsnetBuilder {
       ..addValue('kind', 'tsnet')
       ..addValue('target', {'goos': target.goos, 'goarch': target.goarch})
       ..addValue('environment', env);
-    final go = runCommand(
+    final go = runSync(
       'go',
       ['env', 'GOVERSION'],
       workingDirectory: _sources,
