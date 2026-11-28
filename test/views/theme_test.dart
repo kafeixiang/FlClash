@@ -611,57 +611,45 @@ void main() {
       expect(readTheme().textScale.enable, isFalse);
     });
 
-    testWidgets('writes the scale only when the drag ends', (tester) async {
-      await pumpThemeView(tester);
-      await tester.tap(find.text('Custom'));
-      await tester.pumpAndSettle();
-      final before = readTheme().textScale.scale;
+    testWidgets(
+      'updates the percentage and preview live while dragging and commits on release',
+      (tester) async {
+        await pumpThemeView(tester);
+        await tester.tap(find.text('Custom'));
+        await tester.pumpAndSettle();
+        final before = readTheme().textScale.scale;
+        final previewQuery = find
+            .ancestor(
+              of: find.text('Aa').last,
+              matching: find.byType(MediaQuery),
+            )
+            .first;
 
-      final slider = find.byType(Slider);
-      final gesture = await tester.startGesture(tester.getCenter(slider));
-      await gesture.moveBy(const Offset(120, 0));
-      await tester.pump();
-      expect(readTheme().textScale.scale, before);
-
-      await gesture.up();
-      await tester.pumpAndSettle();
-      expect(readTheme().textScale.scale, isNot(before));
-    });
-
-    testWidgets('updates the percentage and preview live while dragging', (
-      tester,
-    ) async {
-      await pumpThemeView(tester);
-      await tester.tap(find.text('Custom'));
-      await tester.pumpAndSettle();
-      final before = readTheme().textScale.scale;
-      final previewQuery = find
-          .ancestor(of: find.text('Aa').last, matching: find.byType(MediaQuery))
-          .first;
-
-      expect(find.text('100%'), findsOneWidget);
-      expect(
-        tester.widget<MediaQuery>(previewQuery).data.textScaler.scale(10) / 10,
-        closeTo(1.0, 1e-6),
-      );
-
-      final slider = find.byType(Slider);
-      final gesture = await tester.startGesture(tester.getCenter(slider));
-      await gesture.moveBy(const Offset(120, 0));
-      await tester.pump();
-
-      final draftScale =
+        expect(find.text('100%'), findsOneWidget);
+        expect(
           tester.widget<MediaQuery>(previewQuery).data.textScaler.scale(10) /
-          10;
-      expect(readTheme().textScale.scale, before);
-      expect(draftScale, greaterThan(1.0));
-      expect(find.text('100%'), findsNothing);
-      expect(find.text('${(draftScale * 100).round()}%'), findsOneWidget);
+              10,
+          closeTo(1.0, 1e-6),
+        );
 
-      await gesture.up();
-      await tester.pumpAndSettle();
-      expect(readTheme().textScale.scale, closeTo(draftScale, 1e-6));
-    });
+        final slider = find.byType(Slider);
+        final gesture = await tester.startGesture(tester.getCenter(slider));
+        await gesture.moveBy(const Offset(120, 0));
+        await tester.pump();
+
+        final draftScale =
+            tester.widget<MediaQuery>(previewQuery).data.textScaler.scale(10) /
+            10;
+        expect(readTheme().textScale.scale, before);
+        expect(draftScale, greaterThan(1.0));
+        expect(find.text('100%'), findsNothing);
+        expect(find.text('${(draftScale * 100).round()}%'), findsOneWidget);
+
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(readTheme().textScale.scale, closeTo(draftScale, 1e-6));
+      },
+    );
 
     testWidgets('resets a custom scale to 100%', (tester) async {
       container
