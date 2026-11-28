@@ -1,12 +1,13 @@
 import 'dart:io';
 
-import 'package:path/path.dart' as p;
 import 'package:setup_hooks/src/build_cache.dart';
 import 'package:setup_hooks/src/error.dart';
 import 'package:setup_hooks/src/options.dart';
 import 'package:setup_hooks/src/target.dart';
 import 'package:setup_hooks/src/tsnet_builder.dart';
 import 'package:test/test.dart';
+
+import 'tsnet_fixture.dart';
 
 void main() {
   test('a concord checkout without the library sources says so', () async {
@@ -18,6 +19,8 @@ void main() {
       cache: BuildCache(rootDir: root.path),
       notice: BuildNotice(),
       run: (executable, arguments, {workingDirectory, environment}) async =>
+          fail('ran $executable'),
+      runSync: (executable, arguments, {workingDirectory, environment}) =>
           fail('ran $executable'),
     );
 
@@ -37,39 +40,27 @@ void main() {
     final root = Directory.systemTemp.createTempSync('setup_tsnet_');
     addTearDown(() => root.deleteSync(recursive: true));
     final config = BuildConfig.load(rootDir: root.path);
-    File(
-        p.join(
-          root.path,
-          config.concordDir,
-          'crates',
-          'tsnet',
-          'go',
-          'build.sh',
-        ),
-      )
-      ..createSync(recursive: true)
-      ..writeAsStringSync('');
-    Future<List<String>> ran(Target target) async {
+    writeTsnetBuildScript(root.path, config);
+
+    Future<(List<String>, String)> ran(Target target) async {
       final commands = <String>[];
-      await TsnetBuilder(
+      final execution = await TsnetBuilder(
         rootDir: root.path,
         config: config,
         cache: BuildCache(rootDir: root.path),
         notice: BuildNotice(),
-        run: (executable, arguments, {workingDirectory, environment}) async {
-          commands.add(executable);
-          if (executable == 'sh') {
-            File(
-              p.join(arguments[3], tsnetLibraryName(target)),
-            ).writeAsStringSync('library');
-          }
-        },
+        runSync: fakeGoVersion,
+        run: fakeTsnetCommands(target, log: commands),
       ).build(target);
-      return commands;
+      return (commands, File(execution.primaryOutput).readAsStringSync());
     }
 
-    expect(await ran(Target.macosArm64), ['sh', 'codesign']);
-    expect(await ran(Target.linuxAmd64), ['sh']);
+    final mac = await ran(Target.macosArm64);
+    expect(mac.$1, ['sh', 'codesign']);
+    expect(mac.$2, 'signed');
+    final linux = await ran(Target.linuxAmd64);
+    expect(linux.$1, ['sh']);
+    expect(linux.$2, 'unsigned');
   });
 
   test('each target builds the library its Core looks for', () {
