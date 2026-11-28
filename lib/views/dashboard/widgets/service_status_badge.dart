@@ -65,8 +65,8 @@ Color _statusColor(BuildContext context, ServiceProbeStatus status) {
   return (localizations.servicePending, idle);
 }
 
-class ServiceStatusView {
-  ServiceStatusView(this.target, ProbeEntry<ServiceCheck> entry)
+class ServiceStatusEntry {
+  ServiceStatusEntry(this.target, ProbeEntry<ServiceCheck> entry)
     : phase = entry.phase,
       check = entry.value;
 

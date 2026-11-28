@@ -80,7 +80,7 @@ class _ServiceStatusCardState extends ConsumerState<ServiceStatusCard> {
     final state = ref.watch(serviceStatusProvider);
     final services = [
       for (final target in shown)
-        ServiceStatusView(target, state.entryOf(target)),
+        ServiceStatusEntry(target, state.entryOf(target)),
     ];
     final problems = services.where((service) => service.abnormal).length;
     final verdict = problems > 0
@@ -160,7 +160,7 @@ class _ServiceGrid extends StatelessWidget {
     required this.gap,
   });
 
-  final List<ServiceStatusView> services;
+  final List<ServiceStatusEntry> services;
   final int columns;
 
   /// Holds two rows on a fixed-height card, a single row growing into tiles.
@@ -220,7 +220,7 @@ class _ServiceCell extends StatelessWidget {
   // Lines the text up with the 12 a cell keeps clear at its end.
   static const _tileText = EdgeInsetsDirectional.fromSTEB(5, 0, 5, 3);
 
-  final ServiceStatusView service;
+  final ServiceStatusEntry service;
   final double height;
 
   final bool tile;

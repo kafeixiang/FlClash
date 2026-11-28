@@ -350,7 +350,7 @@ class _ServiceRowState extends ConsumerState<_ServiceRow>
           )
         : null;
     final outboundIp = ipEntry?.value;
-    final service = ServiceStatusView(target, entry);
+    final service = ServiceStatusEntry(target, entry);
     return LayoutBuilder(
       builder: (context, constraints) => DecorationListItem(
         minVerticalPadding: _rowBadgeInset,
@@ -399,7 +399,7 @@ class _ServiceRowState extends ConsumerState<_ServiceRow>
 class _ServiceRowStatus extends StatelessWidget {
   const _ServiceRowStatus({required this.service, required this.loading});
 
-  final ServiceStatusView service;
+  final ServiceStatusEntry service;
   final bool loading;
 
   @override
