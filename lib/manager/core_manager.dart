@@ -267,6 +267,10 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
         _onDialerLoop(name);
       case final ScriptNotificationEvent notice:
         _onScriptNotification(notice);
+      // The login URL shows as the failed request's reason on the Requests
+      // page. The app has no login screen of its own, as mihomo's have none.
+      case NodeLoginEvent():
+        break;
       case EventsResynced():
         unawaited(_onResynced());
         unawaited(_resyncState());

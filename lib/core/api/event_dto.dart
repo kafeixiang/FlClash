@@ -8,6 +8,10 @@ sealed class CoreEventDto {
     'resourceUpdate' => ResourceUpdateEvent.fromJson(json),
     'stateChanged' => StateChangedEvent.fromJson(json),
     'dialerLoop' => DialerLoopEvent(json['name'] as String),
+    'nodeLogin' => NodeLoginEvent(
+      name: json['name'] as String,
+      url: json['url'] as String,
+    ),
     'scriptNotification' => ScriptNotificationEvent.fromJson(json),
     'delay' => DelayEvent(
       DelayResult(
@@ -166,6 +170,14 @@ final class DialerLoopEvent extends CoreEventDto {
   final String name;
 
   const DialerLoopEvent(this.name);
+}
+
+/// A tailscale node waits for its user to log in at [url].
+final class NodeLoginEvent extends CoreEventDto {
+  final String name;
+  final String url;
+
+  const NodeLoginEvent({required this.name, required this.url});
 }
 
 /// What a MITM script posted with `$notification.post`.
