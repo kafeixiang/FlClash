@@ -360,7 +360,7 @@ class MitmModuleView extends ConsumerWidget {
     return lines.isEmpty ? null : lines.join('\n');
   }
 
-  Widget _buildDeferredSlivers(
+  Widget _deferredSlivers(
     BuildContext context,
     WidgetRef ref, {
     required MitmModule module,
@@ -477,7 +477,7 @@ class MitmModuleView extends ConsumerWidget {
                               ),
                             ),
                           NextFrame.sliver(
-                            child: _buildDeferredSlivers(
+                            child: _deferredSlivers(
                               context,
                               ref,
                               module: module,

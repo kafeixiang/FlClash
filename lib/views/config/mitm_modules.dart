@@ -17,7 +17,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'mitm_module_actions.dart';
 import 'mitm_module_detail.dart';
 
-export 'mitm_module_actions.dart' show MitmTaskRunning, mitmRunScriptItem;
 export 'mitm_module_detail.dart' show MitmModuleView;
 
 class MitmModulesItem extends ConsumerWidget {
