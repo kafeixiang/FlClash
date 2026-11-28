@@ -6,8 +6,8 @@ import 'package:fl_clash/models/models.dart' hide FileInfo;
 import 'package:fl_clash/providers/providers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart';
 import 'package:prism_ui/prism_ui.dart';
+import 'package:riverpod/misc.dart' show ProviderListenable;
 
 /// `proxies` names a group's proxies, `use` its providers, `use-position` where
 /// those sit among the proxies, and `filter` what of the providers' proxies it
