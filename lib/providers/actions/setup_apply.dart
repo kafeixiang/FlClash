@@ -197,12 +197,19 @@ class _SetupConfigApplier {
       await globalState.safeRun(() => onUpdated?.call());
       throw MessageException(error.message);
     } finally {
-      if (realProfile == null && outcome == ApplyOutcome.rejected) {
-        await preferences.saveAppliedConfigMark(
-          const AppliedConfigMark.emptyFallback(),
-        );
-      }
       sync.applyEnded(profileId, outcome: outcome);
+      if (realProfile == null && outcome == ApplyOutcome.rejected) {
+        try {
+          await preferences.saveAppliedConfigMark(
+            const AppliedConfigMark.emptyFallback(),
+          );
+        } catch (error) {
+          commonPrint.log(
+            'save applied config mark: ${compactError(error)}',
+            logLevel: LogLevel.warning,
+          );
+        }
+      }
     }
   }
 
@@ -211,17 +218,16 @@ class _SetupConfigApplier {
     required _SetupInputs? inputs,
     required FutureOr Function()? onUpdated,
   }) async {
-    final mark = realProfile == null
-        ? const AppliedConfigMark.emptyFallback()
-        : AppliedConfigMark.valid(realProfile.md5);
     await _loadConfigWarnings();
-    globalState.lastConfigMd5 = mark.md5;
+    globalState.lastConfigMd5 = realProfile?.md5;
     _ref.invalidate(activeRulesProvider);
     globalState.lastConfigCounts =
         realProfile?.counts ?? configCountsOf(const {});
     _appliedInputs = inputs;
     if (realProfile != null) {
-      await preferences.saveAppliedConfigMark(mark);
+      await preferences.saveAppliedConfigMark(
+        AppliedConfigMark.valid(realProfile.md5),
+      );
     }
     await onUpdated?.call();
   }
