@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
@@ -168,9 +167,7 @@ class LiveStatusButton extends ConsumerWidget {
   /// Whether the core runs in its own process; the build's core when null.
   final bool? separateCore;
 
-  bool get _separateCore => separateCore ?? coreLib == null;
-
-  void _open(BuildContext context) {
+  void _open(BuildContext context, {required bool separateCore}) {
     final navigator = Navigator.of(context);
     final box = context.findRenderObject()! as RenderBox;
     final overlay = navigator.overlay!.context.findRenderObject()! as RenderBox;
@@ -179,7 +176,7 @@ class LiveStatusButton extends ConsumerWidget {
       navigator.push(
         LiveStatusRoute(
           anchor: anchor,
-          separateCore: _separateCore,
+          separateCore: separateCore,
           barrierColor: context.colorScheme.alertScrim,
           barrierLabel: context.appLocalizations.close,
         ),
@@ -189,7 +186,8 @@ class LiveStatusButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final statuses = watchLiveStatuses(ref, separateCore: _separateCore);
+    final bool isSeparateCore = separateCore ?? ref.watch(separateCoreProvider);
+    final statuses = watchLiveStatuses(ref, separateCore: isSeparateCore);
     final top = statuses.firstOrNull;
     return FadeScaleBox(
       alignment: Alignment.centerRight,
@@ -197,13 +195,13 @@ class LiveStatusButton extends ConsumerWidget {
         null => const SizedBox.shrink(),
         _ when _isRunningCore(top) => _RunningCoreButton(
           key: const ValueKey(CoreStatus.connected),
-          onPressed: () => _open(context),
+          onPressed: () => _open(context, separateCore: isSeparateCore),
         ),
         _ => _LiveStatusPill(
           key: ValueKey(top.pillKind),
           status: top,
           count: statuses.where((it) => !_isRunningCore(it)).length,
-          onPressed: () => _open(context),
+          onPressed: () => _open(context, separateCore: isSeparateCore),
         ),
       },
     );

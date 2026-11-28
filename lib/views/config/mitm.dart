@@ -7,7 +7,7 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
-import 'package:fl_clash/plugins/app.dart';
+import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/database.dart';
@@ -189,7 +189,9 @@ class _MitmOptionsViewState extends ConsumerState<MitmOptionsView>
           confirmText: appLocalizations.openSettings,
         );
         if (open == true) {
-          await app?.openCertificateSettings(userCredentials: true);
+          await ref
+              .read(systemActionProvider.notifier)
+              .openCertificateSettings(userCredentials: true);
         }
       case MitmRemoveOutcome.needsRoot:
         await dialogs.showAlert(
@@ -277,7 +279,9 @@ class _MitmOptionsViewState extends ConsumerState<MitmOptionsView>
           confirmText: appLocalizations.openSettings,
         );
         if (open == true) {
-          await app?.openCertificateSettings();
+          await ref
+              .read(systemActionProvider.notifier)
+              .openCertificateSettings();
         }
       case MitmInstallOutcome.installed || MitmInstallOutcome.prompted || null:
         break;
@@ -351,7 +355,9 @@ class _MitmOptionsViewState extends ConsumerState<MitmOptionsView>
           confirmText: appLocalizations.openSettings,
         );
         if (open == true) {
-          await app?.openCertificateSettings(userCredentials: true);
+          await ref
+              .read(systemActionProvider.notifier)
+              .openCertificateSettings(userCredentials: true);
         }
         return;
       }

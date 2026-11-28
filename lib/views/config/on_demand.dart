@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
-import 'package:fl_clash/plugins/app.dart';
 import 'package:fl_clash/plugins/wifi_ssid.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -47,7 +46,7 @@ class _OnDemandViewState extends ConsumerState<OnDemandView>
         ),
       );
     } else if (_isAndroid) {
-      app?.openAppSettings();
+      unawaited(ref.read(systemActionProvider.notifier).openAppSettings());
     } else if (_isWindows) {
       unawaited(_promptLocationSettings());
     }
@@ -66,7 +65,7 @@ class _OnDemandViewState extends ConsumerState<OnDemandView>
     if (_isWindows) {
       unawaited(launchUrl(Uri.parse('ms-settings:privacy-location')));
     } else {
-      unawaited(app?.openAppSettings());
+      unawaited(ref.read(systemActionProvider.notifier).openAppSettings());
     }
   }
 

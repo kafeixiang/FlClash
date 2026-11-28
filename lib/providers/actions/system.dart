@@ -29,6 +29,18 @@ class SystemAction extends _$SystemAction {
     return await app?.requestInstalledAppsPermission() ?? false;
   }
 
+  Future<bool> requestLocalNetworkPermission() async {
+    return await app?.requestLocalNetworkPermission() ?? true;
+  }
+
+  Future<bool?> openAppSettings() async {
+    return app?.openAppSettings();
+  }
+
+  Future<bool?> openCertificateSettings({bool userCredentials = false}) async {
+    return app?.openCertificateSettings(userCredentials: userCredentials);
+  }
+
   Future<void> handleExit([bool needSave = true]) {
     ref.read(setupActionProvider.notifier).endTrafficFeedForExit();
     final coordinator = _exitCoordinator ??= SystemExitCoordinator(

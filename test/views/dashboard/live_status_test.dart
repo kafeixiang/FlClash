@@ -99,6 +99,44 @@ void main() {
     (widget) => widget is Semantics && widget.properties.label == label,
   );
 
+  testWidgets(
+    'falls back to separateCoreProvider when separateCore is omitted',
+    (tester) async {
+      Future<void> pumpDefault({required bool separate}) async {
+        final scoped = ProviderContainer(
+          overrides: [
+            profilesProvider.overrideWith(() => TestProfiles([_profile])),
+            mitmModulesToAgreeProvider.overrideWith((ref) => const []),
+            separateCoreProvider.overrideWithValue(separate),
+          ],
+        );
+        addTearDown(scoped.dispose);
+        scoped.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: scoped,
+            child: const TestApp(
+              locale: Locale('en'),
+              child: HostScaffold(
+                body: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(height: 44, child: LiveStatusButton()),
+                ),
+              ),
+            ),
+          ),
+        );
+        await settle(tester);
+      }
+
+      await pumpDefault(separate: false);
+      expect(find.byTooltip('Live status'), findsNothing);
+
+      await pumpDefault(separate: true);
+      expect(find.byTooltip('Live status'), findsOneWidget);
+    },
+  );
+
   testWidgets('the developer preview holds one card of every look', (
     tester,
   ) async {

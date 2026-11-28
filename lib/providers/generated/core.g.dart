@@ -50,6 +50,51 @@ final class CoreHandlerProvider
 
 String _$coreHandlerHash() => r'b00cbd733d546e4edd1a0b9b98e9ace46da1eff2';
 
+/// Whether the Core runs in its own process rather than inside the app.
+
+@ProviderFor(separateCore)
+final separateCoreProvider = SeparateCoreProvider._();
+
+/// Whether the Core runs in its own process rather than inside the app.
+
+final class SeparateCoreProvider extends $FunctionalProvider<bool, bool, bool>
+    with $Provider<bool> {
+  /// Whether the Core runs in its own process rather than inside the app.
+  SeparateCoreProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'separateCoreProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$separateCoreHash();
+
+  @$internal
+  @override
+  $ProviderElement<bool> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  bool create(Ref ref) {
+    return separateCore(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(bool value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<bool>(value),
+    );
+  }
+}
+
+String _$separateCoreHash() => r'865857ad2b97fe1c798639848ac6cb66309ae798';
+
 /// Kept apart from the state it feeds: the Core's stream moves it, and the
 /// pages that show connections read it on their own cadence.
 

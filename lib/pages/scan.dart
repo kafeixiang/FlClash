@@ -4,7 +4,7 @@ import 'dart:math';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/manager/theme_manager.dart';
-import 'package:fl_clash/plugins/app.dart';
+import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/ui/ui.dart';
@@ -216,7 +216,7 @@ class _ScanPageState extends ConsumerState<ScanPage>
 
   void _openAppSettings() {
     _restartAfterSettings = true;
-    unawaited(app?.openAppSettings());
+    unawaited(ref.read(systemActionProvider.notifier).openAppSettings());
   }
 
   @override
