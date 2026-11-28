@@ -3,13 +3,14 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
-import 'package:fl_clash/views/font_family.dart';
-import 'package:fl_clash/views/theme_color.dart';
-import 'package:fl_clash/views/theme_preview.dart';
-import 'package:fl_clash/views/theme_text_scale.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'font_family.dart';
+import 'theme_color.dart';
+import 'theme_preview.dart';
+import 'theme_text_scale.dart';
 
 class ThemeView extends StatelessWidget {
   const ThemeView({super.key});

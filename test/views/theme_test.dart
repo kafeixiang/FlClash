@@ -243,6 +243,32 @@ void main() {
       expect(pad.left, 30);
       expect(pad.right, size.width - 30);
     });
+
+    testWidgets('resets customized colors and style back to defaults', (
+      tester,
+    ) async {
+      container
+          .read(themeSettingProvider.notifier)
+          .update(
+            (state) => state.copyWith(
+              primaryColors: const [0xFF123456, 0xFF007AFF],
+              primaryColor: 0xFF123456,
+              colorStyle: ColorStyle.soft,
+            ),
+          );
+      await pumpThemeView(tester);
+
+      expect(find.byTooltip('Reset'), findsOneWidget);
+      await tester.tap(find.byTooltip('Reset'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reset'));
+      await tester.pumpAndSettle();
+
+      expect(readTheme().primaryColors, defaultPrimaryColors);
+      expect(readTheme().primaryColor, defaultPrimaryColor);
+      expect(readTheme().colorStyle, ColorStyle.vivid);
+      expect(find.byTooltip('Reset'), findsNothing);
+    });
   });
 
   group('sidebar blur', () {
@@ -600,6 +626,41 @@ void main() {
       await gesture.up();
       await tester.pumpAndSettle();
       expect(readTheme().textScale.scale, isNot(before));
+    });
+
+    testWidgets('updates the percentage and preview live while dragging', (
+      tester,
+    ) async {
+      await pumpThemeView(tester);
+      await tester.tap(find.text('Custom'));
+      await tester.pumpAndSettle();
+      final before = readTheme().textScale.scale;
+      final previewQuery = find
+          .ancestor(of: find.text('Aa').last, matching: find.byType(MediaQuery))
+          .first;
+
+      expect(find.text('100%'), findsOneWidget);
+      expect(
+        tester.widget<MediaQuery>(previewQuery).data.textScaler.scale(10) / 10,
+        closeTo(1.0, 1e-6),
+      );
+
+      final slider = find.byType(Slider);
+      final gesture = await tester.startGesture(tester.getCenter(slider));
+      await gesture.moveBy(const Offset(120, 0));
+      await tester.pump();
+
+      final draftScale =
+          tester.widget<MediaQuery>(previewQuery).data.textScaler.scale(10) /
+          10;
+      expect(readTheme().textScale.scale, before);
+      expect(draftScale, greaterThan(1.0));
+      expect(find.text('100%'), findsNothing);
+      expect(find.text('${(draftScale * 100).round()}%'), findsOneWidget);
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(readTheme().textScale.scale, closeTo(draftScale, 1e-6));
     });
 
     testWidgets('resets a custom scale to 100%', (tester) async {
