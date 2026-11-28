@@ -235,6 +235,7 @@ class ProxyTextFieldRow extends StatelessWidget {
       },
       hintText: hintText ?? context.appLocalizations.optional,
     );
+    final suffix = this.suffix;
     return FormRow(
       title: title,
       invalid: invalid,
@@ -245,7 +246,7 @@ class ProxyTextFieldRow extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Flexible(child: field),
-                suffix!,
+                suffix,
               ],
             ),
     );

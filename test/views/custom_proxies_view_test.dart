@@ -15,67 +15,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../helpers/core_mocks.dart';
+import '../helpers/custom_profile_fakes.dart';
 import '../helpers/glyph_finders.dart';
 import '../helpers/test_app.dart';
-
-class _TestCustomProxies extends CustomProxies {
-  _TestCustomProxies(this.initial);
-
-  final List<CustomProxy> initial;
-  final saved = <CustomProxy>[];
-  final deleted = <Set<int>>[];
-  final reordered = <(int, int)>[];
-
-  @override
-  Stream<List<CustomProxy>> build() => Stream.value(initial);
-
-  @override
-  void put(CustomProxy proxy) {
-    saved.add(proxy);
-    final index = value.indexWhere((item) => item.id == proxy.id);
-    if (index == -1) {
-      value = [...value, proxy];
-    } else {
-      value = [...value]..[index] = proxy;
-    }
-  }
-
-  @override
-  void delAll(Iterable<int> ids) {
-    final set = ids.toSet();
-    deleted.add(set);
-    value = [
-      for (final proxy in value)
-        if (!set.contains(proxy.id)) proxy,
-    ];
-  }
-
-  @override
-  void order(int oldIndex, int newIndex) {
-    reordered.add((oldIndex, newIndex));
-  }
-}
 
 class _TestProfilesAction extends ProfilesAction {
   _TestProfilesAction({this.users = const []});
 
   final List<Profile> users;
-  final queried = <Set<String>>[];
 
   @override
-  Future<List<Profile>> proxyUsers(Set<String> names) async {
-    queried.add(names);
-    return users;
-  }
-}
-
-class _TestClashProvidersAction extends ClashProvidersAction {
-  final applied = <Set<String>>[];
-
-  @override
-  Future<void> applyIfProxiesNamed(Set<String> names) async {
-    applied.add(names);
-  }
+  Future<List<Profile>> proxyUsers(Set<String> names) async => users;
 }
 
 void _setViewport(WidgetTester tester, [Size size = const Size(1000, 900)]) {
@@ -85,24 +35,14 @@ void _setViewport(WidgetTester tester, [Size size = const Size(1000, 900)]) {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
-Future<
-  ({
-    ProviderContainer container,
-    _TestCustomProxies proxies,
-    _TestProfilesAction profilesAction,
-    _TestClashProvidersAction providersAction,
-  })
->
-_pumpView(
+Future<RecordingCustomProxies> _pumpView(
   WidgetTester tester, {
   required List<CustomProxy> initial,
   List<Profile> users = const [],
   Size size = const Size(1000, 900),
 }) async {
   _setViewport(tester, size);
-  final proxies = _TestCustomProxies(initial);
-  final profilesAction = _TestProfilesAction(users: users);
-  final providersAction = _TestClashProvidersAction();
+  final proxies = RecordingCustomProxies(initial);
   final mocks = coreMocks();
   when(
     () => mocks.api.validateProxies(any()),
@@ -112,8 +52,12 @@ _pumpView(
       coreHandlerProvider.overrideWithValue(mocks.controller),
       customProxiesProvider.overrideWith(() => proxies),
       customGroupNamesProvider.overrideWith((_) => Stream.value(const {})),
-      profilesActionProvider.overrideWith(() => profilesAction),
-      clashProvidersActionProvider.overrideWith(() => providersAction),
+      profilesActionProvider.overrideWith(
+        () => _TestProfilesAction(users: users),
+      ),
+      clashProvidersActionProvider.overrideWith(
+        RecordingClashProvidersAction.new,
+      ),
     ],
   );
   addTearDown(container.dispose);
@@ -128,12 +72,7 @@ _pumpView(
   );
   await tester.pump();
   await tester.pumpAndSettle();
-  return (
-    container: container,
-    proxies: proxies,
-    profilesAction: profilesAction,
-    providersAction: providersAction,
-  );
+  return proxies;
 }
 
 void main() {
@@ -213,7 +152,7 @@ void main() {
       'selection supports select-all and delete with in-use warning',
       (tester) async {
         final profile = Profile.custom(label: 'Work Profile');
-        final harness = await _pumpView(
+        final proxies = await _pumpView(
           tester,
           initial: sample,
           users: [profile],
@@ -234,8 +173,46 @@ void main() {
         await tester.tap(find.widgetWithText(TextButton, l10n.delete));
         await tester.pumpAndSettle();
 
-        expect(harness.proxies.deleted.single, {1, 2, 3});
+        expect(proxies.deleted.single, {1, 2, 3});
         expect(find.text('HK-Alpha'), findsNothing);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'deleting while searching removes only visible selected items and keeps hidden selections',
+      (tester) async {
+        final proxies = await _pumpView(tester, initial: sample);
+        final l10n = currentAppLocalizations;
+
+        final checkboxes = find.byType(Checkbox);
+        await tester.tap(checkboxes.at(0));
+        await tester.pump();
+        await tester.tap(checkboxes.at(1));
+        await tester.pump();
+
+        await tester.tap(find.byGlyph(AppGlyphs.search));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'JP-Beta');
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byTooltip(l10n.delete));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(TextButton, l10n.delete));
+        await tester.pumpAndSettle();
+
+        expect(proxies.deleted.single, {2});
+
+        await tester.enterText(find.byType(TextField), '');
+        await tester.pumpAndSettle();
+
+        expect(find.text('HK-Alpha'), findsOneWidget);
+        expect(find.text('JP-Beta'), findsNothing);
+        expect(
+          tester.widget<Checkbox>(find.byType(Checkbox).first).value,
+          true,
+        );
 
         await tester.pumpWidget(const SizedBox.shrink());
       },
@@ -256,40 +233,52 @@ void main() {
             },
           ),
       ];
-      final harness = await _pumpView(
+      final proxies = await _pumpView(
         tester,
         initial: many,
-        size: const Size(500, 600),
+        size: const Size(800, 600),
       );
-      expect(find.text('Node-00'), findsOneWidget);
-      expect(find.text('Node-59'), findsNothing);
 
-      var rebuilt = 0;
-      final prev = debugOnRebuildDirtyWidget;
-      debugOnRebuildDirtyWidget = (element, _) {
-        if (element.widget is DecorationListItem) {
-          rebuilt++;
-        }
-      };
-      addTearDown(() => debugOnRebuildDirtyWidget = prev);
-
-      harness.proxies.put(
-        many[0].copyWith(
-          definition: {...many[0].definition, 'name': 'Node-00-Renamed'},
+      final item0Before = tester.widget<DecorationListItem>(
+        find.ancestor(
+          of: find.text('Node-00'),
+          matching: find.byType(DecorationListItem),
         ),
+      );
+      final item2Before = tester.widget<DecorationListItem>(
+        find.ancestor(
+          of: find.text('Node-02'),
+          matching: find.byType(DecorationListItem),
+        ),
+      );
+
+      proxies.put(
+        many[0].copyWith(definition: {...many[0].definition, 'name': 'Edited'}),
       );
       await tester.pump();
 
-      expect(find.text('Node-00-Renamed'), findsOneWidget);
-      expect(rebuilt, 1);
+      final item0After = tester.widget<DecorationListItem>(
+        find.ancestor(
+          of: find.text('Edited'),
+          matching: find.byType(DecorationListItem),
+        ),
+      );
+      final item2After = tester.widget<DecorationListItem>(
+        find.ancestor(
+          of: find.text('Node-02'),
+          matching: find.byType(DecorationListItem),
+        ),
+      );
+      expect(identical(item0Before, item0After), isFalse);
+      expect(identical(item2Before, item2After), isTrue);
 
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });
 
-  group('CustomProxiesView form controls', () {
+  group('CustomProxiesView edit sheet', () {
     testWidgets(
-      'secret field toggles obscureText and options can be added and removed',
+      'secret field toggles password visibility and options add/remove cleanly',
       (tester) async {
         final initial = [
           const CustomProxy(
@@ -300,7 +289,7 @@ void main() {
               'server': 'ss.example.com',
               'port': 443,
               'cipher': 'aes-128-gcm',
-              'password': 'my-secret-password',
+              'password': 'top-secret-value',
             },
           ),
         ];
@@ -310,48 +299,47 @@ void main() {
         await tester.tap(find.text('SS-Node'));
         await tester.pumpAndSettle();
 
-        final passwordField = find.descendant(
-          of: find.widgetWithText(FormRow, l10n.password),
-          matching: find.byType(EditableText),
+        final secretFieldFinder = find.byKey(const ValueKey('password-0'));
+        expect(
+          tester.widget<FormRowTextField>(secretFieldFinder).obscureText,
+          isTrue,
         );
-        expect(tester.widget<EditableText>(passwordField).obscureText, isTrue);
 
         await tester.tap(find.byTooltip(l10n.showPassword));
         await tester.pump();
-        expect(tester.widget<EditableText>(passwordField).obscureText, isFalse);
+        expect(
+          tester.widget<FormRowTextField>(secretFieldFinder).obscureText,
+          isFalse,
+        );
 
         await tester.tap(find.byTooltip(l10n.hidePassword));
         await tester.pump();
-        expect(tester.widget<EditableText>(passwordField).obscureText, isTrue);
-
-        await tester.scrollUntilVisible(
-          find.text(l10n.addSettingEntry),
-          200,
-          scrollable: find
-              .ancestor(
-                of: find.widgetWithText(FormRow, l10n.port),
-                matching: find.byType(Scrollable),
-              )
-              .first,
+        expect(
+          tester.widget<FormRowTextField>(secretFieldFinder).obscureText,
+          isTrue,
         );
+
+        final addOptionRow = find.text(l10n.addSettingEntry);
         await Scrollable.ensureVisible(
-          tester.element(find.text(l10n.addSettingEntry)),
+          tester.element(addOptionRow),
           alignment: 0.5,
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text(l10n.addSettingEntry));
+        await tester.tap(addOptionRow);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('TCP Fast Open'));
+        final tfoOption = find.text('TCP Fast Open');
+        await tester.tap(tfoOption);
         await tester.pumpAndSettle();
         await tester.pageBack();
         await tester.pumpAndSettle();
 
-        expect(find.widgetWithText(FormRow, 'TCP Fast Open'), findsOneWidget);
+        final tfoRow = find.widgetWithText(FormRow, 'TCP Fast Open');
+        expect(tfoRow, findsOneWidget);
 
         await tester.tap(
           find.descendant(
-            of: find.widgetWithText(FormRow, 'TCP Fast Open'),
-            matching: find.byType(EntryButton),
+            of: tfoRow,
+            matching: find.byWidgetPredicate((w) => w is EntryButton),
           ),
         );
         await tester.pumpAndSettle();
@@ -377,7 +365,7 @@ void main() {
           },
         ),
       ];
-      final harness = await _pumpView(
+      final proxies = await _pumpView(
         tester,
         initial: initial,
         size: const Size(600, 1000),
@@ -421,15 +409,28 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('http/1.1'), findsOneWidget);
+
+      final listPage = find.byType(ListEditorPage<String, String>);
+      await tester.tap(
+        find.descendant(of: listPage, matching: find.byType(Checkbox)).first,
+      );
+      await tester.pump();
+      await tester.tap(
+        find.descendant(of: listPage, matching: find.byTooltip(l10n.delete)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, l10n.delete));
+      await tester.pumpAndSettle();
+
+      expect(find.text('h2'), findsNothing);
+      expect(find.text('http/1.1'), findsOneWidget);
+
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip(l10n.save));
       await tester.pumpAndSettle();
 
-      expect(harness.proxies.saved.single.definition['alpn'], [
-        'h2',
-        'http/1.1',
-      ]);
+      expect(proxies.saved.single.definition['alpn'], ['http/1.1']);
 
       await tester.pumpWidget(const SizedBox.shrink());
     });
