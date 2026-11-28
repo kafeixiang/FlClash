@@ -130,13 +130,13 @@ class SetupAction extends _$SetupAction {
   Future<void> _restoreStatus() async {
     final startTime = await serviceStartTime();
     final running = startTime?.isBeforeNow ?? false;
-    final digest = running ? await preferences.getAppliedConfigMd5() : null;
+    final mark = running ? await preferences.getAppliedConfigMark() : null;
     if (_initialRun != null) {
       return;
     }
     _runtime.restoreStartTime(startTime);
     if (running) {
-      globalState.lastConfigMd5 = digest;
+      globalState.lastConfigMd5 = mark?.md5;
       await _run(true, initialize: true, resume: true);
     } else if (ref.read(appSettingProvider).autoRun) {
       await setRunning(true, initialize: true);

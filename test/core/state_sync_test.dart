@@ -262,6 +262,29 @@ void main() {
     expect(sync.resync(), isNotNull);
   });
 
+  test('settle with fellBack true skips fallback writes even when the Core '
+      'reported fellBack false', () {
+    final sync = CoreStateSync();
+    final generation = sync.resync()!;
+    expect(sync.take(_mode(4, 'direct')), isEmpty);
+    expect(sync.take(_mode(6, 'global')), isEmpty);
+
+    final writes = sync.settle(
+      generation,
+      const GeneralStateDto(
+        seq: 5,
+        general: GeneralChange(mixedPort: 0, mode: 'rule', allowLan: false),
+        selections: {'G': 'old'},
+      ),
+      fellBack: true,
+    );
+    expect(sync.rejected, isTrue);
+    expect(sync.profileId, isNull);
+    expect(sync.resync(), isNull);
+    expect(_picks(writes), isEmpty);
+    expect(_modes(writes), ['global']);
+  });
+
   test('events held while rejected with no baseline are discarded when a later '
       'apply resyncs, and post-resync events filter by seq', () {
     final sync = CoreStateSync();

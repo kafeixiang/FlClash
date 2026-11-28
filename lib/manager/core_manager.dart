@@ -295,10 +295,16 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
     if (generation == null) {
       return;
     }
+    final mark = await preferences.getAppliedConfigMark();
+    if (!mounted) {
+      return;
+    }
     try {
       final state = await _core.api.general();
       if (mounted) {
-        _writeState(_sync.settle(generation, state));
+        _writeState(
+          _sync.settle(generation, state, fellBack: mark.isEmptyFallback),
+        );
       }
     } catch (error) {
       if (error is CoreMethodException && error.code == 'conflict') {

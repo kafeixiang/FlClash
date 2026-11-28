@@ -2025,6 +2025,8 @@ void main() {
 
     test('a profile build failure that applies empty config while '
         'preloadInvoke fails marks sync rejected', () async {
+      await mockPreferences();
+      addTearDown(() => mockPreferences());
       final profile = Profile.normal(label: 'broken');
       final mocks = coreMocks();
       when(
@@ -2060,6 +2062,10 @@ void main() {
       expect(sync.rejected, isTrue);
       expect(sync.profileId, isNull);
       expect(sync.resync(), isNull);
+      expect(
+        await preferences.getAppliedConfigMark(),
+        const AppliedConfigMark.emptyFallback(),
+      );
     });
 
     test('a resume that finds the config already applied still shows the '
@@ -2163,6 +2169,8 @@ void main() {
     test(
       'a profile that fails to build still pushes the empty config to core',
       () async {
+        await mockPreferences();
+        addTearDown(() => mockPreferences());
         final profile = Profile.normal(label: 'p');
         final mocks = coreMocks();
         when(
@@ -2206,6 +2214,78 @@ void main() {
         expect(sync.rejected, isTrue);
         expect(sync.resync(), isNull);
         expect(resyncs, 0);
+        expect(
+          await preferences.getAppliedConfigMark(),
+          const AppliedConfigMark.emptyFallback(),
+        );
+      },
+    );
+
+    test(
+      'applied config mark updates from emptyFallback to valid and clears on '
+      'Core rejection',
+      () async {
+        await mockPreferences();
+        addTearDown(() => mockPreferences());
+        final profile = Profile.normal(label: 'p');
+        final mocks = coreMocks();
+        var failBuild = true;
+        var coreRejects = false;
+        when(() => mocks.api.inspectProfile(any())).thenAnswer((_) async {
+          if (failBuild) {
+            throw Exception('broken script');
+          }
+          return _inspected();
+        });
+        when(() => _applied(mocks.api)).thenAnswer((_) async {
+          if (coreRejects) {
+            throw CoreMethodException.fromError({
+              'message': 'rejected',
+              'data': {
+                'kind': 'rejected',
+                'issues': [
+                  {'message': 'rejected'},
+                ],
+                'fellBack': true,
+              },
+            });
+          }
+          return const [];
+        });
+        when(() => mocks.api.lastWarnings()).thenAnswer((_) async => const []);
+        final scoped = ProviderContainer(
+          overrides: [
+            profilesProvider.overrideWith(() => TestProfiles([profile])),
+            currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+            setupStateProvider.overrideWith(
+              (_, profileId) =>
+                  nullProfileSetupState.copyWith(profileId: profileId),
+            ),
+            coreHandlerProvider.overrideWithValue(mocks.controller),
+            setupActionProvider.overrideWith(SetupAction.new),
+          ],
+        );
+        addTearDown(scoped.dispose);
+        final setup = scoped.read(setupActionProvider.notifier);
+
+        expect(await setup.applyProfile(force: true), isFalse);
+        expect(
+          await preferences.getAppliedConfigMark(),
+          const AppliedConfigMark.emptyFallback(),
+        );
+
+        failBuild = false;
+        expect(await setup.applyProfile(force: true), isTrue);
+        final validMark = await preferences.getAppliedConfigMark();
+        expect(validMark.kind, AppliedConfigKind.valid);
+        expect(validMark.md5, isNotEmpty);
+
+        coreRejects = true;
+        expect(await setup.applyProfile(force: true), isFalse);
+        expect(
+          await preferences.getAppliedConfigMark(),
+          const AppliedConfigMark.none(),
+        );
       },
     );
 

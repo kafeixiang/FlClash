@@ -24,6 +24,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../helpers/app_paths.dart';
 import '../helpers/core_mocks.dart';
+import '../helpers/preferences.dart';
 import '../helpers/test_database_providers.dart';
 import '../helpers/test_profiles.dart';
 import '../helpers/test_app.dart';
@@ -228,6 +229,7 @@ void main() {
     registerFallbackValue(const ConfigPatch());
     registerFallbackValue(LogLevel.info);
     loadAppLocalizations(const Locale('en'));
+    await mockPreferences();
     profileSwitchTempDir = Directory.systemTemp.createTempSync(
       'core_manager_test',
     );
@@ -1882,6 +1884,215 @@ void main() {
           ),
         );
         expect(container.read(patchClashConfigProvider).mixedPort, 7890);
+        debouncer.cancel(FunctionTag.updateConfig);
+        debouncer.cancel(FunctionTag.updateGroups);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'reconnecting to a Core running an empty config after a profile build '
+      'failure skips fallback general state and mixed port 0 warning',
+      (tester) async {
+        globalState.packageInfo = PackageInfo(
+          appName: 'FlClash',
+          packageName: 'com.follow.clash',
+          version: '0.0.0',
+          buildNumber: '1',
+        );
+        await tester.runAsync(() => mockPreferences());
+        addTearDown(() => mockPreferences());
+
+        final broken = Profile.normal(label: 'broken');
+        final firstHarness = _harness();
+        when(
+          () => firstHarness.mocks.api.inspectProfile(any()),
+        ).thenThrow(Exception('script threw'));
+        when(
+          () => _applied(firstHarness.mocks.api),
+        ).thenAnswer((_) async => const []);
+        final firstContainer = await _pumpConnected(
+          tester,
+          firstHarness,
+          overrides: [
+            initProvider.overrideWithBuild((_, _) => true),
+            profilesProvider.overrideWith(() => TestProfiles([broken])),
+            currentProfileIdProvider.overrideWithBuild((_, _) => broken.id),
+            setupStateProvider.overrideWith(
+              (_, profileId) =>
+                  _nullProfileSetupState.copyWith(profileId: profileId),
+            ),
+            patchClashConfigProvider.overrideWithBuild(
+              (_, _) => const PatchClashConfig(
+                mixedPort: 7890,
+                mode: Mode.global,
+                allowLan: true,
+              ),
+            ),
+          ],
+        );
+        globalState.container = firstContainer;
+        await tester.pump();
+
+        expect(
+          await tester.runAsync(
+            () => firstContainer
+                .read(setupActionProvider.notifier)
+                .applyProfile(force: true, silence: true),
+          ),
+          isFalse,
+        );
+        await tester.pump();
+        await tester.pumpWidget(const SizedBox.shrink());
+
+        final secondHarness = _harness();
+        var generalCalls = 0;
+        when(() => secondHarness.mocks.api.general()).thenAnswer((_) async {
+          generalCalls++;
+          return const GeneralStateDto(
+            seq: 5,
+            general: GeneralChange(mixedPort: 0, mode: 'rule', allowLan: false),
+            selections: {},
+          );
+        });
+        when(
+          () => secondHarness.mocks.api.patchConfig(any()),
+        ).thenAnswer((_) async => 7);
+
+        final banners = <String>[];
+        final print = debugPrint;
+        debugPrint = (message, {wrapWidth}) => banners.add(message ?? '');
+        addTearDown(() => debugPrint = print);
+
+        final secondContainer = await _pumpConnected(
+          tester,
+          secondHarness,
+          overrides: [
+            initProvider.overrideWithBuild((_, _) => true),
+            profilesProvider.overrideWith(() => TestProfiles([broken])),
+            currentProfileIdProvider.overrideWithBuild((_, _) => broken.id),
+            setupStateProvider.overrideWith(
+              (_, profileId) =>
+                  _nullProfileSetupState.copyWith(profileId: profileId),
+            ),
+            patchClashConfigProvider.overrideWithBuild(
+              (_, _) => const PatchClashConfig(
+                mixedPort: 7890,
+                mode: Mode.global,
+                allowLan: true,
+              ),
+            ),
+          ],
+        );
+        globalState.container = secondContainer;
+        await tester.pump();
+
+        expect(generalCalls, 1);
+        expect(secondContainer.read(coreStateSyncProvider).rejected, isTrue);
+        expect(
+          banners.where((line) => line.contains('mixed port cannot be 0')),
+          isEmpty,
+        );
+        final kept = secondContainer.read(patchClashConfigProvider);
+        expect(kept.mixedPort, 7890);
+        expect(kept.mode, Mode.global);
+        expect(kept.allowLan, isTrue);
+
+        secondHarness.feeds.events.add(const [EventsResynced()]);
+        await tester.pump();
+        expect(generalCalls, 1);
+
+        secondHarness.feeds.events.add(const [
+          StateChangedEvent(
+            seq: 6,
+            origin: ChangeOrigin.controller,
+            change: GeneralChange(mixedPort: 0),
+          ),
+        ]);
+        await tester.pump();
+        expect(
+          banners,
+          contains(
+            '[APP] banner: The mixed port cannot be 0, so it was set back to 7890',
+          ),
+        );
+
+        when(() => secondHarness.mocks.api.inspectProfile(any())).thenAnswer(
+          (_) async => const ProfileInspect(
+            config: {},
+            digest: 'fixed',
+            matchRules: [],
+            proxies: 0,
+            proxyGroups: 0,
+            rules: 0,
+          ),
+        );
+        when(
+          () => _applied(secondHarness.mocks.api),
+        ).thenAnswer((_) async => const []);
+        when(() => secondHarness.mocks.api.general()).thenAnswer((_) async {
+          generalCalls++;
+          return const GeneralStateDto(
+            seq: 8,
+            general: GeneralChange(
+              mixedPort: 7890,
+              mode: 'rule',
+              allowLan: false,
+            ),
+            selections: {},
+          );
+        });
+        expect(
+          await tester.runAsync(
+            () => secondContainer
+                .read(setupActionProvider.notifier)
+                .applyProfile(force: true, silence: true),
+          ),
+          isTrue,
+        );
+        await tester.pump();
+        expect(generalCalls, 2);
+        expect(secondContainer.read(coreStateSyncProvider).rejected, isFalse);
+        final recoveredMark = await tester.runAsync(
+          preferences.getAppliedConfigMark,
+        );
+        expect(recoveredMark!.kind, AppliedConfigKind.valid);
+        debouncer.cancel(FunctionTag.updateConfig);
+        debouncer.cancel(FunctionTag.updateGroups);
+        await tester.pumpWidget(const SizedBox.shrink());
+
+        final thirdHarness = _harness();
+        when(() => thirdHarness.mocks.api.general()).thenAnswer(
+          (_) async => const GeneralStateDto(
+            seq: 9,
+            general: GeneralChange(
+              mixedPort: 7890,
+              mode: 'rule',
+              allowLan: false,
+            ),
+            selections: {},
+          ),
+        );
+        final thirdContainer = await _pumpConnected(
+          tester,
+          thirdHarness,
+          overrides: [
+            patchClashConfigProvider.overrideWithBuild(
+              (_, _) => const PatchClashConfig(
+                mixedPort: 7890,
+                mode: Mode.global,
+                allowLan: true,
+              ),
+            ),
+          ],
+        );
+        globalState.container = thirdContainer;
+        await tester.pump();
+
+        expect(thirdContainer.read(coreStateSyncProvider).rejected, isFalse);
+        expect(thirdContainer.read(patchClashConfigProvider).mode, Mode.rule);
+        expect(thirdContainer.read(patchClashConfigProvider).allowLan, isFalse);
         debouncer.cancel(FunctionTag.updateConfig);
         debouncer.cancel(FunctionTag.updateGroups);
 
