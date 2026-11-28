@@ -204,9 +204,7 @@ List<Step> planBuild(
       ),
     );
   }
-  if (pinnedBundlePath(context) case final bundle?) {
-    steps.add(verifyTsnetPin(context.root, bundle, os: context.os));
-  }
+  if (verifyTsnetPin(context) case final task?) steps.add(task);
   return steps;
 }
 

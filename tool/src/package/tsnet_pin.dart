@@ -12,37 +12,24 @@ import 'macos.dart';
 import 'steps.dart';
 import 'windows.dart';
 
-/// Every desktop Core pins the library beside it. The macOS bundle is found
-/// once flutter has built it.
-String Function()? pinnedBundlePath(PackageContext context) =>
-    switch (context.os) {
-      ReleaseOs.linux => () => linuxBundlePath(context),
-      ReleaseOs.windows => () => windowsBundlePath(context),
-      ReleaseOs.macos => () => p.join(
-        macosAppPath(context),
-        'Contents',
-        'MacOS',
-      ),
-      _ => null,
-    };
-
-Task verifyTsnetPin(
-  String root,
-  String Function() bundlePath, {
-  required ReleaseOs os,
-}) {
-  final config = loadYaml(
-    File(p.join(root, 'build_config.yaml')).readAsStringSync(),
-  );
-  final core =
-      '${(config as YamlMap)['core_name'] ?? 'FlClashCore'}${os == ReleaseOs.windows ? '.exe' : ''}';
-  final library = switch (os) {
-    ReleaseOs.windows => 'concord_tsnet.dll',
-    ReleaseOs.macos => 'libconcord_tsnet.dylib',
-    _ => 'libconcord_tsnet.so',
+Task? verifyTsnetPin(PackageContext context) {
+  final (library, extension) = switch (context.os) {
+    ReleaseOs.linux => ('libconcord_tsnet.so', ''),
+    ReleaseOs.windows => ('concord_tsnet.dll', '.exe'),
+    ReleaseOs.macos => ('libconcord_tsnet.dylib', ''),
+    _ => (null, ''),
   };
+  if (library == null) return null;
+  final config = loadYaml(
+    File(p.join(context.root, 'build_config.yaml')).readAsStringSync(),
+  );
+  final core = '${(config as YamlMap)['core_name'] ?? 'FlClashCore'}$extension';
   return Task('check that $core pins the $library beside it', () async {
-    final bundle = bundlePath();
+    final bundle = switch (context.os) {
+      ReleaseOs.windows => windowsBundlePath(context),
+      ReleaseOs.macos => p.join(macosAppPath(context), 'Contents', 'MacOS'),
+      _ => linuxBundlePath(context),
+    };
     final hash = unpinnedHash(
       core: File(p.join(bundle, core)).readAsBytesSync(),
       library: File(p.join(bundle, library)).readAsBytesSync(),
