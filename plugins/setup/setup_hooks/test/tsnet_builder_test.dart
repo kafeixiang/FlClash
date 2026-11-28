@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:setup_hooks/src/build_cache.dart';
 import 'package:setup_hooks/src/error.dart';
 import 'package:setup_hooks/src/options.dart';
@@ -30,6 +31,45 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('only a macOS library is signed, before the Core pins it', () async {
+    final root = Directory.systemTemp.createTempSync('setup_tsnet_');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final config = BuildConfig.load(rootDir: root.path);
+    File(
+        p.join(
+          root.path,
+          config.concordDir,
+          'crates',
+          'tsnet',
+          'go',
+          'build.sh',
+        ),
+      )
+      ..createSync(recursive: true)
+      ..writeAsStringSync('');
+    Future<List<String>> ran(Target target) async {
+      final commands = <String>[];
+      await TsnetBuilder(
+        rootDir: root.path,
+        config: config,
+        cache: BuildCache(rootDir: root.path),
+        notice: BuildNotice(),
+        run: (executable, arguments, {workingDirectory, environment}) async {
+          commands.add(executable);
+          if (executable == 'sh') {
+            File(
+              p.join(arguments[3], tsnetLibraryName(target)),
+            ).writeAsStringSync('library');
+          }
+        },
+      ).build(target);
+      return commands;
+    }
+
+    expect(await ran(Target.macosArm64), ['sh', 'codesign']);
+    expect(await ran(Target.linuxAmd64), ['sh']);
   });
 
   test('each target builds the library its Core looks for', () {
