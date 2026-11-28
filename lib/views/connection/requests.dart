@@ -6,13 +6,12 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/features.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
-import 'package:fl_clash/state.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'connection_poller.dart';
 import 'http_capture.dart';
+import 'requests_connections.dart';
 import 'requests_detail_pane.dart';
 
 export 'requests_detail_pane.dart' show RequestsSegment;
@@ -47,11 +46,8 @@ class _RequestsViewState extends ConsumerState<RequestsView>
         ActivePollingMixin<RequestsView>,
         RouteMotionHoldMixin<RequestsView>,
         ConnectionCountersMixin<RequestsView> {
-  final _rows = ConnectionRows();
+  late final ConnectionsSegmentController _connections;
   var _query = '';
-  var _rowsQuery = '';
-  final _filters = connectionFilters();
-  final _selected = ValueNotifier<int?>(null);
   late var _segment = widget.segment;
 
   /// Each segment shown so far, kept as it was left while another shows.
@@ -75,31 +71,26 @@ class _RequestsViewState extends ConsumerState<RequestsView>
 
   /// Whether the detail stands beside the list rather than in a sheet.
   var _split = false;
-  late final _menuActions = TrackerMenuActions(
-    close: _closeConnection,
-    onlyApp: _onlyApp,
-    hideHost: _hideHost,
-  );
-  final _poller = ConnectionPoller();
 
   CoreController get _core => ref.read(coreHandlerProvider);
 
   /// The dashboard's sheet can show over this page, each refreshing its own.
-  late final _refreshTag = (FunctionTag.requests, this);
   late final _dnsRefreshTag = (FunctionTag.dnsQueries, this);
 
   @override
   void initState() {
     super.initState();
-    _rows
-      ..addListener(_offerCounts)
-      ..addListener(_dropGone);
+    _connections = ConnectionsSegmentController(
+      ref: ref,
+      initialStatus: widget.status,
+      connectionsReader: widget.connectionsReader,
+      isMounted: () => mounted,
+      isShowing: () => _segment == RequestsSegment.connections,
+      updateWhenRouteSettled: updateWhenRouteSettled,
+      onSelectionGone: _closeSheet,
+    );
     _dnsFeed.addListener(_offerDns);
     _httpFeed.addListener(_offerHttp);
-    _filters
-      ..addListener(_showWhere)
-      ..status = widget.status;
-    _follow();
     if (_segment == RequestsSegment.http &&
         !_showsHttp(ref.read(patchClashConfigProvider))) {
       _segment = RequestsSegment.connections;
@@ -108,13 +99,6 @@ class _RequestsViewState extends ConsumerState<RequestsView>
       if (!shows && _segment == RequestsSegment.http) {
         _setSegment(RequestsSegment.connections);
       }
-    });
-    ref.listenManual(requestsProvider.select((state) => state.revision), (
-      _,
-      _,
-    ) {
-      _dropGone();
-      _scheduleRefresh();
     });
     ref.listenManual(patchClashConfigProvider.select(httpCapturing), (
       _,
@@ -184,16 +168,13 @@ class _RequestsViewState extends ConsumerState<RequestsView>
 
   @override
   void dispose() {
-    throttler.cancel(_refreshTag);
     throttler.cancel(_dnsRefreshTag);
     for (final controller in _scrollControllers.values) {
       if (controller != widget.scrollController) {
         controller.dispose();
       }
     }
-    _rows.dispose();
-    _filters.dispose();
-    _selected.dispose();
+    _connections.dispose();
     _dnsFeed.dispose();
     _dnsFilters.dispose();
     _dnsSelected.dispose();
@@ -212,7 +193,7 @@ class _RequestsViewState extends ConsumerState<RequestsView>
   @override
   Future<void> poll(PollGuard isCurrent) async {
     await Future.wait([
-      _readConnections(),
+      _connections.poll(),
       if (_segment == RequestsSegment.http) _readHttp(),
     ]);
   }
@@ -246,62 +227,6 @@ class _RequestsViewState extends ConsumerState<RequestsView>
     }
   }
 
-  Future<void> _readConnections() => _poller.read(
-    ref,
-    reader: widget.connectionsReader,
-    mounted: () => mounted,
-  );
-
-  void _scheduleRefresh() {
-    throttler.call(_refreshTag, () {
-      if (!mounted) {
-        return;
-      }
-      updateWhenRouteSettled(() {
-        if (_segment != RequestsSegment.connections) {
-          _behind.add(RequestsSegment.connections);
-          return;
-        }
-        _rows.update(ref.read(requestsProvider));
-      });
-    }, duration: renderThrottleDuration);
-  }
-
-  void _follow() => _rows.follow(ref.read(requestsProvider));
-
-  void _offerCounts() => _filters.offerCounts(_rows.counts, () => _rows.held);
-
-  void _showWhere() {
-    _rowsQuery = _query;
-    final searched = trackerInfoQueryMatcher(_query);
-    final filtered = _filters.shows;
-    _rows.showWhere(
-      searched == null
-          ? filtered
-          : filtered == null
-          ? searched
-          : (trackerInfo) => searched(trackerInfo) && filtered(trackerInfo),
-      repeatKeyOf: _filters.mergesRepeats ? trackerRepeatKeyOf : null,
-    );
-  }
-
-  Future<void> _close(Future<void> Function() close) async {
-    await globalState.safeRun(close, title: 'close connections');
-    if (mounted) {
-      await _readConnections();
-    }
-    if (mounted) {
-      _scheduleRefresh();
-    }
-  }
-
-  String get _detailTitle => _detailTitleOf(context);
-
-  String _detailTitleOf(BuildContext context) {
-    final appLocalizations = context.appLocalizations;
-    return appLocalizations.details(appLocalizations.connection);
-  }
-
   void _setSegment(RequestsSegment segment) {
     if (segment == _segment) {
       return;
@@ -311,20 +236,20 @@ class _RequestsViewState extends ConsumerState<RequestsView>
     _searchShown();
     final behind = _behind.remove(segment);
     switch (segment) {
-      case RequestsSegment.connections when behind:
-        _rows.catchUp(ref.read(requestsProvider));
+      case RequestsSegment.connections:
+        _connections.catchUpIfBehind();
       case RequestsSegment.dns when behind:
         _setDnsQueries(ref.read(dnsQueriesProvider).list);
       case RequestsSegment.http:
         unawaited(_readHttp());
-      case RequestsSegment.connections || RequestsSegment.dns:
+      case RequestsSegment.dns:
         break;
     }
   }
 
   void _openConnection(TrackerInfo trackerInfo) {
     _setSegment(RequestsSegment.connections);
-    _selected.value = trackerInfo.id;
+    _connections.selectId(trackerInfo.id);
   }
 
   void _search(String query) {
@@ -336,9 +261,7 @@ class _RequestsViewState extends ConsumerState<RequestsView>
   void _searchShown() {
     switch (_segment) {
       case RequestsSegment.connections:
-        if (_rowsQuery != _query) {
-          _showWhere();
-        }
+        _connections.search(_query);
       case RequestsSegment.dns:
         _dnsFeed.search(_query);
       case RequestsSegment.http:
@@ -401,14 +324,10 @@ class _RequestsViewState extends ConsumerState<RequestsView>
     );
   }
 
-  /// Beside the list, choosing the selected row again empties the pane.
   void _select(TrackerInfo trackerInfo) {
-    if (_split && _selected.value == trackerInfo.id) {
-      _selected.value = null;
-      return;
+    if (_connections.select(trackerInfo, split: _split)) {
+      _showSelected();
     }
-    _selected.value = trackerInfo.id;
-    _showSelected();
   }
 
   /// The selection of the segment shown, which closing the sheet drops.
@@ -422,12 +341,12 @@ class _RequestsViewState extends ConsumerState<RequestsView>
         _sheet = context;
         return switch (segment) {
           RequestsSegment.connections => TrackerMenuScope(
-            actions: _menuActions,
+            actions: _connections.menuActions,
             child: TrackerClock(
               child: TrackerInfoDetailSheet(
-                selected: _selected,
-                rows: _rows,
-                title: _detailTitle,
+                selected: _connections.selected,
+                rows: _connections.rows,
+                title: connectionDetailTitle(context),
               ),
             ),
           ),
@@ -447,7 +366,7 @@ class _RequestsViewState extends ConsumerState<RequestsView>
 
   void _dropSelectionsBut(RequestsSegment? kept) {
     if (kept != RequestsSegment.connections) {
-      _selected.value = null;
+      _connections.clearSelection();
     }
     if (kept != RequestsSegment.dns) {
       _dnsSelected.value = null;
@@ -458,7 +377,7 @@ class _RequestsViewState extends ConsumerState<RequestsView>
   }
 
   bool get _hasSelection => switch (_segment) {
-    RequestsSegment.connections => _selected.value != null,
+    RequestsSegment.connections => _connections.selected.value != null,
     RequestsSegment.dns => _dnsSelected.value != null,
     RequestsSegment.http => _httpSelected.value != null,
   };
@@ -467,56 +386,6 @@ class _RequestsViewState extends ConsumerState<RequestsView>
     final sheet = _sheet;
     if (sheet != null && sheet.mounted) {
       SheetProvider.of(sheet)?.nestedNavigatorPop?.call();
-    }
-  }
-
-  /// A filtered-out connection stays selected, as the log or the rows still
-  /// hold it.
-  void _dropGone() {
-    final id = _selected.value;
-    if (id != null && _infoOf(id) == null) {
-      _selected.value = null;
-      _closeSheet();
-    }
-  }
-
-  TrackerInfo? _infoOf(int id) =>
-      ref.read(requestsProvider)[id] ?? _rows.heldInfoOf(id);
-
-  void _onlyApp(TrackerInfo trackerInfo) {
-    _filters.only(RecordFacetKind.app, trackerInfo.metadata.process);
-  }
-
-  void _hideHost(TrackerInfo trackerInfo) {
-    final host = trackerInfo.metadata.host;
-    _filters.addCondition(
-      ConnectionCondition(
-        ConnectionField.host,
-        host.isNotEmpty ? host : trackerInfo.title,
-        excludes: true,
-      ),
-    );
-  }
-
-  Future<void> _closeConnection(TrackerInfo trackerInfo) =>
-      _close(() => _core.api.closeConnections(ids: [trackerInfo.id]));
-
-  Future<void> _closeActiveConnections() async {
-    final count = ref.read(requestsProvider).activeCount;
-    if (count == 0) {
-      return;
-    }
-    final appLocalizations = context.appLocalizations;
-    final confirmed = await dialogs.showMessage(
-      title: appLocalizations.closeActiveConnections,
-      message: TextSpan(
-        text: appLocalizations.closeActiveConnectionsTip(count),
-      ),
-      confirmText: appLocalizations.close,
-      destructive: true,
-    );
-    if (confirmed == true && mounted) {
-      await _close(() => _core.api.closeConnections());
     }
   }
 
@@ -542,7 +411,11 @@ class _RequestsViewState extends ConsumerState<RequestsView>
             label: appLocalizations.closeActiveConnections,
             danger: true,
             section: section,
-            onPressed: hasActive ? _closeActiveConnections : null,
+            onPressed: hasActive
+                ? () => _connections.closeActiveConnections(
+                    context.appLocalizations,
+                  )
+                : null,
           ),
         ],
         RequestsSegment.http => const <PopupMenuItem>[],
@@ -576,7 +449,7 @@ class _RequestsViewState extends ConsumerState<RequestsView>
     );
     final mobile = ViewScope.isMobileOf(context);
     return TrackerMenuScope(
-      actions: _menuActions,
+      actions: _connections.menuActions,
       child: TrackerClock(
         child: WidthBuilder(
           builder: (context, width) {
@@ -626,14 +499,9 @@ class _RequestsViewState extends ConsumerState<RequestsView>
         ? widget.scrollController ?? sheetScrollController(context)
         : sheetScrollController(context);
     return switch (segment) {
-      RequestsSegment.connections => TrackerClock(
-        child: RecordFilterScope(
-          onFilter: _filters.add,
-          child: ListenableBuilder(
-            listenable: _rows,
-            builder: (context, _) => _buildBody(context, scrollController),
-          ),
-        ),
+      RequestsSegment.connections => ConnectionsSegmentList(
+        controller: _connections,
+        scrollController: scrollController,
       ),
       RequestsSegment.http => _buildHttp(scrollController),
       RequestsSegment.dns => DnsQueryList(
@@ -673,7 +541,11 @@ class _RequestsViewState extends ConsumerState<RequestsView>
     final mobile = ViewScope.isMobileOf(context);
     final list = mobile
         ? body
-        : TrackerSelection(selected: _selected, onSelect: _select, child: body);
+        : TrackerSelection(
+            selected: _connections.selected,
+            onSelect: _select,
+            child: body,
+          );
     final header = _buildHeader(showsHttp: showsHttp);
     return Scaffold(
       title: PageLabel.requests.label,
@@ -721,11 +593,11 @@ class _RequestsViewState extends ConsumerState<RequestsView>
             Expanded(
               child: RequestsDetailPane(
                 segment: _segment,
-                selected: _selected,
-                rows: _rows,
+                selected: _connections.selected,
+                rows: _connections.rows,
                 dnsSelected: _dnsSelected,
                 httpSelected: _httpSelected,
-                detailTitle: _detailTitle,
+                detailTitle: connectionDetailTitle(context),
                 top: _headerTop,
                 onOpenConnection: _openConnection,
               ),
@@ -762,7 +634,7 @@ class _RequestsViewState extends ConsumerState<RequestsView>
           ),
           switch (_segment) {
             RequestsSegment.connections => ConditionFilterRow(
-              controller: _filters,
+              controller: _connections.filters,
             ),
             RequestsSegment.http => ConditionFilterRow(
               controller: _httpFilters,
@@ -797,35 +669,6 @@ class _RequestsViewState extends ConsumerState<RequestsView>
           emptyDescription: noHost ? appLocalizations.httpCaptureNoHosts : null,
         );
       },
-    );
-  }
-
-  Widget _buildBody(BuildContext context, ScrollController scrollController) {
-    final appLocalizations = context.appLocalizations;
-    return TrackerRepeats(
-      counts: _rows.repeats,
-      child: RecordFeedView<int>(
-        rows: _rows,
-        isEmpty: _rows.shownCount == 0,
-        isSearching:
-            SearchQuery(_query).isNotEmpty || _filters.narrowsPastStatus,
-        nullStatus: NullStatus(
-          label: _filters.status.emptyLabel(appLocalizations),
-          illustration: NullStatusIllustration.connections,
-        ),
-        controller: scrollController,
-        timeAt: (fraction) => _rows.atFraction(fraction)?.start,
-        following: _rows.following,
-        onStopFollowing: () => _rows.following = false,
-        onFollow: _follow,
-        onHover: (hovered) => _rows.hovered = hovered,
-        itemBuilder: trackerInfoRows(
-          _rows,
-          detailTitle: _detailTitleOf(context),
-          onClose: _closeConnection,
-        ),
-        addAutomaticKeepAlives: false,
-      ),
     );
   }
 }

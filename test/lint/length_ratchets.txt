@@ -15,7 +15,6 @@ file-lines lib/ui/icons/app_glyphs.dart 1912
 file-lines lib/ui/scaffold/scaffold.dart 907
 file-lines lib/ui/scaffold/scaffold_search.dart 816
 file-lines lib/views/config/mitm_modules.dart 1364
-file-lines lib/views/connection/requests.dart 839
 file-lines lib/views/dashboard/widgets/connections_table.dart 935
 file-lines lib/views/dashboard/widgets/current_outbound.dart 1068
 file-lines lib/views/dashboard/widgets/service_status.dart 936
