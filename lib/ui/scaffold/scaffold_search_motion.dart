@@ -29,20 +29,6 @@ final _droplet = SpringSimulation(dropletSpring, 0, 1, 0);
 const double _dropletSize = 0.25;
 const _searchSettleDuration = Duration(milliseconds: 450);
 final _searchCurve = SpringCurve(_searchSpring, seconds: 0.45);
-const double _searchFieldGap = 12;
-const double _regularSearchWidth = 280;
-const double _searchBlur = 6;
-
-double _shownAt(double t) => ((t - 0.5) / 0.4).clamp(0.0, 1.0);
-
-Rect _lifted(Rect rect, double lift) {
-  final scale = 1 + lift * ElasticPress.growthOf(rect.longestSide);
-  return Rect.fromCenter(
-    center: rect.center,
-    width: rect.width * scale,
-    height: rect.height * scale,
-  );
-}
 
 class _SearchFrame {
   const _SearchFrame({

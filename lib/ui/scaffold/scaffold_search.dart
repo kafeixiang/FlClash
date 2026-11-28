@@ -1,5 +1,20 @@
 part of 'scaffold.dart';
 
+const double _searchFieldGap = 12;
+const double _regularSearchWidth = 280;
+const double _searchBlur = 6;
+
+double _shownAt(double t) => ((t - 0.5) / 0.4).clamp(0.0, 1.0);
+
+Rect _lifted(Rect rect, double lift) {
+  final scale = 1 + lift * ElasticPress.growthOf(rect.longestSide);
+  return Rect.fromCenter(
+    center: rect.center,
+    width: rect.width * scale,
+    height: rect.height * scale,
+  );
+}
+
 Widget _blurredIn(double opacity, Widget? child) {
   final sigma = _searchBlur * (1 - opacity);
   return Opacity(
