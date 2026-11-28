@@ -13,31 +13,35 @@ import 'steps.dart';
 import 'windows.dart';
 
 Task? verifyTsnetPin(PackageContext context) {
-  final (library, extension) = switch (context.os) {
-    ReleaseOs.linux => ('libconcord_tsnet.so', ''),
-    ReleaseOs.windows => ('concord_tsnet.dll', '.exe'),
-    ReleaseOs.macos => ('libconcord_tsnet.dylib', ''),
-    _ => (null, ''),
+  final spec = switch (context.os) {
+    ReleaseOs.linux => (library: 'libconcord_tsnet.so', extension: ''),
+    ReleaseOs.windows => (library: 'concord_tsnet.dll', extension: '.exe'),
+    ReleaseOs.macos => (library: 'libconcord_tsnet.dylib', extension: ''),
+    ReleaseOs.android => null,
   };
-  if (library == null) return null;
+  if (spec == null) return null;
   final config = loadYaml(
     File(p.join(context.root, 'build_config.yaml')).readAsStringSync(),
   );
-  final core = '${(config as YamlMap)['core_name'] ?? 'FlClashCore'}$extension';
-  return Task('check that $core pins the $library beside it', () async {
+  final core =
+      '${(config as YamlMap)['core_name'] ?? 'FlClashCore'}${spec.extension}';
+  return Task('check that $core pins the ${spec.library} beside it', () async {
     final bundle = switch (context.os) {
       ReleaseOs.windows => windowsBundlePath(context),
       ReleaseOs.macos => p.join(macosAppPath(context), 'Contents', 'MacOS'),
-      _ => linuxBundlePath(context),
+      ReleaseOs.linux => linuxBundlePath(context),
+      ReleaseOs.android => throw StateError(
+        'Android packages do not pin tsnet',
+      ),
     };
     final hash = unpinnedHash(
       core: File(p.join(bundle, core)).readAsBytesSync(),
-      library: File(p.join(bundle, library)).readAsBytesSync(),
+      library: File(p.join(bundle, spec.library)).readAsBytesSync(),
     );
     if (hash != null) {
       throw PackageError(
-        '$core in $bundle does not pin $library (sha256 $hash); the library '
-        'was rebuilt or re-signed after the Core',
+        '$core in $bundle does not pin ${spec.library} (sha256 $hash); '
+        'the library was rebuilt or re-signed after the Core',
       );
     }
   });
