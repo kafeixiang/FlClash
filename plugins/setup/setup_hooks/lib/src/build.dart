@@ -7,6 +7,7 @@ import 'fingerprint.dart';
 import 'options.dart';
 import 'rust_builder.dart';
 import 'target.dart';
+import 'tsnet_builder.dart';
 import 'util.dart';
 
 final _log = Logger('setup_hooks');
@@ -41,7 +42,7 @@ class BuildReport {
       {for (final output in outputs) p.dirname(output)}.toList()..sort();
 }
 
-/// The Helper embeds the Core's SHA256, so the Core is built first.
+/// The Core pins the library's final bytes as the Helper pins the Core's.
 Future<BuildReport> buildPlatform(BuildRequest request) async {
   final stopwatch = Stopwatch()..start();
   final target = request.target;
@@ -54,16 +55,23 @@ Future<BuildReport> buildPlatform(BuildRequest request) async {
     final dir => collectPackageInputs(dir),
   };
 
-  final core = await ConcordBuilder(
+  final tsnet = await TsnetBuilder(
     rootDir: rootDir,
     config: config,
     cache: cache,
     notice: notice,
     harnessInputs: harnessInputs,
   ).build(target);
+  final core = await ConcordBuilder(
+    rootDir: rootDir,
+    config: config,
+    cache: cache,
+    notice: notice,
+    harnessInputs: harnessInputs,
+  ).build(target, tsnetSha256: await calcSha256(tsnet.primaryOutput));
   if (!target.hasHelper) {
     _log.info('Done in ${stopwatch.elapsed}: ${core.primaryOutput}');
-    return _report([core]);
+    return _report([tsnet, core]);
   }
 
   final coreSha256 = await calcSha256(core.primaryOutput);
@@ -86,7 +94,7 @@ Future<BuildReport> buildPlatform(BuildRequest request) async {
     'Done in ${stopwatch.elapsed}: ${core.primaryOutput}, '
     '${helper.primaryOutput}',
   );
-  return _report([core, helper], extraOutputs: [manifestPath]);
+  return _report([tsnet, core, helper], extraOutputs: [manifestPath]);
 }
 
 BuildReport _report(

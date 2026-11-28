@@ -114,7 +114,7 @@ install(PROGRAMS
   "${CORE_ARTIFACTS_DIR}/FlClashHelperService"
   DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
-install(FILES "${CORE_ARTIFACTS_DIR}/manifest.json"
+install(FILES "${CORE_ARTIFACTS_DIR}/manifest.json" "${CORE_ARTIFACTS_DIR}/libconcord_tsnet.so"
   DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 

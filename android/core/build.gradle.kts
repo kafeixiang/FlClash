@@ -48,13 +48,14 @@ class CargoAbi(
     val triple: String,
     val abi: String,
     val clangPrefix: String,
+    val goarch: String,
 )
 
 val cargoAbiByPlatform =
     linkedMapOf(
-        "android-arm" to CargoAbi("armv7-linux-androideabi", "armeabi-v7a", "armv7a-linux-androideabi"),
-        "android-arm64" to CargoAbi("aarch64-linux-android", "arm64-v8a", "aarch64-linux-android"),
-        "android-x64" to CargoAbi("x86_64-linux-android", "x86_64", "x86_64-linux-android"),
+        "android-arm" to CargoAbi("armv7-linux-androideabi", "armeabi-v7a", "armv7a-linux-androideabi", "arm"),
+        "android-arm64" to CargoAbi("aarch64-linux-android", "arm64-v8a", "aarch64-linux-android", "arm64"),
+        "android-x64" to CargoAbi("x86_64-linux-android", "x86_64", "x86_64-linux-android", "amd64"),
     )
 
 val cargoAbis =
@@ -63,20 +64,44 @@ val cargoAbis =
         ?.map { cargoAbiByPlatform[it.trim()] ?: throw GradleException("No Core for Flutter target platform $it") }
         ?: cargoAbiByPlatform.values.toList()
 
+fun toolPath(
+    tool: String,
+    extraDirectories: List<String>,
+    missing: String,
+) = providers.provider {
+    val name = if (isWindows) "$tool.exe" else tool
+    val searchPath = System.getenv("PATH").orEmpty().split(File.pathSeparator) + extraDirectories
+    searchPath
+        .filter { it.isNotEmpty() }
+        .map { File(it, name) }
+        .firstOrNull { it.canExecute() }
+        ?.path
+        ?: throw GradleException(missing)
+}
+
+val home: String = System.getProperty("user.home")
+
 val cargoExecutablePath =
-    providers.provider {
-        val name = if (isWindows) "cargo.exe" else "cargo"
-        val home = System.getProperty("user.home")
-        val searchPath =
-            System.getenv("PATH").orEmpty().split(File.pathSeparator) +
-                listOf("$home/.cargo/bin", "/opt/homebrew/bin", "/usr/local/bin")
-        searchPath
-            .filter { it.isNotEmpty() }
-            .map { File(it, name) }
-            .firstOrNull { it.canExecute() }
-            ?.path
-            ?: throw GradleException("The Android Core is built with cargo, which needs Rust on PATH")
-    }
+    toolPath(
+        "cargo",
+        listOf("$home/.cargo/bin", "/opt/homebrew/bin", "/usr/local/bin"),
+        "The Android Core is built with cargo, which needs Rust on PATH",
+    )
+
+val goExecutablePath =
+    toolPath(
+        "go",
+        listOf("/opt/homebrew/bin", "/usr/local/go/bin", "/usr/local/bin"),
+        "The Tailscale library in the Android Core is built with Go, which needs Go on PATH",
+    )
+
+// An object, not a script function: a task class that calls a script function becomes an inner
+// class, which Gradle cannot instantiate.
+object Ndk {
+    fun bin(ndk: File): File =
+        ndk.resolve("toolchains/llvm/prebuilt").listFiles()?.firstOrNull { it.isDirectory }?.resolve("bin")
+            ?: throw GradleException("The NDK at $ndk has no prebuilt toolchain")
+}
 
 abstract class CargoBuild : DefaultTask() {
     @get:Inject
@@ -125,10 +150,8 @@ abstract class CargoBuild : DefaultTask() {
     @TaskAction
     fun build() {
         val ndk = ndkDirectory.get().asFile
-        val host =
-            ndk.resolve("toolchains/llvm/prebuilt").listFiles()?.firstOrNull { it.isDirectory }
-                ?: throw GradleException("The NDK at $ndk has no prebuilt toolchain")
-        val bin = host.resolve("bin")
+        val bin = Ndk.bin(ndk)
+        val host = bin.parentFile
         val api = androidApi.get()
         val output = outputDirectory.get().asFile
         output.deleteRecursively()
@@ -225,12 +248,80 @@ abstract class CargoBuild : DefaultTask() {
     }
 }
 
+/** Builds the Tailscale library Concord loads on demand, with the script Concord keeps beside it. */
+abstract class TsnetBuild : DefaultTask() {
+    @get:Inject
+    abstract val execOperations: ExecOperations
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:Internal
+    abstract val library: DirectoryProperty
+
+    @get:Internal
+    abstract val goExecutable: Property<String>
+
+    @get:Input
+    abstract val goarches: ListProperty<String>
+
+    @get:Input
+    abstract val abis: ListProperty<String>
+
+    @get:Input
+    abstract val clangPrefixes: ListProperty<String>
+
+    @get:Input
+    abstract val androidApi: Property<Int>
+
+    @get:Internal
+    abstract val ndkDirectory: DirectoryProperty
+
+    @get:Input
+    abstract val ndkVersion: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun build() {
+        val bin = Ndk.bin(ndkDirectory.get().asFile)
+        val output = outputDirectory.get().asFile
+        output.deleteRecursively()
+        abis.get().forEachIndexed { index, abi ->
+            execOperations.exec {
+                environment("GO", goExecutable.get())
+                environment("CC", bin.resolve("${clangPrefixes.get()[index]}${androidApi.get()}-clang").path)
+                environment("GOARM", "7")
+                commandLine("sh", library.get().file("build.sh").asFile.path, "android", goarches.get()[index], output.resolve(abi).path)
+            }
+        }
+    }
+}
+
+val concordWorkspace =
+    buildConfig.map { config ->
+        rootProject.layout.projectDirectory.dir("..").asFile.resolve(config["concord_dir"] ?: "concord")
+    }
+
+val tsnetLibrary =
+    tasks.register<TsnetBuild>("tsnetLibrary") {
+        val directory = concordWorkspace.map { it.resolve("crates/tsnet/go") }
+        sources.from(directory.map { fileTree(it) })
+        library.set(layout.dir(directory))
+        goExecutable.set(goExecutablePath)
+        goarches.set(cargoAbis.map { it.goarch })
+        abis.set(cargoAbis.map { it.abi })
+        clangPrefixes.set(cargoAbis.map { it.clangPrefix })
+        androidApi.set(libs.versions.minSdk.get().toInt())
+        ndkDirectory.set(androidComponents.sdkComponents.ndkDirectory)
+        ndkVersion.set(libs.versions.ndkVersion)
+        outputDirectory.set(layout.buildDirectory.dir("tsnet/jniLibs"))
+    }
+
 val cargoCore =
     tasks.register<CargoBuild>("cargoCore") {
-        val concordWorkspace =
-            buildConfig.map { config ->
-                rootProject.layout.projectDirectory.dir("..").asFile.resolve(config["concord_dir"] ?: "concord")
-            }
         sources.from(concordWorkspace.map { fileTree(it) { exclude("target/**") } })
         sources.from(fileTree("jni") { exclude("target/**") })
         workspace.set(layout.dir(concordWorkspace))
@@ -250,6 +341,7 @@ val cargoCore =
 androidComponents {
     onVariants { variant ->
         variant.sources.jniLibs?.addGeneratedSourceDirectory(cargoCore, CargoBuild::outputDirectory)
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(tsnetLibrary, TsnetBuild::outputDirectory)
     }
 }
 

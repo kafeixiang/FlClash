@@ -14,6 +14,7 @@ import 'src/package/manifest.dart';
 import 'src/package/release_contract.dart';
 import 'src/package/steps.dart';
 import 'src/package/tools.dart';
+import 'src/package/tsnet_pin.dart';
 import 'src/package/version.dart';
 import 'src/package/windows.dart';
 
@@ -202,6 +203,9 @@ List<Step> planBuild(
         workingDirectory: context.root,
       ),
     );
+  }
+  if (pinnedBundlePath(context) case final bundle?) {
+    steps.add(verifyTsnetPin(context.root, bundle, os: context.os));
   }
   return steps;
 }

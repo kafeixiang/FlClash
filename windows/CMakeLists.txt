@@ -124,6 +124,7 @@ install(FILES
   "${CORE_ARTIFACTS_DIR}/FlClashCore.exe"
   "${CORE_ARTIFACTS_DIR}/FlClashHelperService.exe"
   "${CORE_ARTIFACTS_DIR}/manifest.json"
+  "${CORE_ARTIFACTS_DIR}/concord_tsnet.dll"
   DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 

@@ -13,6 +13,9 @@ import 'util.dart';
 
 final _log = Logger('concord_builder');
 
+/// The deployment target of macos/Runner.xcodeproj, for everything the Core loads.
+const macosDeploymentTarget = '12.0';
+
 class ConcordBuilder {
   ConcordBuilder({
     required this.rootDir,
@@ -36,15 +39,15 @@ class ConcordBuilder {
 
   static const _binary = 'concord';
 
-  static const _macosDeploymentTarget = '12.0';
-
   String get _workspace => p.join(rootDir, config.concordDir);
 
   String get _targetDir => cargoTargetDir(_workspace, _environment);
 
   String get _infoPlistPath => p.join(cache.cacheDir, 'core-info.plist');
 
-  Future<BuildExecution> build(Target target) async {
+  /// [tsnetSha256] pins the Tailscale library the Core will load, as the
+  /// Helper pins the Core.
+  Future<BuildExecution> build(Target target, {String? tsnetSha256}) async {
     final destDir = p.join(rootDir, config.outputDir, target.platformDir);
     ensureDir(destDir);
     final destPath = p.join(
@@ -52,7 +55,7 @@ class ConcordBuilder {
       '${config.coreName}${target.executableExtension}',
     );
     final args = _buildArguments(target);
-    final env = _buildEnvironment(target);
+    final env = _buildEnvironment(target, tsnetSha256);
     return cache.run(
       key: '${target.platformDir}-${target.goarch}-core',
       fingerprint: () => _calculateFingerprint(target, args, env),
@@ -88,13 +91,14 @@ class ConcordBuilder {
     );
   }
 
-  Map<String, String> _buildEnvironment(Target target) => {
+  Map<String, String> _buildEnvironment(Target target, String? tsnetSha256) => {
     ...trimmedPathEnvironment(
       checkoutDir: rootDir,
       toolchainDir: _workspace,
       targetTriple: target.rustTriple,
     ),
     'CONCORD_PRODUCT_NAME': config.productName,
+    'CONCORD_TSNET_SHA256': ?tsnetSha256,
     if (target.goos == 'darwin') ..._macosEnvironment(),
   };
 
@@ -107,7 +111,7 @@ class ConcordBuilder {
     ], workingDirectory: _workspace);
     return {
       'SDKROOT': (sdk.stdout as String).trim(),
-      'MACOSX_DEPLOYMENT_TARGET': _macosDeploymentTarget,
+      'MACOSX_DEPLOYMENT_TARGET': macosDeploymentTarget,
     };
   }
 

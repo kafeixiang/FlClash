@@ -1737,16 +1737,24 @@ What the hook protocol forces:
 - The runner discards hook output on success, even under `-v`, so the hook mirrors it into
   `.dart_tool/setup_build_cache/hook.log` (rotated at 512 KB), one `===` header per invocation.
 
-Platform projects copy the artifacts out of `libclash/`; application code must not import `plugins/setup`:
+Platform projects copy the artifacts out of `libclash/`; application code must not import `plugins/setup`. Every
+desktop platform also gets Concord's Tailscale library (`libconcord_tsnet.dylib`, `libconcord_tsnet.so`,
+`concord_tsnet.dll`), built first with `concord/crates/tsnet/go/build.sh` because the Core compiles in its SHA-256
+(`CONCORD_TSNET_SHA256`) and loads it only when the bytes match; packaging checks the bundled Core still names the
+bundled library's hash:
 
 - Android: nothing. The hook returns without building, because the `:core` Gradle module builds every ABI of
-  `libconcord.so` and `libcore_jni.so` in one `cargoCore` task.
-- macOS: a standalone `FlClashCore`. `Release.xcconfig` pins release and profile `ARCHS` to the host because
+  `libconcord.so` and `libcore_jni.so` in one `cargoCore` task, and the Tailscale library per ABI in `tsnetLibrary`,
+  unpinned: the APK signature and the app-private library directory protect it.
+- macOS: a standalone `FlClashCore` and the library, both in `Contents/MacOS`. The hook signs the library ad hoc
+  before hashing it, and `Copy Core` copies it without re-signing, so the bytes the Core pins are the ones it loads
+  when TUN mode makes it setuid root. `Release.xcconfig` pins release and profile `ARCHS` to the host because
   flutter_tools otherwise builds a universal binary and every artifact ships one slice; the hook skips a non-host slice
   for the same reason. The `Stage Core` phase copies the Core after the hook may have rewritten it and fails when it is
-  missing or lacks a slice for `ARCHS`, so a skipped hook cannot stage a stale Core silently.
-- Linux and Windows: `FlClashCore`, the Rust `FlClashHelperService`, and a `manifest.json` holding `coreSha256`; the
-  Core builds first because the Helper embeds its hash. The CMake `install` rules copy them, and the Windows bundle
+  missing or lacks a slice for `ARCHS`, so a skipped hook cannot stage a stale Core silently; it stages the library
+  the same way.
+- Linux and Windows: `FlClashCore`, the library, the Rust `FlClashHelperService`, and a `manifest.json` holding
+  `coreSha256`; the Core builds before the Helper because the Helper embeds its hash. The CMake `install` rules copy them, and the Windows bundle
   places `manifest.json` beside the executable. A Helper running from a Debug build keeps its exe open and the install
   fails behind an opaque `MSB3073`, so `windows/CMakeLists.txt` stops it from an `install(CODE)` step for the `Debug`
   configuration only, and only when the staged Helper differs from the installed one; that step is where the
@@ -2279,7 +2287,9 @@ A setuid Core is a root process for whoever gives it an address to dial (`argv[1
 execute it: macOS runs `chown root:admin` and `chmod 4750` (and refuses an account outside the `admin` group, which
 could not run the result), and a Linux host without systemd hands it to the primary group of the user that
 `PKEXEC_UID` or `SUDO_UID` names. `System.isPrivilegedStatOutput` reads a Core that others can execute as unauthorized, so one that an earlier
-version marked `+sx` is re-authorized on the next TUN enable.
+version marked `+sx` is re-authorized on the next TUN enable. Such a Core also loads Concord's Tailscale library
+from beside it, a file the installing user can replace, so it loads the library only when the bytes match the SHA-256
+it was built with, and from a copy staged in its effective user's own temporary directory, not the caller's `TMPDIR`.
 
 In every Flutter build mode `/start` opens the fixed Core executable beside the Helper without write/delete sharing,
 validates it against the SHA256 embedded only in the Helper, and keeps that handle open through process creation.

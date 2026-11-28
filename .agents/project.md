@@ -31,7 +31,13 @@ rebased then; until that happens there is nothing to port between the two.
 
 ## Build Dependencies
 
-Builds need Flutter and `cargo` with the toolchain pinned in `concord/rust-toolchain.toml`; they need no Go toolchain.
+Builds need Flutter and `cargo` with the toolchain pinned in `concord/rust-toolchain.toml`. Desktop and Android
+builds also build Concord's Tailscale library with `concord/crates/tsnet/go/build.sh`, which needs exactly the Go
+release named on that directory's `go.mod` `toolchain` line, found on PATH, and cgo's C compiler for the target:
+`clang` on macOS, `cc` on Linux, MinGW `gcc` on Windows x64, and llvm-mingw's `aarch64-w64-mingw32-clang` on
+Windows arm64, which must come after LLVM's `bin` on PATH or bindgen picks up its headers. Android uses the NDK's
+clang. Build hooks see only the environment Flutter's hooks runner passes through, so neither the Go binary nor the
+compiler can be named by a variable.
 
 ## Forked Dependencies
 
