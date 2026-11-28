@@ -400,12 +400,10 @@ adding a top-level directory under `lib/` means adding its floor in the same cha
 the coverage the directory actually has; the point is to stop a slide, not to backfill tests before the directory can
 land.
 
-Prefer `coreHandlerProvider.overrideWithValue(CoreController.scoped(fake))` over `CoreController.test(fake)` in new and
-touched tests. `CoreController.test` claims the process-wide singleton, which makes a global read and a provider read
-resolve to the same fake, so it cannot fail on a call site that still reaches for the global. A test that does claim
-the singleton calls `CoreController.resetInstance()` in `tearDown`. It also only reaches the global `coreController`
-when nothing has read it yet: that is a top-level `final`, bound to whichever instance existed at the first read, which
-in a shared isolate is another file's.
+Inject a fake `CoreController` in tests with `coreHandlerProvider.overrideWithValue(CoreController.scoped(fake))`.
+`CoreController.scoped` never claims the process-wide singleton, so each `ProviderContainer` stays isolated in a shared
+isolate and any call site that still reaches the global `coreController` fails instead of silently reading another
+test's fake.
 
 MITM sources, tests and fixtures name only reserved hosts (`a.test`, `example.com`) and neutral samples written for the
 test, never a published third-party module or a real app's ad or tracking endpoint; `test/lint/mitm_fixtures_test.dart`

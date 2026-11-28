@@ -65,9 +65,8 @@ class _AccessViewState extends ConsumerState<AccessView>
 
   Future<void> _handleGrantInstalledAppsPermission() async {
     final appLocalizations = context.appLocalizations;
-    final granted = await ref
-        .read(systemActionProvider.notifier)
-        .requestInstalledAppsPermission();
+    final systemAction = ref.read(systemActionProvider.notifier);
+    final granted = await systemAction.requestInstalledAppsPermission();
     if (!mounted) {
       return;
     }
@@ -79,7 +78,7 @@ class _AccessViewState extends ConsumerState<AccessView>
         confirmText: appLocalizations.settings,
       );
       if (res == true) {
-        await ref.read(systemActionProvider.notifier).openAppSettings();
+        await systemAction.openAppSettings();
       }
       return;
     }

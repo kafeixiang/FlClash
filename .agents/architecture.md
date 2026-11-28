@@ -462,7 +462,7 @@ a MITM module waiting for consent, config warnings; `liveStatusSources` in `live
 deck of them in `live_status_deck.dart`. The deck takes an alert's scrim and motion through
 `AlertMotionRouteMixin.scaleOrigin`; its front card sits where a phone's alert sits, or under the bar at the right edge
 on a desktop, and a card with a list opens it in place while the rest of the deck steps away. A Core in its own process
-(`coreLib == null`) adds its starting and running phases; an in-app Core only ever shows having stopped:
+(`separateCoreProvider`) adds its starting and running phases; an in-app Core only ever shows having stopped:
 
 - `coreStatusProvider` remains authoritative. `heldCoreStatusProvider` (`HeldCoreStatus` in
   `lib/providers/state/system.dart`) wraps it in a shared display-only hold so a fast `connecting -> connected` transition
@@ -1358,11 +1358,8 @@ tearDown to put it back.
 `CoreController get _core => ref.read(coreHandlerProvider)`.
 
 Tests override it with `coreHandlerProvider.overrideWithValue(CoreController.scoped(fake))`,
-which does not claim the singleton. `CoreController.test` does claim it, and is
-only for tests that have not moved yet. Prefer the scoped override even when a
-test passes either way: a test that claims the singleton makes the global and the
-provider resolve to the same fake, so it cannot tell a provider read from a
-leftover global read, and a half-migrated call site stays green.
+which does not claim the singleton, so each `ProviderContainer` stays isolated and a
+leftover global read fails instead of resolving to the same fake.
 
 One deliberate exception: `globalState` owns the `ProviderContainer`, so it cannot
 itself live in one. Code without a `Ref` reaches providers through
@@ -1378,9 +1375,11 @@ path that never validates never resolves the controller.
 
 The UI layer must not reach a process-wide singleton directly.
 `test/lint/ui_layer_singleton_test.dart` scans `lib/ui`, `lib/views`, `lib/widgets`,
-`lib/pages` and `lib/features` for `globalState.container` and the bare
-`coreController` global and fails the run on either. Widgets that need Core hold
-`CoreController get _core => ref.read(coreHandlerProvider)`.
+`lib/pages` and `lib/features` for `globalState.container`, the bare `coreController`
+and `coreLib` globals, and direct imports of `lib/plugins/app.dart`, failing the run
+on any match. Widgets reach Core through `coreHandlerProvider` / `separateCoreProvider`
+(typically `CoreController get _core => ref.read(coreHandlerProvider)`) and Android
+app plugin methods through `systemActionProvider`.
 
 `globalState.measure` and `globalState.theme` stay global on purpose. Both are
 context-derived caches assigned by `ThemeManager`, and tests already scope them by
@@ -1621,7 +1620,7 @@ updating both this diagram and that test.
 
 ## Core Controller and Actions
 
-`lib/core/controller.dart` (`CoreController`) is a singleton facade over `CoreBackend`. Public methods delegate to its `CoreApi`, over the Android service channel (`CoreLib`) or the desktop socket (`CoreService`). It has an `@visibleForTesting` constructor and `resetInstance()` for test injection.
+`lib/core/controller.dart` (`CoreController`) is a singleton facade over `CoreBackend`. Public methods delegate to its `CoreApi`, over the Android service channel (`CoreLib`) or the desktop socket (`CoreService`). It has an `@visibleForTesting` `CoreController.scoped` constructor for test injection via `coreHandlerProvider`.
 
 Wire types become app models only through the functions of `lib/core/api/mapping.dart` (`ModelApi` and `CoreController`
 call them and define none), and app models become wire arguments there too (`configPatchOf`, `coreOptionsArgOf`);

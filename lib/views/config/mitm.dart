@@ -164,6 +164,7 @@ class _MitmOptionsViewState extends ConsumerState<MitmOptionsView>
     MitmCertificate certificate,
   ) async {
     final appLocalizations = context.appLocalizations;
+    final systemAction = ref.read(systemActionProvider.notifier);
     final outcome = await globalState.loadingRun<MitmRemoveOutcome?>(
       ref.read(mitmTrustStateProvider.notifier).remove,
       tag: LoadingTag.mitm,
@@ -189,9 +190,7 @@ class _MitmOptionsViewState extends ConsumerState<MitmOptionsView>
           confirmText: appLocalizations.openSettings,
         );
         if (open == true) {
-          await ref
-              .read(systemActionProvider.notifier)
-              .openCertificateSettings(userCredentials: true);
+          await systemAction.openCertificateSettings(userCredentials: true);
         }
       case MitmRemoveOutcome.needsRoot:
         await dialogs.showAlert(
@@ -242,6 +241,7 @@ class _MitmOptionsViewState extends ConsumerState<MitmOptionsView>
     }
     final appLocalizations = context.appLocalizations;
     final trust = ref.read(mitmTrustStateProvider.notifier);
+    final systemAction = ref.read(systemActionProvider.notifier);
     final outcome = await globalState.loadingRun<MitmInstallOutcome?>(
       trust.install,
       tag: LoadingTag.mitm,
@@ -279,9 +279,7 @@ class _MitmOptionsViewState extends ConsumerState<MitmOptionsView>
           confirmText: appLocalizations.openSettings,
         );
         if (open == true) {
-          await ref
-              .read(systemActionProvider.notifier)
-              .openCertificateSettings();
+          await systemAction.openCertificateSettings();
         }
       case MitmInstallOutcome.installed || MitmInstallOutcome.prompted || null:
         break;
@@ -315,6 +313,7 @@ class _MitmOptionsViewState extends ConsumerState<MitmOptionsView>
     required bool canTrust,
   }) async {
     final appLocalizations = context.appLocalizations;
+    final systemAction = ref.read(systemActionProvider.notifier);
     final systemStore =
         ref.read(mitmTrustStateProvider).value?.systemStore == true;
     final res = await dialogs.showMessage(
@@ -355,9 +354,7 @@ class _MitmOptionsViewState extends ConsumerState<MitmOptionsView>
           confirmText: appLocalizations.openSettings,
         );
         if (open == true) {
-          await ref
-              .read(systemActionProvider.notifier)
-              .openCertificateSettings(userCredentials: true);
+          await systemAction.openCertificateSettings(userCredentials: true);
         }
         return;
       }

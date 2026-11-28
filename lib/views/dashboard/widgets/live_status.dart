@@ -186,7 +186,8 @@ class LiveStatusButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final bool isSeparateCore = separateCore ?? ref.watch(separateCoreProvider);
+    final isSeparateCore =
+        separateCore ?? ref.watch<bool>(separateCoreProvider);
     final statuses = watchLiveStatuses(ref, separateCore: isSeparateCore);
     final top = statuses.firstOrNull;
     return FadeScaleBox(

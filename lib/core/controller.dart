@@ -22,17 +22,7 @@ extension type CoreController._(CoreBackend _backend) implements CoreBackend {
   }
 
   @visibleForTesting
-  factory CoreController.test(CoreBackend backend) {
-    return _instance = CoreController._(backend);
-  }
-
-  @visibleForTesting
   CoreController.scoped(this._backend);
-
-  @visibleForTesting
-  static void resetInstance() {
-    _instance = null;
-  }
 
   static Future<void> ensureHomeDir() async {
     final homePath = await appPath.homeDirPath;

@@ -54,6 +54,7 @@ class _OnDemandViewState extends ConsumerState<OnDemandView>
 
   Future<void> _promptLocationSettings() async {
     final appLocalizations = context.appLocalizations;
+    final systemAction = ref.read(systemActionProvider.notifier);
     final needGo = await dialogs.showMessage(
       title: appLocalizations.locationPermissionRequired,
       message: TextSpan(text: appLocalizations.locationPermissionDeniedMessage),
@@ -65,7 +66,7 @@ class _OnDemandViewState extends ConsumerState<OnDemandView>
     if (_isWindows) {
       unawaited(launchUrl(Uri.parse('ms-settings:privacy-location')));
     } else {
-      unawaited(ref.read(systemActionProvider.notifier).openAppSettings());
+      unawaited(systemAction.openAppSettings());
     }
   }
 

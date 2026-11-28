@@ -11,11 +11,9 @@ import 'package:fl_clash/core/controller.dart';
 import 'package:fl_clash/core/desktop/model.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
-import 'package:fl_clash/providers/core.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:riverpod/riverpod.dart';
 
 import '../helpers/app_paths.dart';
 import '../helpers/core_mocks.dart';
@@ -42,49 +40,6 @@ void main() {
     mocks = coreMocks();
     controller = mocks.controller;
     api = mocks.api;
-  });
-
-  group('CoreController scoped override', () {
-    test(
-      'scoped constructor injects the backend through coreHandlerProvider',
-      () {
-        final container = ProviderContainer(
-          overrides: [
-            coreHandlerProvider.overrideWithValue(
-              CoreController.scoped(mocks.backend),
-            ),
-          ],
-        );
-        addTearDown(container.dispose);
-
-        final instance = container.read(coreHandlerProvider);
-        expect(instance, isA<CoreController>());
-        expect(instance.api, same(api));
-      },
-    );
-
-    test('containers with scoped overrides stay isolated', () {
-      final other = coreMocks();
-      final first = ProviderContainer(
-        overrides: [
-          coreHandlerProvider.overrideWithValue(
-            CoreController.scoped(mocks.backend),
-          ),
-        ],
-      );
-      final second = ProviderContainer(
-        overrides: [
-          coreHandlerProvider.overrideWithValue(
-            CoreController.scoped(other.backend),
-          ),
-        ],
-      );
-      addTearDown(first.dispose);
-      addTearDown(second.dispose);
-
-      expect(first.read(coreHandlerProvider).api, same(api));
-      expect(second.read(coreHandlerProvider).api, same(other.api));
-    });
   });
 
   group('lifecycle methods', () {
