@@ -105,6 +105,7 @@ void main() {
   Future<void> pumpRequests(
     WidgetTester tester, {
     Size size = _tableSize,
+    ConnectionStatus status = ConnectionStatus.all,
     Future<List<TrackerInfo>> Function()? connectionsReader,
     bool hotKeys = false,
   }) async {
@@ -115,7 +116,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final app = TestApp(
-      child: RequestsView(connectionsReader: connectionsReader),
+      child: RequestsView(status: status, connectionsReader: connectionsReader),
     );
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -271,6 +272,41 @@ void main() {
     expect(find.text('No matching results'), findsOneWidget);
     expect(find.text('No failed connections'), findsNothing);
 
+    await teardownView(tester);
+  });
+
+  testWidgets('opening on an initial status filters the stored connections '
+      'from the first frame', (tester) async {
+    final active = _tracker(id: 1, host: 'alpha.test');
+    final closed = _tracker(id: 2, host: 'beta.test');
+    final failed = _failed(id: 3, host: 'gamma.test', second: 1);
+    seedRequests([active, closed, failed]);
+    container.read(requestsProvider.notifier).close([2]);
+
+    await pumpRequests(
+      tester,
+      size: _listSize,
+      status: ConnectionStatus.active,
+      connectionsReader: () async => [active],
+    );
+
+    expect(shownStatusText(tester), 'Active 1');
+    expect(targetOf('alpha.test'), findsOneWidget);
+    expect(targetOf('beta.test'), findsNothing);
+    expect(targetOf('gamma.test'), findsNothing);
+    await teardownView(tester);
+
+    await pumpRequests(
+      tester,
+      size: _listSize,
+      status: ConnectionStatus.failed,
+      connectionsReader: () async => [active],
+    );
+
+    expect(shownStatusText(tester), 'Failed 1');
+    expect(targetOf('gamma.test'), findsOneWidget);
+    expect(targetOf('alpha.test'), findsNothing);
+    expect(targetOf('beta.test'), findsNothing);
     await teardownView(tester);
   });
 

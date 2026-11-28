@@ -96,10 +96,10 @@ class _RequestsViewState extends ConsumerState<RequestsView>
       ..addListener(_dropGone);
     _dnsFeed.addListener(_offerDns);
     _httpFeed.addListener(_offerHttp);
-    _follow();
     _filters
-      ..status = widget.status
-      ..addListener(_showWhere);
+      ..addListener(_showWhere)
+      ..status = widget.status;
+    _follow();
     if (_segment == RequestsSegment.http &&
         !_showsHttp(ref.read(patchClashConfigProvider))) {
       _segment = RequestsSegment.connections;
