@@ -6,6 +6,7 @@ import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/views/profiles/custom/groups.dart';
 import 'package:fl_clash/views/profiles/custom/icon.dart';
+import 'package:fl_clash/views/profiles/custom/member_picker.dart';
 import 'package:fl_clash/views/profiles/custom/members.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
@@ -429,10 +430,7 @@ void main() {
         _group(proxies: ['DIRECT'], filter: 'mine'),
         customProxies: const [_home],
       );
-      final picker = find.byWidgetPredicate(
-        (widget) =>
-            widget.runtimeType.toString() == '_MemberPicker<ProxyGroup>',
-      );
+      final picker = find.byType(MemberPicker<ProxyGroup>);
       Finder offered(String name) =>
           find.descendant(of: picker, matching: find.text(name));
 
@@ -512,10 +510,7 @@ void main() {
         _group(proxies: ['DIRECT']),
         customProxies: const [_home],
       );
-      final picker = find.byWidgetPredicate(
-        (widget) =>
-            widget.runtimeType.toString() == '_MemberPicker<ProxyGroup>',
-      );
+      final picker = find.byType(MemberPicker<ProxyGroup>);
       Finder offered(String name) =>
           find.descendant(of: picker, matching: find.text(name));
       Finder listed(String name) => find.descendant(
@@ -585,10 +580,7 @@ void main() {
     ) async {
       final l = currentAppLocalizations;
       container = buildContainer(_group(proxies: ['DIRECT']));
-      final picker = find.byWidgetPredicate(
-        (widget) =>
-            widget.runtimeType.toString() == '_MemberPicker<ProxyGroup>',
-      );
+      final picker = find.byType(MemberPicker<ProxyGroup>);
 
       await pumpGroupSheet(tester);
       await tester.ensureVisible(find.text(l.addNodes));

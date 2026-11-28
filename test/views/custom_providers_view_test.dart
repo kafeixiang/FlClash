@@ -6,6 +6,7 @@ import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
+import 'package:fl_clash/views/profiles/custom/member_picker.dart';
 import 'package:fl_clash/views/profiles/custom/providers.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
@@ -339,11 +340,7 @@ void main() {
       ),
     );
     final l = currentAppLocalizations;
-    final picker = find.byWidgetPredicate(
-      (widget) =>
-          widget.runtimeType.toString() ==
-          '_MemberPicker<ProxyProviderOptions>',
-    );
+    final picker = find.byType(MemberPicker<ProxyProviderOptions>);
 
     await tester.tap(find.byTooltip(l.edit));
     await tester.pumpAndSettle();
