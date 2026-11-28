@@ -131,6 +131,15 @@ class _PendingTurningOff extends _TurningOff {
   }
 }
 
+class _DeletingModule extends MitmModulesAction {
+  final deleted = <int>[];
+
+  @override
+  Future<void> deleteModule(MitmModule module) async {
+    deleted.add(module.id);
+  }
+}
+
 /// Records the URL a module is moved to instead of downloading it.
 class _ChangingUrl extends MitmModulesAction {
   final changed = <String>[];
@@ -1301,6 +1310,7 @@ void main() {
   testWidgets('deletes a module cleanly if its row unmounts during confirm', (
     tester,
   ) async {
+    final action = _DeletingModule();
     final visible = ValueNotifier(true);
     addTearDown(visible.dispose);
     await pump(
@@ -1310,6 +1320,7 @@ void main() {
         builder: (_, shown, _) =>
             shown ? const MitmModulesView() : const SizedBox(),
       ),
+      action: () => action,
     );
     final l10n = currentAppLocalizations;
 
@@ -1324,6 +1335,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect((await stored()).map((module) => module.id), [_local.id]);
+    expect(action.deleted, [_remote.id]);
   });
 }
