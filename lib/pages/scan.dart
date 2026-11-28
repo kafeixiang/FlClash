@@ -319,7 +319,7 @@ class _ScanPageState extends ConsumerState<ScanPage>
                         },
                       ),
                     ),
-                    _buildTopBar(context, glass: glass),
+                    _buildTopBar(glass: glass),
                     Positioned.fromRect(
                       rect: layout.torch,
                       child: TonalButtonTheme(
@@ -337,7 +337,7 @@ class _ScanPageState extends ConsumerState<ScanPage>
     );
   }
 
-  Widget _buildTopBar(BuildContext context, {required bool glass}) {
+  Widget _buildTopBar({required bool glass}) {
     final appLocalizations = context.appLocalizations;
     return Positioned(
       top: 0,
