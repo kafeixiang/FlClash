@@ -119,6 +119,18 @@ class _TurningOff extends MitmModulesAction {
   ) async => _off(module.copyWith(arguments: arguments));
 }
 
+class _PendingTurningOff extends _TurningOff {
+  _PendingTurningOff(this.gate);
+
+  final Completer<void> gate;
+
+  @override
+  Future<MitmModule> updateModule(MitmModule module) async {
+    await gate.future;
+    return super.updateModule(module);
+  }
+}
+
 /// Records the URL a module is moved to instead of downloading it.
 class _ChangingUrl extends MitmModulesAction {
   final changed = <String>[];
@@ -368,6 +380,38 @@ void main() {
       await tester.pumpAndSettle();
 
       await expectAsked(tester);
+    });
+
+    testWidgets('skips asking without throwing if unmounted mid-update', (
+      tester,
+    ) async {
+      final gate = Completer<void>();
+      final visible = ValueNotifier(true);
+      addTearDown(visible.dispose);
+      await pump(
+        tester,
+        ValueListenableBuilder<bool>(
+          valueListenable: visible,
+          builder: (_, shown, _) =>
+              shown ? MitmModuleView(id: _remote.id) : const SizedBox(),
+        ),
+        action: () => _PendingTurningOff(gate),
+      );
+
+      await tester.tap(find.text(currentAppLocalizations.update));
+      await tester.pump();
+      visible.value = false;
+      await tester.pump();
+
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.text(currentAppLocalizations.mitmModuleRiskTitle),
+        findsNothing,
+      );
+      expect((await stored()).first.enabled, isFalse);
     });
 
     testWidgets('asks at once after a new value', (tester) async {
@@ -1252,5 +1296,34 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text(currentAppLocalizations.mitmNewModule), findsOneWidget);
+  });
+
+  testWidgets('deletes a module cleanly if its row unmounts during confirm', (
+    tester,
+  ) async {
+    final visible = ValueNotifier(true);
+    addTearDown(visible.dispose);
+    await pump(
+      tester,
+      ValueListenableBuilder<bool>(
+        valueListenable: visible,
+        builder: (_, shown, _) =>
+            shown ? const MitmModulesView() : const SizedBox(),
+      ),
+    );
+    final l10n = currentAppLocalizations;
+
+    await tester.longPress(find.text('Sample'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.delete));
+    await tester.pumpAndSettle();
+
+    visible.value = false;
+    await tester.pump();
+    await tester.tap(find.text(l10n.delete).last);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect((await stored()).map((module) => module.id), [_local.id]);
   });
 }

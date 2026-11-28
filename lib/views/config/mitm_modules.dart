@@ -44,11 +44,12 @@ class MitmModulesView extends ConsumerWidget {
 
   Future<void> _importFromUrl(BuildContext context, WidgetRef ref) async {
     final appLocalizations = context.appLocalizations;
+    final action = ref.read(mitmModulesActionProvider.notifier);
     final input = await dialogs.showUrlInput(
       title: appLocalizations.importUrl,
       accepts: (value) => mitmModuleUrls(value).isNotEmpty,
     );
-    if (input == null) {
+    if (input == null || !context.mounted) {
       return;
     }
     final modules = ref.read(mitmModulesProvider).value ?? const [];
@@ -63,28 +64,32 @@ class MitmModulesView extends ConsumerWidget {
     }
     for (final url in urls) {
       final added = await globalState.loadingRun(
-        () => ref.read(mitmModulesActionProvider.notifier).addFromUrl(url),
+        () => action.addFromUrl(url),
         title: appLocalizations.importUrl,
         tag: LoadingTag.mitm,
       );
-      await offerMitmModule(ref, added);
+      if (context.mounted) {
+        await offerMitmModule(ref, added);
+      }
     }
   }
 
   Future<void> _importFromFile(BuildContext context, WidgetRef ref) async {
     final appLocalizations = context.appLocalizations;
+    final action = ref.read(mitmModulesActionProvider.notifier);
     final file = await globalState.safeRun(picker.pickerFile);
     if (file == null) {
       return;
     }
     final added = await globalState.loadingRun(
-      () async => ref
-          .read(mitmModulesActionProvider.notifier)
-          .addFromFile(utf8.decode(await file.readBytes()), file.name),
+      () async =>
+          action.addFromFile(utf8.decode(await file.readBytes()), file.name),
       title: appLocalizations.importFile,
       tag: LoadingTag.mitm,
     );
-    await offerMitmModule(ref, added);
+    if (context.mounted) {
+      await offerMitmModule(ref, added);
+    }
   }
 
   @override
@@ -175,6 +180,7 @@ class _MitmModuleRow extends ConsumerWidget {
 
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
     final appLocalizations = context.appLocalizations;
+    final action = ref.read(mitmModulesActionProvider.notifier);
     final res = await dialogs.showMessage(
       title: appLocalizations.tip,
       message: TextSpan(
@@ -186,7 +192,7 @@ class _MitmModuleRow extends ConsumerWidget {
     if (res != true) {
       return;
     }
-    await ref.read(mitmModulesActionProvider.notifier).deleteModule(module);
+    await action.deleteModule(module);
   }
 
   @override

@@ -169,14 +169,13 @@ class MitmModuleView extends ConsumerWidget {
   }
 
   Future<void> _attach(WidgetRef ref, MitmModule module) async {
+    final action = ref.read(mitmModulesActionProvider.notifier);
     final file = await globalState.safeRun(picker.pickerFile);
     if (file == null) {
       return;
     }
     await globalState.loadingRun(
-      () async => ref
-          .read(mitmModulesActionProvider.notifier)
-          .attach(module, file.name, await file.readBytes()),
+      () async => action.attach(module, file.name, await file.readBytes()),
       title: currentAppLocalizations.mitmAddLocalFile,
       tag: LoadingTag.mitm,
     );
@@ -184,6 +183,7 @@ class MitmModuleView extends ConsumerWidget {
 
   Future<void> _detach(WidgetRef ref, MitmModule module, String name) async {
     final appLocalizations = currentAppLocalizations;
+    final action = ref.read(mitmModulesActionProvider.notifier);
     final res = await dialogs.showMessage(
       title: appLocalizations.tip,
       message: TextSpan(text: appLocalizations.deleteTip(name)),
@@ -191,7 +191,7 @@ class MitmModuleView extends ConsumerWidget {
       confirmText: appLocalizations.delete,
     );
     if (res == true) {
-      await ref.read(mitmModulesActionProvider.notifier).detach(module, name);
+      await action.detach(module, name);
     }
   }
 
@@ -229,15 +229,18 @@ class MitmModuleView extends ConsumerWidget {
     final title = argument.label ?? argument.name;
     final value = module.arguments[argument.name] ?? argument.defaultValue;
     Future<void> save(String next) async {
+      final action = ref.read(mitmModulesActionProvider.notifier);
       final changed = await globalState.safeRun(
-        () => ref.read(mitmModulesActionProvider.notifier).setArguments(
-          module,
-          {...module.arguments, argument.name: next},
-        ),
+        () => action.setArguments(module, {
+          ...module.arguments,
+          argument.name: next,
+        }),
         title: module.name,
         silence: false,
       );
-      await offerMitmModule(ref, changed);
+      if (ref.context.mounted) {
+        await offerMitmModule(ref, changed);
+      }
     }
 
     return switch (argument.type) {
@@ -327,11 +330,14 @@ class MitmModuleView extends ConsumerWidget {
     MitmModule module,
   ) => ListItem(
     title: Text(context.appLocalizations.mitmResourcesFetch),
-    onTap: () => globalState.safeRun(
-      () => ref.read(mitmModulesActionProvider.notifier).fetchResources(module),
-      title: module.name,
-      silence: false,
-    ),
+    onTap: () {
+      final action = ref.read(mitmModulesActionProvider.notifier);
+      globalState.safeRun(
+        () => action.fetchResources(module),
+        title: module.name,
+        silence: false,
+      );
+    },
   );
 
   Widget _networkItem(BuildContext context, MitmNetworkChangeState state) {

@@ -70,12 +70,13 @@ class MitmTaskRunning extends ConsumerWidget {
 
 Future<void> _runScript(WidgetRef ref, String name) async {
   final updatingKeys = ref.read(updatingKeysProvider.notifier);
+  final core = ref.read(coreHandlerProvider);
   final key = _runKey(name);
   final operation = updatingKeys.start(key, scope: UpdatingScope.core);
   final MitmScriptOutput? output;
   try {
     output = await globalState.safeRun(
-      () => ref.read(coreHandlerProvider).api.runMitmModule(name),
+      () => core.api.runMitmModule(name),
       title: name,
       silence: false,
     );
@@ -126,21 +127,25 @@ String? _resultText(String result) {
 }
 
 Future<void> updateMitmModule(WidgetRef ref, MitmModule module) async {
+  final action = ref.read(mitmModulesActionProvider.notifier);
   final updated = await globalState.safeRun(
-    () => ref.read(mitmModulesActionProvider.notifier).updateModule(module),
+    () => action.updateModule(module),
     title: module.name,
     silence: false,
   );
-  await offerMitmModule(ref, updated);
+  if (ref.context.mounted) {
+    await offerMitmModule(ref, updated);
+  }
 }
 
 Future<void> editMitmModuleUrl(WidgetRef ref, MitmModule module) async {
   final appLocalizations = currentAppLocalizations;
+  final action = ref.read(mitmModulesActionProvider.notifier);
   final url = await dialogs.showUrlInput(
     title: appLocalizations.url,
     value: module.url ?? '',
   );
-  if (url == null || url == module.url) {
+  if (url == null || url == module.url || !ref.context.mounted) {
     return;
   }
   final modules = ref.read(mitmModulesProvider).value ?? const [];
@@ -149,9 +154,11 @@ Future<void> editMitmModuleUrl(WidgetRef ref, MitmModule module) async {
     return;
   }
   final updated = await globalState.safeRun(
-    () => ref.read(mitmModulesActionProvider.notifier).changeUrl(module, url),
+    () => action.changeUrl(module, url),
     title: module.name,
     silence: false,
   );
-  await offerMitmModule(ref, updated);
+  if (ref.context.mounted) {
+    await offerMitmModule(ref, updated);
+  }
 }
