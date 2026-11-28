@@ -2277,6 +2277,131 @@ void main() {
 
     await teardownView(tester);
   });
+
+  testWidgets('search carries to a segment when shown while each segment keeps '
+      'its own filters and wide-pane selection', (tester) async {
+    seedRequests([
+      _tracker(id: 1, host: 'alpha.test', process: 'curl'),
+      _tracker(id: 2, host: 'beta.test', process: 'chrome'),
+    ]);
+    final dns = container.read(dnsQueriesProvider.notifier);
+    dns.value = FixedList<DnsQuery>(500);
+    dns.addQueries([
+      DnsQuery(
+        domain: 'alpha.test',
+        type: 'A',
+        answers: const ['1.1.1.1'],
+        rcode: 'NOERROR',
+        delay: 10,
+        time: DateTime.utc(2026),
+      ),
+      DnsQuery(
+        domain: 'beta.test',
+        type: 'A',
+        answers: const ['1.1.1.2'],
+        rcode: 'NOERROR',
+        delay: 10,
+        time: DateTime.utc(2026),
+      ),
+    ]);
+
+    await pumpRequests(tester);
+    await tester.tap(targetOf('alpha.test'));
+    await tester.pumpAndSettle();
+    expect(selectedRows(tester), [1]);
+    expect(find.byType(TrackerInfoHeader), findsOneWidget);
+
+    await openMenu(tester, 'alpha.test');
+    await tester.tap(find.text('Only this app'));
+    await tester.pumpAndSettle();
+    expect(inBlock(find.text('Equals curl')), findsOneWidget);
+    expect(targetOf('beta.test'), findsNothing);
+
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'alpha');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('DNS').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(ConditionBlock<TrackerInfo>), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(DnsQueryRow),
+        matching: find.text('alpha.test'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(DnsQueryRow),
+        matching: find.text('beta.test'),
+      ),
+      findsNothing,
+    );
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(DnsQueryRow),
+        matching: find.text('alpha.test'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(DnsQueryDetailView), findsOneWidget);
+
+    await tester.tap(find.text('Connections').first);
+    await tester.pumpAndSettle();
+    expect(inBlock(find.text('Equals curl')), findsOneWidget);
+    expect(selectedRows(tester), [1]);
+    expect(find.byType(TrackerInfoHeader), findsOneWidget);
+
+    await teardownView(tester);
+  });
+
+  testWidgets('live appends while active do not rebuild the page scaffold, '
+      'and provider updates after dispose throw nothing', (tester) async {
+    final open = _tracker(id: 1, host: 'alpha.test');
+    seedRequests([open]);
+    await pumpRequests(
+      tester,
+      size: _listSize,
+      connectionsReader: () async => [open],
+    );
+    await tester.pump(const Duration(seconds: 1));
+
+    var scaffolds = 0;
+    debugOnRebuildDirtyWidget = (element, _) {
+      if (element.widget is Scaffold) {
+        scaffolds++;
+      }
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = null);
+    for (var i = 2; i <= 6; i++) {
+      addRequest(_tracker(id: i, host: 'live-$i.test'));
+    }
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    debugOnRebuildDirtyWidget = null;
+
+    expect(scaffolds, 0);
+    expect(targetOf('live-6.test'), findsOneWidget);
+
+    await teardownView(tester);
+    addRequest(_tracker(id: 99, host: 'after-dispose.test'));
+    container.read(dnsQueriesProvider.notifier).addQueries([
+      DnsQuery(
+        domain: 'after-dispose.test',
+        type: 'A',
+        answers: const ['1.1.1.1'],
+        rcode: 'NOERROR',
+        delay: 5,
+        time: DateTime.utc(2026),
+      ),
+    ]);
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.takeException(), isNull);
+  });
 }
 
 Finder _figure(String text) => find.byWidgetPredicate(
