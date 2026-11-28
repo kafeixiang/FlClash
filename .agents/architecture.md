@@ -1764,8 +1764,10 @@ bundled library's hash:
 Setup keeps its own cache under `.dart_tool/setup_build_cache/v1/` because it builds the Rust core and, on Windows and
 Linux, a Rust helper:
 
+- Tailscale library fingerprints cover `concord/crates/tsnet/go`, the target, the cgo environment and the Go version
+  (`GOTOOLCHAIN=local go env GOVERSION`, the release `build.sh` builds with).
 - Core fingerprints cover every file of the Concord workspace outside `target/`, the effective build configuration,
-  `setup_hooks` sources, the cargo arguments and the cargo and rustc versions.
+  `setup_hooks` sources, the cargo arguments, the cargo and rustc versions, and the library's SHA-256 the Core pins.
   Helper fingerprints cover its Rust sources and manifests, Cargo/Rust toolchains and flags, and the expected Core
   SHA256.
 - A hit requires the fingerprint and every recorded output's path, size and modification state to match, and skips
@@ -1777,7 +1779,7 @@ Linux, a Rust helper:
 
 Windows helper integrity/version check:
 
-- `setup_hooks` constructs the Core first, calculates its SHA256, and always
+- `setup_hooks` constructs the Core before the Helper, calculates its SHA256, and always
   builds the Rust Helper with release hardening and that expected hash.
 - Flutter reads the Core SHA256 from the bundled `manifest.json` and sends it with `/ping`. Debug, Profile, and Release
   builds use the same Helper protocol and may use TUN through the same flow.
