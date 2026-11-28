@@ -18,7 +18,6 @@ file-lines lib/views/config/mitm_modules.dart 1364
 file-lines lib/views/dashboard/widgets/connections_table.dart 935
 file-lines lib/views/dashboard/widgets/current_outbound.dart 1068
 file-lines lib/views/dashboard/widgets/service_status.dart 936
-file-lines lib/views/profiles/custom/groups.dart 1452
 file-lines lib/views/profiles/custom/members.dart 874
 file-lines lib/views/proxies/list.dart 853
 file-lines lib/views/theme.dart 1191
