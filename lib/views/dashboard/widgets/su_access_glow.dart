@@ -7,8 +7,8 @@ import 'package:flutter/widgets.dart';
 
 import 'card.dart';
 
-/// Card-chrome extension point that wraps a [DashboardCard] in a root-access
-/// glow while su is granted, currently gated by [suAccessGlowShown].
+/// The status card with a glow while su is granted, which [suAccessGlowShown]
+/// keeps off for now.
 class SuAccessGlow extends StatelessWidget {
   const SuAccessGlow({
     super.key,

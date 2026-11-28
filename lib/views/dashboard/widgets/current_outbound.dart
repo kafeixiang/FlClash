@@ -20,8 +20,6 @@ import 'current_outbound_exit.dart';
 import 'current_outbound_toggle.dart';
 import 'su_access_glow.dart';
 
-export 'su_access_glow.dart' show SuAccessGlow;
-
 const _builtinOutbounds = {'DIRECT', 'REJECT', 'REJECT-DROP', 'PASS'};
 
 bool isBuiltinOutbound(String name) => _builtinOutbounds.contains(name);

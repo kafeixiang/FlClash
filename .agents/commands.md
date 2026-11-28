@@ -540,7 +540,7 @@ and the emblem, `success`, `warning` and `error` for the changelog's kinds, and 
 `flutter test --update-goldens test/tool/site_palette_test.dart` rewrites it.
 
 The hero's emblem is the dashboard's start button: a circle with play that morphs into the nine-sided cookie with pause,
-on the curves `_StartToggle` uses, and a click toggles it. Past the hero, every half screen of scroll morphs it one step
+on the curves `OutboundStartToggle` uses, and a click toggles it. Past the hero, every half screen of scroll morphs it one step
 further through a cycle of Compose's `MaterialShapes` (sunny, clover, burst, flower and the rest), springing past each
 shape on `easeOutBack` and turning a ninth of a turn per step. `site/assets/shapes.js` holds those morphs as cubic
 pairs; `test/tool/site_shapes_test.dart` builds them, with Compose's values for the shapes prism_ui lacks, fails when
