@@ -6,7 +6,6 @@ file-lines lib/enum/enum.dart 899
 file-lines lib/features/editor/clash_schema.dart 2028
 file-lines lib/models/clash_config.dart 2396
 file-lines lib/models/common.dart 1121
-file-lines lib/pages/scan.dart 887
 file-lines lib/providers/app.dart 845
 file-lines lib/providers/database.dart 1185
 file-lines lib/providers/state/custom.dart 1091
@@ -23,7 +22,6 @@ fn-lines lib/features/connection/mitm_exchange_detail.dart::_MitmExchangeDetail.
 fn-lines lib/features/connection/tracker_timeline.dart::trackerTimelineEvents 158
 fn-lines lib/models/clash_config.dart::CustomProxyExt._offers 157
 fn-lines lib/pages/error.dart::_InitErrorScreenState.build 128
-fn-lines lib/pages/scan.dart::_ScanPageState.build 121
 fn-lines lib/ui/list_item.dart::ListItem.build 147
 fn-lines lib/ui/scaffold/scaffold_search.dart::_BarSearch.build 182
 fn-lines lib/ui/scaffold/scaffold_search.dart::_SearchMove.at 125
