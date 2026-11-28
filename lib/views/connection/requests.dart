@@ -77,14 +77,16 @@ class _RequestsViewState extends ConsumerState<RequestsView>
       connectionsReader: widget.connectionsReader,
       isMounted: () => mounted,
       isShowing: () => _segment == RequestsSegment.connections,
-      updateWhenRouteSettled: updateWhenRouteSettled,
+      updateWhenRouteSettled: (update) =>
+          updateWhenRouteSettled(update, key: RequestsSegment.connections),
       onSelectionGone: _closeSheet,
     );
     _dns = DnsSegmentController(
       ref: ref,
       isMounted: () => mounted,
       isShowing: () => _segment == RequestsSegment.dns,
-      updateWhenRouteSettled: updateWhenRouteSettled,
+      updateWhenRouteSettled: (update) =>
+          updateWhenRouteSettled(update, key: RequestsSegment.dns),
     );
     _http = HttpSegmentController(
       ref: ref,

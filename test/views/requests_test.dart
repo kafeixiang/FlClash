@@ -2402,6 +2402,61 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('connection and DNS updates arriving while a route moves '
+      'both apply once settled', (tester) async {
+    seedRequests([_tracker(id: 1, host: 'initial.test')]);
+    container.read(dnsQueriesProvider.notifier).addQueries([
+      DnsQuery(
+        domain: 'initial.dns.test',
+        type: 'A',
+        answers: const ['1.1.1.1'],
+        rcode: 'NOERROR',
+        delay: 5,
+        time: DateTime.utc(2026, 1, 1, 0, 0, 1),
+      ),
+    ]);
+    await pumpRequests(
+      tester,
+      size: _listSize,
+      connectionsReader: () async => const [],
+    );
+
+    final navigator = Navigator.of(tester.element(find.byType(RequestsView)));
+    navigator.didStartUserGesture();
+    await tester.pump();
+
+    addRequest(_tracker(id: 2, host: 'arrived-in-motion.test'));
+    container.read(dnsQueriesProvider.notifier).addQueries([
+      DnsQuery(
+        domain: 'arrived-dns.test',
+        type: 'A',
+        answers: const ['1.1.1.2'],
+        rcode: 'NOERROR',
+        delay: 6,
+        time: DateTime.utc(2026, 1, 1, 0, 0, 2),
+      ),
+    ]);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(targetOf('arrived-in-motion.test'), findsNothing);
+
+    navigator.didStopUserGesture();
+    await tester.pump();
+
+    expect(targetOf('arrived-in-motion.test'), findsOneWidget);
+
+    await tester.tap(find.text('DNS').first);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(DnsQueryRow),
+        matching: find.text('arrived-dns.test'),
+      ),
+      findsOneWidget,
+    );
+
+    await teardownView(tester);
+  });
 }
 
 Finder _figure(String text) => find.byWidgetPredicate(
