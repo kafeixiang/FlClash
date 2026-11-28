@@ -236,49 +236,37 @@ void main() {
       final proxies = await _pumpView(
         tester,
         initial: many,
-        size: const Size(800, 600),
+        size: const Size(500, 600),
       );
+      expect(find.text('Node-00'), findsOneWidget);
+      expect(find.text('Node-59'), findsNothing);
 
-      final item0Before = tester.widget<DecorationListItem>(
-        find.ancestor(
-          of: find.text('Node-00'),
-          matching: find.byType(DecorationListItem),
-        ),
-      );
-      final item2Before = tester.widget<DecorationListItem>(
-        find.ancestor(
-          of: find.text('Node-02'),
-          matching: find.byType(DecorationListItem),
-        ),
-      );
+      var rebuilt = 0;
+      final prev = debugOnRebuildDirtyWidget;
+      debugOnRebuildDirtyWidget = (element, _) {
+        if (element.widget is DecorationListItem) {
+          rebuilt++;
+        }
+      };
+      addTearDown(() => debugOnRebuildDirtyWidget = prev);
 
       proxies.put(
-        many[0].copyWith(definition: {...many[0].definition, 'name': 'Edited'}),
+        many[0].copyWith(
+          definition: {...many[0].definition, 'name': 'Node-00-Renamed'},
+        ),
       );
       await tester.pump();
 
-      final item0After = tester.widget<DecorationListItem>(
-        find.ancestor(
-          of: find.text('Edited'),
-          matching: find.byType(DecorationListItem),
-        ),
-      );
-      final item2After = tester.widget<DecorationListItem>(
-        find.ancestor(
-          of: find.text('Node-02'),
-          matching: find.byType(DecorationListItem),
-        ),
-      );
-      expect(identical(item0Before, item0After), isFalse);
-      expect(identical(item2Before, item2After), isTrue);
+      expect(find.text('Node-00-Renamed'), findsOneWidget);
+      expect(rebuilt, 1);
 
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });
 
-  group('CustomProxiesView edit sheet', () {
+  group('CustomProxiesView form controls', () {
     testWidgets(
-      'secret field toggles password visibility and options add/remove cleanly',
+      'secret field toggles obscureText and options can be added and removed',
       (tester) async {
         final initial = [
           const CustomProxy(
@@ -289,7 +277,7 @@ void main() {
               'server': 'ss.example.com',
               'port': 443,
               'cipher': 'aes-128-gcm',
-              'password': 'top-secret-value',
+              'password': 'my-secret-password',
             },
           ),
         ];
@@ -299,47 +287,48 @@ void main() {
         await tester.tap(find.text('SS-Node'));
         await tester.pumpAndSettle();
 
-        final secretFieldFinder = find.byKey(const ValueKey('password-0'));
-        expect(
-          tester.widget<FormRowTextField>(secretFieldFinder).obscureText,
-          isTrue,
+        final passwordField = find.descendant(
+          of: find.widgetWithText(FormRow, l10n.password),
+          matching: find.byType(EditableText),
         );
+        expect(tester.widget<EditableText>(passwordField).obscureText, isTrue);
 
         await tester.tap(find.byTooltip(l10n.showPassword));
         await tester.pump();
-        expect(
-          tester.widget<FormRowTextField>(secretFieldFinder).obscureText,
-          isFalse,
-        );
+        expect(tester.widget<EditableText>(passwordField).obscureText, isFalse);
 
         await tester.tap(find.byTooltip(l10n.hidePassword));
         await tester.pump();
-        expect(
-          tester.widget<FormRowTextField>(secretFieldFinder).obscureText,
-          isTrue,
-        );
+        expect(tester.widget<EditableText>(passwordField).obscureText, isTrue);
 
-        final addOptionRow = find.text(l10n.addSettingEntry);
+        await tester.scrollUntilVisible(
+          find.text(l10n.addSettingEntry),
+          200,
+          scrollable: find
+              .ancestor(
+                of: find.widgetWithText(FormRow, l10n.port),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
         await Scrollable.ensureVisible(
-          tester.element(addOptionRow),
+          tester.element(find.text(l10n.addSettingEntry)),
           alignment: 0.5,
         );
         await tester.pumpAndSettle();
-        await tester.tap(addOptionRow);
+        await tester.tap(find.text(l10n.addSettingEntry));
         await tester.pumpAndSettle();
-        final tfoOption = find.text('TCP Fast Open');
-        await tester.tap(tfoOption);
+        await tester.tap(find.text('TCP Fast Open'));
         await tester.pumpAndSettle();
         await tester.pageBack();
         await tester.pumpAndSettle();
 
-        final tfoRow = find.widgetWithText(FormRow, 'TCP Fast Open');
-        expect(tfoRow, findsOneWidget);
+        expect(find.widgetWithText(FormRow, 'TCP Fast Open'), findsOneWidget);
 
         await tester.tap(
           find.descendant(
-            of: tfoRow,
-            matching: find.byWidgetPredicate((w) => w is EntryButton),
+            of: find.widgetWithText(FormRow, 'TCP Fast Open'),
+            matching: find.byType(EntryButton),
           ),
         );
         await tester.pumpAndSettle();

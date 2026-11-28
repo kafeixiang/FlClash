@@ -3,11 +3,11 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart' hide FileInfo;
 
-const defaultEmptyFallback = 'COMPATIBLE';
+const _defaultEmptyFallback = 'COMPATIBLE';
 
 String emptyFallbackOf(ProxyGroup group) => switch (group.emptyFallback) {
   final value? when value.isNotEmpty => value,
-  _ => defaultEmptyFallback,
+  _ => _defaultEmptyFallback,
 };
 
 const inUserHashKey = 'in-user';
@@ -101,7 +101,7 @@ enum ProxyGroupOption {
     ),
     hidden => group.copyWith(hidden: false),
     disableUDP => group.copyWith(disableUDP: false),
-    emptyFallback => group.copyWith(emptyFallback: defaultEmptyFallback),
+    emptyFallback => group.copyWith(emptyFallback: _defaultEmptyFallback),
     defaultSelected => group.copyWith(defaultSelected: ''),
     hashKey => group.copyWith(hashKey: ''),
   };

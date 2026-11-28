@@ -555,11 +555,18 @@ class _EditProxyGroupViewState extends ConsumerState<EditProxyGroupView> {
                     ),
                     _field(
                       (state) => state.type,
-                      (value) => GroupTypeFieldRow(type: value),
+                      (value) => GroupTypeFieldRow(
+                        type: value,
+                        onPressed: () => showGroupTypeOptions(context, ref),
+                      ),
                     ),
                     _field(
                       (state) => state.icon,
-                      (value) => GroupIconFieldRow(icon: value),
+                      (value) => GroupIconFieldRow(
+                        icon: value,
+                        onPressed: () =>
+                            showGroupIconPicker(context, ref, value?.value),
+                      ),
                     ),
                   ],
                 ),

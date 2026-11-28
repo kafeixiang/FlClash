@@ -191,6 +191,7 @@ class GroupNumberFieldRow extends ConsumerWidget {
       },
       hintText: appLocalizations.optional,
     );
+    final suffix = this.suffix;
     return FormRow(
       title: title,
       leading: leading,
@@ -201,7 +202,7 @@ class GroupNumberFieldRow extends ConsumerWidget {
               spacing: 4,
               children: [
                 Flexible(child: field),
-                Text(suffix!, style: AppTextStyle.subheadline.of(context)),
+                Text(suffix, style: AppTextStyle.subheadline.of(context)),
               ],
             ),
     );
@@ -335,17 +336,22 @@ class GroupExpectedStatusFieldRow extends ConsumerWidget {
   }
 }
 
-class GroupTypeFieldRow extends ConsumerWidget {
+class GroupTypeFieldRow extends StatelessWidget {
   final GroupType type;
+  final VoidCallback onPressed;
 
-  const GroupTypeFieldRow({super.key, required this.type});
+  const GroupTypeFieldRow({
+    super.key,
+    required this.type,
+    required this.onPressed,
+  });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
     return FormRow(
       title: appLocalizations.proxyType,
-      onPressed: () => showGroupTypeOptions(context, ref),
+      onPressed: onPressed,
       trailing: Row(
         spacing: 2,
         mainAxisSize: MainAxisSize.min,
@@ -364,18 +370,23 @@ class GroupTypeFieldRow extends ConsumerWidget {
   }
 }
 
-class GroupIconFieldRow extends ConsumerWidget {
+class GroupIconFieldRow extends StatelessWidget {
   final String? icon;
+  final VoidCallback onPressed;
 
-  const GroupIconFieldRow({super.key, required this.icon});
+  const GroupIconFieldRow({
+    super.key,
+    required this.icon,
+    required this.onPressed,
+  });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
     final src = icon?.value;
     return FormRow(
       title: appLocalizations.icon,
-      onPressed: () => showGroupIconPicker(context, ref, src),
+      onPressed: onPressed,
       trailing: Row(
         spacing: 2,
         mainAxisSize: MainAxisSize.min,
