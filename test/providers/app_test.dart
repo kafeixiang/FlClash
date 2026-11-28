@@ -40,7 +40,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(
-          CoreController.test(mocks.backend),
+          CoreController.scoped(mocks.backend),
         ),
       ],
     );
