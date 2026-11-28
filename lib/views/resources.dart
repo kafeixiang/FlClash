@@ -652,7 +652,9 @@ class _ModuleItem extends ConsumerWidget {
         final updated = await ref
             .read(mitmModulesActionProvider.notifier)
             .updateModule(module);
-        await offerMitmModule(ref, updated);
+        if (context.mounted) {
+          await offerMitmModule(ref, updated);
+        }
       },
     );
   }

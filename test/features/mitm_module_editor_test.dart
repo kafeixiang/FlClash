@@ -121,4 +121,68 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('skips consent without throwing if opener unmounts before save', (
+    tester,
+  ) async {
+    const size = Size(1200, 1000);
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final gate = Completer<void>();
+    final visible = ValueNotifier(true);
+    addTearDown(visible.dispose);
+    final action = _SavingModule(gate: gate);
+    final container = ProviderContainer(
+      overrides: [
+        mitmModulesActionProvider.overrideWith(() => action),
+        mitmModuleContentProvider(21).overrideWith(
+          (_) async => moduleDetails(
+            '',
+            moduleRead(asksConsent: true, declaredScripts: const [1]),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    globalState.container = container;
+    container.read(viewSizeProvider.notifier).update((_) => size);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: TestApp(
+          child: ValueListenableBuilder<bool>(
+            valueListenable: visible,
+            builder: (_, shown, _) =>
+                shown ? const _EditorLauncher() : const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('open'));
+    await pumpUntilSaveEnabled(tester);
+
+    await tester.tap(find.widgetWithGlyph(IconButton, AppGlyphs.check));
+    await tester.pump();
+    visible.value = false;
+    await tester.pump();
+
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(action.created, hasLength(1));
+    expect(tester.takeException(), isNull);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(
+      find.text(currentAppLocalizations.mitmModuleRiskTitle),
+      findsNothing,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

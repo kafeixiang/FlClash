@@ -173,7 +173,9 @@ Future<void> openMitmModuleEditor(
     if (context.mounted) {
       Navigator.of(context).pop();
     }
-    await offerMitmModule(ref, saved);
+    if (ref.context.mounted) {
+      await offerMitmModule(ref, saved);
+    }
   }
 
   if (!context.mounted) {

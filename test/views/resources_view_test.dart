@@ -607,4 +607,68 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('skips consent without error if unmounted mid-module sync', (
+    tester,
+  ) async {
+    const size = Size(1000, 1400);
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final gate = Completer<void>();
+    final visible = ValueNotifier(true);
+    addTearDown(visible.dispose);
+    final action = _UpdatingModule(gate: gate);
+    final module = MitmModule(
+      id: 12,
+      name: 'Subscribed',
+      url: 'https://example.com/a.sgmodule',
+      lastUpdateTime: DateTime(2026),
+    );
+    final container = createContainer(
+      modules: [module],
+      mitmModulesAction: () => action,
+      moduleContent: moduleDetails(
+        '',
+        moduleRead(asksConsent: true, declaredScripts: const [1]),
+      ),
+    );
+    container.read(viewSizeProvider.notifier).update((_) => size);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: TestApp(
+          child: ValueListenableBuilder<bool>(
+            valueListenable: visible,
+            builder: (_, shown, _) =>
+                shown ? const ResourcesView() : const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    );
+    await pumpUntilFound(tester, find.text('Subscribed'));
+    await tester.pumpAndSettle();
+
+    final l10n = currentAppLocalizations;
+    await rightClick(tester, find.text('Subscribed'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.sync));
+    await tester.pump();
+
+    visible.value = false;
+    await tester.pump();
+
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(action.updated, [module.id]);
+    expect(tester.takeException(), isNull);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text(l10n.mitmModuleRiskTitle), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }
