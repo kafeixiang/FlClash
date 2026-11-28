@@ -214,23 +214,15 @@ class _RequestsViewState extends ConsumerState<RequestsView>
       context,
       builder: (context) {
         _sheet = context;
-        return switch (segment) {
-          RequestsSegment.connections => TrackerMenuScope(
-            actions: _connections.menuActions,
-            child: TrackerClock(
-              child: TrackerInfoDetailSheet(
-                selected: _connections.selected,
-                rows: _connections.rows,
-                title: connectionDetailTitle(context),
-              ),
-            ),
-          ),
-          RequestsSegment.dns => DnsQueryDetailSheet(dnsQuery: dnsQuery!),
-          RequestsSegment.http => MitmExchangeView(
-            id: httpId!,
-            showsConnection: true,
-          ),
-        };
+        return RequestsDetailSheet(
+          segment: segment,
+          menuActions: _connections.menuActions,
+          selected: _connections.selected,
+          rows: _connections.rows,
+          dnsQuery: dnsQuery,
+          httpId: httpId,
+          detailTitle: connectionDetailTitle(context),
+        );
       },
     );
     _sheet = null;
@@ -287,9 +279,7 @@ class _RequestsViewState extends ConsumerState<RequestsView>
             danger: true,
             section: section,
             onPressed: hasActive
-                ? () => _connections.closeActiveConnections(
-                    context.appLocalizations,
-                  )
+                ? () => _connections.closeActiveConnections(appLocalizations)
                 : null,
           ),
         ],
@@ -298,7 +288,7 @@ class _RequestsViewState extends ConsumerState<RequestsView>
           PopupMenuItem(
             label: appLocalizations.clearDnsCache,
             section: section,
-            onPressed: () => _dns.clearCache(context.appLocalizations),
+            onPressed: () => _dns.clearCache(appLocalizations),
           ),
         ],
       },
@@ -328,7 +318,7 @@ class _RequestsViewState extends ConsumerState<RequestsView>
       child: TrackerClock(
         child: WidthBuilder(
           builder: (context, width) {
-            final split = !mobile && width >= _splitMinWidth;
+            final split = !mobile && width >= RequestsSplitLayout.minWidth;
             if (split != _split) {
               _split = split;
               WidgetsBinding.instance.addPostFrameCallback(
@@ -337,6 +327,7 @@ class _RequestsViewState extends ConsumerState<RequestsView>
             }
             return _buildPage(
               body,
+              mobile: mobile,
               split: split,
               hasActive: hasActive,
               showsHttp: showsHttp,
@@ -412,12 +403,12 @@ class _RequestsViewState extends ConsumerState<RequestsView>
 
   Widget _buildPage(
     Widget body, {
+    required bool mobile,
     required bool split,
     required bool hasActive,
     required bool showsHttp,
     required bool offersCapture,
   }) {
-    final mobile = ViewScope.isMobileOf(context);
     final list = mobile
         ? body
         : TrackerSelection(
@@ -425,7 +416,14 @@ class _RequestsViewState extends ConsumerState<RequestsView>
             onSelect: _select,
             child: body,
           );
-    final header = _buildHeader(showsHttp: showsHttp);
+    final header = _RequestsHeader(
+      segment: _segment,
+      showsHttp: showsHttp,
+      onChanged: _setSegment,
+      connectionsFilters: _connections.filters,
+      httpFilters: _http.filters,
+      dnsFilters: _dns.filters,
+    );
     return Scaffold(
       title: PageLabel.requests.label,
       searchState: AppBarSearchState(onSearch: _search),
@@ -434,43 +432,11 @@ class _RequestsViewState extends ConsumerState<RequestsView>
         hasActive: hasActive,
         offersCapture: offersCapture,
       ),
-      body: split ? _buildSplit(header, list) : list,
-    );
-  }
-
-  /// The bar spans both panes; the list keeps its header to itself, and the
-  /// pane beside it starts level with the header.
-  Widget _buildSplit(Widget header, Widget list) {
-    return Builder(
-      builder: (context) {
-        final barInset = MediaQuery.paddingOf(context).top;
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              width: _listWidth,
-              child: Padding(
-                padding: EdgeInsets.only(top: barInset),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    header,
-                    Expanded(
-                      child: MediaQuery.removePadding(
-                        context: context,
-                        removeTop: true,
-                        child: FloatingBarScope(
-                          inset: 0,
-                          child: TopInsetScope(inset: 0, child: list),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Expanded(
-              child: RequestsDetailPane(
+      body: split
+          ? RequestsSplitLayout(
+              header: header,
+              list: list,
+              detail: RequestsDetailPane(
                 segment: _segment,
                 selected: _connections.selected,
                 rows: _connections.rows,
@@ -480,14 +446,31 @@ class _RequestsViewState extends ConsumerState<RequestsView>
                 top: _headerTop,
                 onOpenConnection: _openConnection,
               ),
-            ),
-          ],
-        );
-      },
+            )
+          : list,
     );
   }
+}
 
-  Widget _buildHeader({required bool showsHttp}) {
+class _RequestsHeader extends StatelessWidget {
+  final RequestsSegment segment;
+  final bool showsHttp;
+  final ValueChanged<RequestsSegment> onChanged;
+  final ConnectionFilterController connectionsFilters;
+  final HttpFilterController httpFilters;
+  final DnsFilterController dnsFilters;
+
+  const _RequestsHeader({
+    required this.segment,
+    required this.showsHttp,
+    required this.onChanged,
+    required this.connectionsFilters,
+    required this.httpFilters,
+    required this.dnsFilters,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(top: _headerTop, bottom: 4),
       child: Column(
@@ -507,18 +490,16 @@ class _RequestsViewState extends ConsumerState<RequestsView>
                 if (showsHttp) (RequestsSegment.http, 'HTTP'),
                 (RequestsSegment.dns, 'DNS'),
               ],
-              value: _segment,
-              onChanged: _setSegment,
+              value: segment,
+              onChanged: onChanged,
             ),
           ),
-          switch (_segment) {
+          switch (segment) {
             RequestsSegment.connections => ConditionFilterRow(
-              controller: _connections.filters,
+              controller: connectionsFilters,
             ),
-            RequestsSegment.http => ConditionFilterRow(
-              controller: _http.filters,
-            ),
-            RequestsSegment.dns => ConditionFilterRow(controller: _dns.filters),
+            RequestsSegment.http => ConditionFilterRow(controller: httpFilters),
+            RequestsSegment.dns => ConditionFilterRow(controller: dnsFilters),
           },
         ],
       ),
@@ -530,6 +511,4 @@ bool _showsHttp(PatchClashConfig state) => httpCapturing(state);
 
 bool _offersCapture(PatchClashConfig state) => state.mitm.enable;
 
-const _listWidth = 392.0;
 const _headerTop = 4.0;
-final _splitMinWidth = _listWidth + RequestsDetailPane.minWidth;
