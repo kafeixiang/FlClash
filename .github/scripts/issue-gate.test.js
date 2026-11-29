@@ -5,7 +5,7 @@ const gate = require('./issue-gate.js');
 
 const root = path.join(__dirname, '..', '..');
 const forms = gate.loadForms(root);
-const repo = { owner: 'Vialibrex', repo: 'FlClash' };
+const repo = { owner: 'concord-net', repo: 'FlClash' };
 const github = {
   rest: {
     repos: {
@@ -122,7 +122,7 @@ function context(payloadIssue) {
         created_at: '2026-11-21T00:00:00Z',
         ...payloadIssue,
       },
-      repository: { html_url: 'https://github.com/Vialibrex/FlClash' },
+      repository: { html_url: 'https://github.com/concord-net/FlClash' },
     },
   };
 }
