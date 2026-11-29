@@ -79,6 +79,9 @@ Future<({EditorPage editor, BuildContext context})> _openEditor(
   WidgetTester tester,
   Finder button,
 ) async {
+  final ready = editorNativeReady;
+  editorNativeReady = () => false;
+  addTearDown(() => editorNativeReady = ready);
   await tester.tap(button);
   await tester.pumpAndSettle();
   return (
