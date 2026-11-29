@@ -1,6 +1,5 @@
 import 'package:fl_clash/common/app_localizations.dart';
 import 'package:fl_clash/core/core.dart';
-import 'package:fl_clash/database/database.dart' as db;
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/core.dart';
@@ -15,14 +14,13 @@ import '../helpers/database.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late db.Database testDatabase;
   late ProviderContainer container;
   late Map<String, int> requests;
 
   setUpAll(() => loadAppLocalizations(const Locale('en')));
 
   setUp(() {
-    testDatabase = useTestDatabase(close: false);
+    useTestDatabase();
     requests = {};
     final mocks = coreMocks();
     when(() => mocks.api.updateGeo(any())).thenAnswer((invocation) async {
@@ -38,11 +36,7 @@ void main() {
     container = ProviderContainer(
       overrides: [coreHandlerProvider.overrideWithValue(mocks.controller)],
     );
-  });
-
-  tearDown(() async {
-    container.dispose();
-    await testDatabase.close();
+    addTearDown(container.dispose);
   });
 
   test(

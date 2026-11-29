@@ -38,6 +38,7 @@ void main() {
         mitmModulesToAgreeProvider.overrideWith((ref) => toAgree),
       ],
     );
+    addTearDown(() => container.dispose());
     container.listen(appSettingProvider, (_, _) {});
     globalState.container = container;
     globalState.packageInfo = PackageInfo(
@@ -48,8 +49,6 @@ void main() {
     );
     container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
   });
-
-  tearDown(() => container.dispose());
 
   // A starting core spins, so the deck never settles on its own.
   Future<void> settle(WidgetTester tester) async {
@@ -460,13 +459,9 @@ void main() {
     late Database testDatabase;
 
     setUp(() {
-      testDatabase = useTestDatabase(close: false);
-    });
-
-    // The modules provider holds a query open until its container goes.
-    tearDown(() {
-      container.dispose();
-      return testDatabase.close();
+      testDatabase = useTestDatabase();
+      // The modules provider holds a query open until its container goes.
+      addTearDown(() => container.dispose());
     });
 
     testWidgets('the module card asks about each module in turn', (

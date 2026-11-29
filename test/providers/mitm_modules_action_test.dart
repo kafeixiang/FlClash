@@ -69,7 +69,7 @@ void main() {
     home = await Directory.systemTemp.createTemp('mitm_modules_action');
     addTearDown(() => home.delete(recursive: true));
     await useAppPaths(home);
-    testDatabase = useTestDatabase(close: false);
+    testDatabase = useTestDatabase();
     reads = {};
     mocks = coreMocks();
     when(
@@ -85,14 +85,10 @@ void main() {
     container = ProviderContainer(
       overrides: [coreHandlerProvider.overrideWithValue(mocks.controller)],
     );
+    addTearDown(container.dispose);
     globalState.container = container;
     container.listen(mitmModulesProvider, (_, _) {});
     container.listen(patchClashConfigProvider, (_, _) {});
-  });
-
-  tearDown(() async {
-    container.dispose();
-    await testDatabase.close();
   });
 
   String urlOf(String path) => 'http://127.0.0.1:${server.port}$path';
@@ -691,7 +687,11 @@ Sample = type=http-response,pattern=$pattern,script-path=${urlOf('/sample.js')}
     }
 
     // The sweep a save leaves running must end before the test's directory goes.
-    tearDown(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    setUp(
+      () => addTearDown(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      ),
+    );
 
     test('stays on through an update that changes its scripts', () async {
       final ads = await accepted();

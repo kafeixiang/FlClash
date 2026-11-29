@@ -66,7 +66,7 @@ void main() {
   });
 
   setUp(() async {
-    testDatabase = useTestDatabase(close: false);
+    testDatabase = useTestDatabase();
     setup = _RecordingSetupAction();
     const profile = Profile(
       id: profileId,
@@ -138,15 +138,11 @@ void main() {
         coreHandlerProvider.overrideWithValue(mocks.controller),
       ],
     );
+    addTearDown(container.dispose);
     container.listen(currentProfileProvider, (_, _) {});
     container.read(currentProfileIdProvider.notifier).value = profileId;
     container.listen(clashProvidersProvider, (_, _) {});
     await pumpEventQueue();
-  });
-
-  tearDown(() async {
-    container.dispose();
-    await testDatabase.close();
   });
 
   ClashProvidersAction action() =>

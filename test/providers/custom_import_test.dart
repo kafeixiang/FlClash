@@ -770,8 +770,9 @@ tun:
     setUp(() async {
       loadAppLocalizations(const Locale('en'));
       home = Directory.systemTemp.createTempSync('flclash-custom-import-');
+      addTearDown(() => home.deleteSync(recursive: true));
       await useAppPaths(home);
-      testDatabase = useTestDatabase(close: false);
+      testDatabase = useTestDatabase();
       await testDatabase.profiles.put(custom.toCompanion());
       await testDatabase.customProxies.put(hongKong.toCompanion('a0'));
       await testDatabase.proxyGroups.put(
@@ -811,6 +812,7 @@ tun:
           coreHandlerProvider.overrideWithValue(mocks.controller),
         ],
       );
+      addTearDown(container.dispose);
       globalState.container = container;
       container
         ..listen(customProxiesProvider, (_, _) {})
@@ -819,12 +821,6 @@ tun:
         ..listen(profileRulesProvider(profileId), (_, _) {})
         ..listen(proxyDialersProvider(profileId), (_, _) {});
       await pumpEventQueue();
-    });
-
-    tearDown(() async {
-      container.dispose();
-      await testDatabase.close();
-      home.deleteSync(recursive: true);
     });
 
     test('replaces the profile and adds what it brings to the app', () async {

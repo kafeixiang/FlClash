@@ -4,7 +4,6 @@ import 'dart:async';
 // notifier, so the schema side is imported behind a prefix.
 import 'package:fl_clash/common/app_localizations.dart';
 import 'package:fl_clash/database/database.dart' as db;
-import '../helpers/database.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/database.dart';
@@ -12,6 +11,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter_test/flutter_test.dart';
+
+import '../helpers/database.dart';
 
 /// Every notifier in `lib/providers/database.dart` writes optimistically: the
 /// in-memory state is mutated first and the row is persisted afterwards through
@@ -35,13 +36,9 @@ void main() {
   setUpAll(() => loadAppLocalizations(const Locale('en')));
 
   setUp(() async {
-    testDatabase = useTestDatabase(close: false);
+    testDatabase = useTestDatabase();
     container = ProviderContainer();
-  });
-
-  tearDown(() async {
-    container.dispose();
-    await testDatabase.close();
+    addTearDown(container.dispose);
   });
 
   /// Subscribes to [provider] so it survives auto-dispose for the whole test,

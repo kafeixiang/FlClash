@@ -60,15 +60,11 @@ void main() {
     HttpOverrides.global = null;
     addTearDown(() => HttpOverrides.global = bindingOverrides);
     held = null;
-    testDatabase = useTestDatabase(close: false);
+    testDatabase = useTestDatabase();
     container = ProviderContainer();
+    addTearDown(container.dispose);
     globalState.container = container;
     container.listen(iconSetsProvider, (_, _) {});
-  });
-
-  tearDown(() async {
-    container.dispose();
-    await testDatabase.close();
   });
 
   String urlOf(String path) => 'http://127.0.0.1:${server.port}/$path';
