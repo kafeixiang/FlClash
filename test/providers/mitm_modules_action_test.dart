@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/mitm_module_file.dart';
 import 'package:fl_clash/core/core.dart';
@@ -22,6 +21,7 @@ import 'package:riverpod/riverpod.dart';
 
 import '../helpers/app_paths.dart';
 import '../helpers/core_mocks.dart';
+import '../helpers/database.dart';
 import '../helpers/module_reads.dart';
 
 /// Real downloads over loopback: the test binding answers every request with a
@@ -69,8 +69,7 @@ void main() {
     home = await Directory.systemTemp.createTemp('mitm_modules_action');
     addTearDown(() => home.delete(recursive: true));
     await useAppPaths(home);
-    testDatabase = db.Database(NativeDatabase.memory());
-    db.database = testDatabase;
+    testDatabase = useTestDatabase(close: false);
     reads = {};
     mocks = coreMocks();
     when(

@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/database/database.dart' as db;
@@ -20,6 +19,7 @@ import 'package:yaml/yaml.dart';
 
 import '../helpers/app_paths.dart';
 import '../helpers/core_mocks.dart';
+import '../helpers/database.dart';
 import '../helpers/test_profiles.dart';
 
 CustomImportApp _app({
@@ -771,8 +771,7 @@ tun:
       loadAppLocalizations(const Locale('en'));
       home = Directory.systemTemp.createTempSync('flclash-custom-import-');
       await useAppPaths(home);
-      testDatabase = db.Database(NativeDatabase.memory());
-      db.database = testDatabase;
+      testDatabase = useTestDatabase(close: false);
       await testDatabase.profiles.put(custom.toCompanion());
       await testDatabase.customProxies.put(hongKong.toCompanion('a0'));
       await testDatabase.proxyGroups.put(

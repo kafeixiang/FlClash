@@ -1,4 +1,3 @@
-import 'package:drift/native.dart';
 import 'package:fl_clash/database/database.dart' as db;
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
@@ -8,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../helpers/database.dart';
 import '../helpers/module_reads.dart';
 import '../helpers/test_profiles.dart';
 
@@ -15,12 +15,7 @@ void main() {
   late db.Database testDatabase;
 
   setUp(() {
-    testDatabase = db.Database(NativeDatabase.memory());
-    db.database = testDatabase;
-  });
-
-  tearDown(() async {
-    await testDatabase.close();
+    testDatabase = useTestDatabase();
   });
 
   testWidgets('a custom setup disposed before its queries return resolves', (

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/database/database.dart' as db;
@@ -18,6 +17,7 @@ import 'package:riverpod/riverpod.dart';
 
 import '../helpers/app_paths.dart';
 import '../helpers/core_mocks.dart';
+import '../helpers/database.dart';
 import '../helpers/test_profiles.dart';
 
 class _RecordingSetupAction extends SetupAction {
@@ -66,8 +66,7 @@ void main() {
   });
 
   setUp(() async {
-    testDatabase = db.Database(NativeDatabase.memory());
-    db.database = testDatabase;
+    testDatabase = useTestDatabase(close: false);
     setup = _RecordingSetupAction();
     const profile = Profile(
       id: profileId,

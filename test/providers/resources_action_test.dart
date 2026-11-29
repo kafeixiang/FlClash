@@ -1,4 +1,3 @@
-import 'package:drift/native.dart';
 import 'package:fl_clash/common/app_localizations.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/database/database.dart' as db;
@@ -11,6 +10,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:riverpod/riverpod.dart';
 
 import '../helpers/core_mocks.dart';
+import '../helpers/database.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -22,8 +22,7 @@ void main() {
   setUpAll(() => loadAppLocalizations(const Locale('en')));
 
   setUp(() {
-    testDatabase = db.Database(NativeDatabase.memory());
-    db.database = testDatabase;
+    testDatabase = useTestDatabase(close: false);
     requests = {};
     final mocks = coreMocks();
     when(() => mocks.api.updateGeo(any())).thenAnswer((invocation) async {

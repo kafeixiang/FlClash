@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
-import 'package:drift/native.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/database/database.dart';
 import 'package:fl_clash/enum/enum.dart';
@@ -16,6 +15,7 @@ import 'package:path/path.dart';
 import 'package:riverpod/riverpod.dart';
 
 import '../helpers/app_paths.dart';
+import '../helpers/database.dart';
 import '../helpers/preferences.dart';
 
 Profile _profile(int id, String label) =>
@@ -39,12 +39,7 @@ void main() {
   });
 
   setUp(() {
-    testDatabase = Database(NativeDatabase.memory());
-    database = testDatabase;
-  });
-
-  tearDown(() async {
-    await testDatabase.close();
+    testDatabase = useTestDatabase();
   });
 
   // AppStateManager's listen keeps the settings alive while a restore awaits.

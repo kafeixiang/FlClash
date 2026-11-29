@@ -1,4 +1,3 @@
-import 'package:drift/native.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/database/database.dart';
 import 'package:fl_clash/enum/enum.dart';
@@ -18,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../../helpers/database.dart';
 import '../../helpers/glyph_finders.dart';
 import '../../helpers/host_scaffold.dart';
 import '../../helpers/module_reads.dart';
@@ -460,8 +460,7 @@ void main() {
     late Database testDatabase;
 
     setUp(() {
-      testDatabase = Database(NativeDatabase.memory());
-      database = testDatabase;
+      testDatabase = useTestDatabase(close: false);
     });
 
     // The modules provider holds a query open until its container goes.

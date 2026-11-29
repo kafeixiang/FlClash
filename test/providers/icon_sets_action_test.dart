@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/database/database.dart' as db;
 import 'package:fl_clash/models/models.dart';
@@ -13,6 +12,8 @@ import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:riverpod/riverpod.dart';
+
+import '../helpers/database.dart';
 
 String _iconSetJson(String name, List<String> icons) => json.encode({
   'name': name,
@@ -59,8 +60,7 @@ void main() {
     HttpOverrides.global = null;
     addTearDown(() => HttpOverrides.global = bindingOverrides);
     held = null;
-    testDatabase = db.Database(NativeDatabase.memory());
-    db.database = testDatabase;
+    testDatabase = useTestDatabase(close: false);
     container = ProviderContainer();
     globalState.container = container;
     container.listen(iconSetsProvider, (_, _) {});

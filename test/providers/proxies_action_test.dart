@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/database/database.dart' as db;
@@ -19,6 +18,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:riverpod/riverpod.dart';
 
 import '../helpers/core_mocks.dart';
+import '../helpers/database.dart';
 import '../helpers/test_profiles.dart';
 
 const _testUrl = 'http://delay.test';
@@ -1012,12 +1012,9 @@ void main() {
     late db.Database testDatabase;
 
     setUp(() async {
-      testDatabase = db.Database(NativeDatabase.memory());
-      db.database = testDatabase;
+      testDatabase = useTestDatabase();
       await testDatabase.customProxies.put(hongKong.toCompanion('a0'));
     });
-
-    tearDown(() => testDatabase.close());
 
     test(
       'adds the running proxy after the app proxies, without its dialer',

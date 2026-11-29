@@ -16,6 +16,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart' show Override;
 
 import '../helpers/core_mocks.dart';
+import '../helpers/database.dart';
 import '../helpers/test_app.dart';
 import '../helpers/test_profiles.dart';
 
@@ -1079,6 +1080,7 @@ void main() {
       tester,
     ) async {
       final l = currentAppLocalizations;
+      useTestDatabase();
       container = buildContainer(_group());
 
       await pumpGroupSheet(tester);

@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/database/database.dart';
@@ -23,6 +22,7 @@ import 'package:prism_ui/loading.dart';
 import 'package:prism_ui/switch.dart';
 
 import '../helpers/core_mocks.dart';
+import '../helpers/database.dart';
 import '../helpers/module_reads.dart';
 import '../helpers/test_app.dart';
 
@@ -188,15 +188,11 @@ final _local = MitmModule(
 );
 
 void main() {
-  late Database testDatabase;
   late ProviderContainer container;
 
   setUp(() {
-    testDatabase = Database(NativeDatabase.memory());
-    database = testDatabase;
+    useTestDatabase();
   });
-
-  tearDown(() => testDatabase.close());
 
   Future<List<MitmModule>> stored() => database.mitmModulesDao.query().get();
 

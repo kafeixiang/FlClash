@@ -1,8 +1,6 @@
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/database/database.dart' as db;
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/action.dart';
@@ -16,6 +14,7 @@ import 'package:riverpod/riverpod.dart';
 
 import '../helpers/app_paths.dart';
 import '../helpers/core_mocks.dart';
+import '../helpers/database.dart';
 import '../helpers/preferences.dart';
 
 class _RecordingSystemAction extends SystemAction {
@@ -41,7 +40,6 @@ void main() {
 
   late Directory home;
   late CoreMocks mocks;
-  late db.Database testDatabase;
 
   setUpAll(() async {
     registerFallbackValue(0);
@@ -58,17 +56,12 @@ void main() {
     await preferences.setVersion(7);
     mocks = coreMocks();
     when(() => mocks.api.clearEffect(any())).thenAnswer((_) async {});
-    testDatabase = db.Database(NativeDatabase.memory());
-    db.database = testDatabase;
+    useTestDatabase();
     _RecordingSystemAction.exits.clear();
     debouncer.cancel(FunctionTag.savePreferences);
 
     final profilesDir = Directory(await appPath.profilesPath);
     if (profilesDir.existsSync()) profilesDir.deleteSync(recursive: true);
-  });
-
-  tearDown(() async {
-    await testDatabase.close();
   });
 
   ProviderContainer buildContainer({List<Profile> profiles = const []}) {

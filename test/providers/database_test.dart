@@ -1,10 +1,10 @@
 import 'dart:async';
 
-import 'package:drift/native.dart';
 // `Profiles`, `Scripts` and `ProxyGroups` name both a drift table and a
 // notifier, so the schema side is imported behind a prefix.
 import 'package:fl_clash/common/app_localizations.dart';
 import 'package:fl_clash/database/database.dart' as db;
+import '../helpers/database.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/database.dart';
@@ -35,8 +35,7 @@ void main() {
   setUpAll(() => loadAppLocalizations(const Locale('en')));
 
   setUp(() async {
-    testDatabase = db.Database(NativeDatabase.memory());
-    db.database = testDatabase;
+    testDatabase = useTestDatabase(close: false);
     container = ProviderContainer();
   });
 
