@@ -1,6 +1,6 @@
 use crate::service::acl::{check_install_security, AllowAce, SecurityDescriptor};
 use crate::service::owner::{
-    is_disallowed_owner_sid, owner_sid_arguments, service_command, ServiceCommand,
+    is_valid_owner_sid, owner_sid_arguments, service_command, ServiceCommand,
 };
 use crate::service::peer::{process_sid, serve_until, sid_to_string};
 
@@ -197,8 +197,8 @@ fn run_windows_service() -> Result<()> {
 fn install_service(owner_pid: u32) -> Result<()> {
     let owner_sid = process_sid(owner_pid)
         .with_context(|| format!("read the account of process {owner_pid}"))?;
-    if is_disallowed_owner_sid(&owner_sid) {
-        bail!("refusing to register the helper service for service account {owner_sid}");
+    if !is_valid_owner_sid(&owner_sid) {
+        bail!("refusing to register the helper service for non-user account {owner_sid}");
     }
     let executable_path = std::env::current_exe().context("resolve helper executable path")?;
     verify_install_dir(&executable_path, &owner_sid)?;
