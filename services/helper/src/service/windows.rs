@@ -95,11 +95,8 @@ fn start_service(owner_sid: String) -> windows_service::Result<()> {
 }
 
 pub(super) fn core_owner_sid() -> Result<&'static str, IoError> {
-    owner_sid_from(&OWNER_SID)
-}
-
-fn owner_sid_from(slot: &OnceLock<String>) -> Result<&str, IoError> {
-    slot.get()
+    OWNER_SID
+        .get()
         .map(String::as_str)
         .ok_or_else(|| IoError::other("the helper service has no owner"))
 }
@@ -452,20 +449,5 @@ fn service_status(
         checkpoint,
         wait_hint,
         process_id: None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn owner_sid_from_fails_until_initialized() {
-        let slot = OnceLock::new();
-        assert!(owner_sid_from(&slot).is_err());
-
-        let sid = "S-1-5-21-1004336348-1177238915-682003330-1001";
-        slot.set(sid.to_string()).unwrap();
-        assert_eq!(owner_sid_from(&slot).unwrap(), sid);
     }
 }

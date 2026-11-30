@@ -26,8 +26,6 @@ pub(super) const EXPECTED_CORE_SHA256: &str = env!("CORE_SHA256");
 const CORE_EXIT_TIMEOUT: Duration = Duration::from_millis(1500);
 const CORE_GRACEFUL_EXIT_TIMEOUT: Duration = Duration::from_millis(3000);
 const CORE_EXIT_POLL_INTERVAL: Duration = Duration::from_millis(20);
-#[cfg(any(all(feature = "windows-service", target_os = "windows"), test))]
-const HOME_OWNER_SID_ENV: &str = "CONCORD_HOME_OWNER_SID";
 
 pub(super) static MANAGED_CORE: Mutex<Option<ManagedCore>> = Mutex::new(None);
 
@@ -168,7 +166,7 @@ impl VerifiedCore {
         #[cfg(target_os = "linux")]
         adopt_core_owner(&mut command)?;
         #[cfg(all(feature = "windows-service", target_os = "windows"))]
-        apply_home_owner_sid(&mut command, super::windows::core_owner_sid()?)?;
+        home_owner::apply_home_owner_sid(&mut command, super::windows::core_owner_sid()?)?;
         let mut child = command.spawn()?;
         if let Err(error) = hand_over_session(&mut child, session_id) {
             let _ = child.kill();
@@ -210,12 +208,22 @@ fn adopt_core_owner(command: &mut Command) -> Result<(), Error> {
 /// LocalSystem has no real/effective UID split, so the elevated Windows Core
 /// reads the owning user's SID from this variable when checking home ownership.
 #[cfg(any(all(feature = "windows-service", target_os = "windows"), test))]
-fn apply_home_owner_sid(command: &mut Command, owner_sid: &str) -> Result<(), Error> {
-    if !super::owner::is_valid_owner_sid(owner_sid) {
-        return Err(Error::other("Core owner SID is invalid or disallowed"));
+mod home_owner {
+    use std::io::Error;
+    use std::process::Command;
+
+    pub(super) const HOME_OWNER_SID_ENV: &str = "CONCORD_HOME_OWNER_SID";
+
+    pub(super) fn apply_home_owner_sid(
+        command: &mut Command,
+        owner_sid: &str,
+    ) -> Result<(), Error> {
+        if !crate::service::owner::is_valid_owner_sid(owner_sid) {
+            return Err(Error::other("Core owner SID is invalid or disallowed"));
+        }
+        command.env(HOME_OWNER_SID_ENV, owner_sid);
+        Ok(())
     }
-    command.env(HOME_OWNER_SID_ENV, owner_sid);
-    Ok(())
 }
 
 fn core_path() -> Result<PathBuf, Error> {
@@ -376,6 +384,7 @@ pub(super) mod test_support {
 
 #[cfg(test)]
 mod tests {
+    use super::home_owner::{apply_home_owner_sid, HOME_OWNER_SID_ENV};
     use super::test_support::{
         adopt_core, lock_process_state, spawn_placeholder_core, spawn_running_core,
     };
