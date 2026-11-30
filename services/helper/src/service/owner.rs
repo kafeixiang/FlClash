@@ -24,7 +24,7 @@ pub fn service_command(args: impl IntoIterator<Item = OsString>) -> Result<Servi
         [flag, sid] if *flag == OsStr::new(OWNER_SID_FLAG) => {
             let sid = sid
                 .to_str()
-                .filter(|sid| is_sid_string(sid) && !is_disallowed_owner_sid(sid))
+                .filter(|sid| is_valid_owner_sid(sid))
                 .ok_or_else(|| anyhow!("{OWNER_SID_FLAG} is not a user SID"))?;
             Ok(ServiceCommand::Run {
                 owner_sid: sid.to_string(),
@@ -61,6 +61,10 @@ fn is_sid_string(value: &str) -> bool {
         && parts
             .iter()
             .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+pub fn is_valid_owner_sid(value: &str) -> bool {
+    is_sid_string(value) && !is_disallowed_owner_sid(value)
 }
 
 pub fn is_disallowed_owner_sid(value: &str) -> bool {
@@ -154,6 +158,14 @@ mod tests {
         }
         let long = format!("S-1-{}", vec!["5"; 17].join("-"));
         assert!(service_command(os(&["--owner-sid", &long])).is_err());
+    }
+
+    #[test]
+    fn validates_owner_sids_and_rejects_service_accounts() {
+        assert!(is_valid_owner_sid(SID));
+        for value in ["", "alice", "S-1-5-18", "S-1-5-19", "S-1-5-20", "s-1-5-18"] {
+            assert!(!is_valid_owner_sid(value), "{value:?}");
+        }
     }
 
     #[test]

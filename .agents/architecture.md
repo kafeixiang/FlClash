@@ -2312,7 +2312,9 @@ older Helper must be reinstalled) uses 32-character lowercase-hex session owners
   leaves a running Core alone. It then releases any previously managed Core before verifying the Core — so every
   outcome of a request that passed validation, including a rejected one, leaves the Helper owning no Core — and returns
   `{sessionId, pid}`. The Helper passes `sessionId` to the Core as one line on its standard input, then closes it; it
-  is the Core's IPC token and appears in no argument list, environment, or log.
+  is the Core's IPC token and appears in no argument list, environment, or log. On Windows, `/start` also sets
+  `CONCORD_HOME_OWNER_SID` in the Core's environment to the service's registered owner SID so the elevated Core can
+  verify home-directory ownership.
 - `POST /stop` validates `{sessionId}` and only stops the matching managed Core. A session mismatch is HTTP 409.
 - `GET /logs` exposes the bounded recent Helper/Core stderr buffer with `no-store` caching.
 

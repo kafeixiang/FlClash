@@ -94,6 +94,16 @@ fn start_service(owner_sid: String) -> windows_service::Result<()> {
     service_dispatcher::start(SERVICE_NAME, ffi_service_main)
 }
 
+pub(super) fn core_owner_sid() -> Result<&'static str, IoError> {
+    owner_sid_from(&OWNER_SID)
+}
+
+fn owner_sid_from(slot: &OnceLock<String>) -> Result<&str, IoError> {
+    slot.get()
+        .map(String::as_str)
+        .ok_or_else(|| IoError::other("the helper service has no owner"))
+}
+
 define_windows_service!(ffi_service_main, service_main);
 
 fn service_main(_arguments: Vec<OsString>) {
@@ -101,10 +111,7 @@ fn service_main(_arguments: Vec<OsString>) {
 }
 
 fn run_windows_service() -> Result<()> {
-    let owner_sid = OWNER_SID
-        .get()
-        .cloned()
-        .context("the helper service has no owner")?;
+    let owner_sid = core_owner_sid()?.to_owned();
     let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
     let status_handle = service_control_handler::register(
         SERVICE_NAME,
@@ -445,5 +452,20 @@ fn service_status(
         checkpoint,
         wait_hint,
         process_id: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn owner_sid_from_fails_until_initialized() {
+        let slot = OnceLock::new();
+        assert!(owner_sid_from(&slot).is_err());
+
+        let sid = "S-1-5-21-1004336348-1177238915-682003330-1001";
+        slot.set(sid.to_string()).unwrap();
+        assert_eq!(owner_sid_from(&slot).unwrap(), sid);
     }
 }

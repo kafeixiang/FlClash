@@ -26,6 +26,8 @@ pub(super) const EXPECTED_CORE_SHA256: &str = env!("CORE_SHA256");
 const CORE_EXIT_TIMEOUT: Duration = Duration::from_millis(1500);
 const CORE_GRACEFUL_EXIT_TIMEOUT: Duration = Duration::from_millis(3000);
 const CORE_EXIT_POLL_INTERVAL: Duration = Duration::from_millis(20);
+#[cfg(any(all(feature = "windows-service", target_os = "windows"), test))]
+const HOME_OWNER_SID_ENV: &str = "CONCORD_HOME_OWNER_SID";
 
 pub(super) static MANAGED_CORE: Mutex<Option<ManagedCore>> = Mutex::new(None);
 
@@ -165,6 +167,8 @@ impl VerifiedCore {
             .arg(address);
         #[cfg(target_os = "linux")]
         adopt_core_owner(&mut command)?;
+        #[cfg(all(feature = "windows-service", target_os = "windows"))]
+        apply_home_owner_sid(&mut command, super::windows::core_owner_sid()?)?;
         let mut child = command.spawn()?;
         if let Err(error) = hand_over_session(&mut child, session_id) {
             let _ = child.kill();
@@ -200,6 +204,17 @@ fn adopt_core_owner(command: &mut Command) -> Result<(), Error> {
             Ok(())
         });
     }
+    Ok(())
+}
+
+/// LocalSystem has no real/effective UID split, so the elevated Windows Core
+/// reads the owning user's SID from this variable when checking home ownership.
+#[cfg(any(all(feature = "windows-service", target_os = "windows"), test))]
+fn apply_home_owner_sid(command: &mut Command, owner_sid: &str) -> Result<(), Error> {
+    if !super::owner::is_valid_owner_sid(owner_sid) {
+        return Err(Error::other("Core owner SID is invalid or disallowed"));
+    }
+    command.env(HOME_OWNER_SID_ENV, owner_sid);
     Ok(())
 }
 
@@ -554,5 +569,51 @@ mod tests {
 
         assert!(hand_over_session(&mut child, "0123456789abcdef0123456789abcdef").is_err());
         child.wait().unwrap();
+    }
+
+    #[test]
+    fn apply_home_owner_sid_passes_owner_sid_to_child_environment() {
+        let owner_sid = "S-1-5-21-1004336348-1177238915-682003330-1001";
+        #[cfg(windows)]
+        let mut command = {
+            let mut command = Command::new("cmd");
+            command.args(["/c", "set CONCORD_HOME_OWNER_SID"]);
+            command
+        };
+        #[cfg(not(windows))]
+        let mut command = {
+            let mut command = Command::new("sh");
+            command.args([
+                "-c",
+                r#"printf '%s=%s' CONCORD_HOME_OWNER_SID "$CONCORD_HOME_OWNER_SID""#,
+            ]);
+            command
+        };
+        command.env(HOME_OWNER_SID_ENV, "S-1-5-18");
+        apply_home_owner_sid(&mut command, owner_sid).unwrap();
+
+        let output = command.output().expect("spawn child printing owner SID");
+        assert!(output.status.success(), "child failed: {output:?}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(stdout.trim(), format!("{HOME_OWNER_SID_ENV}={owner_sid}"));
+    }
+
+    #[test]
+    fn apply_home_owner_sid_rejects_empty_malformed_and_service_sids() {
+        for invalid in [
+            "",
+            "alice",
+            "S-1-5-18",
+            "S-1-5-19",
+            "S-1-5-20",
+            "s-1-5-18",
+            "S-1-5-21-1-2-3-1001 ",
+        ] {
+            let mut command = Command::new("true");
+            assert!(
+                apply_home_owner_sid(&mut command, invalid).is_err(),
+                "{invalid:?}"
+            );
+        }
     }
 }
