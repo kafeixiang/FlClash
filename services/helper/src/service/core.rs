@@ -1,4 +1,5 @@
 use crate::service::logs::{lock_surviving_poison, log_message};
+use crate::service::protocol::{stop_decision, StopDecision};
 use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions};
 use std::io::{Error, Read, Write};
@@ -7,7 +8,7 @@ use std::os::windows::fs::OpenOptionsExt;
 #[cfg(windows)]
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -29,58 +30,117 @@ const CORE_EXIT_POLL_INTERVAL: Duration = Duration::from_millis(20);
 
 pub(super) static MANAGED_CORE: Mutex<Option<ManagedCore>> = Mutex::new(None);
 
-pub(super) struct ManagedCore {
+/// The process a [`ManagedCore`] owns; tests stand in one whose exit they hold.
+pub(super) trait CoreProcess {
+    fn id(&self) -> u32;
+    fn try_wait(&mut self) -> Result<Option<ExitStatus>, Error>;
+    fn kill(&mut self) -> Result<(), Error>;
+    fn request_exit(&mut self) -> bool;
+}
+
+impl CoreProcess for Child {
+    fn id(&self) -> u32 {
+        Child::id(self)
+    }
+
+    fn try_wait(&mut self) -> Result<Option<ExitStatus>, Error> {
+        Child::try_wait(self)
+    }
+
+    fn kill(&mut self) -> Result<(), Error> {
+        Child::kill(self)
+    }
+
+    /// Only the TUN device dies with the process; SIGTERM lets the Core remove
+    /// the policy routes sing-tun installed for it.
+    #[cfg(target_os = "linux")]
+    fn request_exit(&mut self) -> bool {
+        // SAFETY: the child is unreaped, so its pid cannot have been recycled.
+        unsafe { libc::kill(self.id() as libc::pid_t, libc::SIGTERM) == 0 }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn request_exit(&mut self) -> bool {
+        false
+    }
+}
+
+pub(super) struct ManagedCore<P = Child> {
     pub(super) session_id: String,
-    pub(super) child: Child,
-    #[cfg(windows)]
+    pub(super) child: P,
     _job: Option<CoreJob>,
 }
 
 /// A spawned Core the Helper could not confine. Until its exit is confirmed it
 /// stays the managed Core, so a later `/stop` or `/start` retries the stop.
-pub(super) struct Unconfined {
-    pub(super) error: Error,
-    pub(super) leftover: Option<ManagedCore>,
+struct Unconfined<P> {
+    error: Error,
+    leftover: Option<ManagedCore<P>>,
 }
 
-impl std::fmt::Debug for Unconfined {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("Unconfined")
-            .field("error", &self.error)
-            .field("leftover", &self.leftover.is_some())
-            .finish()
+pub(super) enum StartFailure<E> {
+    Release(Error),
+    Spawn(E),
+    Confine(Error),
+}
+
+/// The managed Core is released before anything else, so a Core whose exit is
+/// unconfirmed is never joined by a second one.
+pub(super) fn start_managed_core<P: CoreProcess, E>(
+    managed: &mut Option<ManagedCore<P>>,
+    session_id: String,
+    spawn: impl FnOnce() -> Result<P, E>,
+    bind: impl FnOnce(&P) -> Result<CoreJob, Error>,
+) -> Result<u32, StartFailure<E>> {
+    release_managed_core(managed).map_err(StartFailure::Release)?;
+    let child = spawn().map_err(StartFailure::Spawn)?;
+    let pid = child.id();
+    match ManagedCore::adopt(session_id, child, bind) {
+        Ok(core) => {
+            *managed = Some(core);
+            Ok(pid)
+        }
+        Err(Unconfined { error, leftover }) => {
+            *managed = leftover;
+            Err(StartFailure::Confine(error))
+        }
     }
 }
 
-impl ManagedCore {
-    pub(super) fn adopt(session_id: String, child: Child) -> Result<Self, Unconfined> {
-        let core = Self {
+pub(super) fn stop_managed_core<P: CoreProcess>(
+    managed: &mut Option<ManagedCore<P>>,
+    session_id: &str,
+) -> Result<StopDecision, Error> {
+    let decision = stop_decision(
+        managed.as_ref().map(|core| core.session_id.as_str()),
+        session_id,
+    );
+    if decision == StopDecision::Stop {
+        release_managed_core(managed)?;
+    }
+    Ok(decision)
+}
+
+impl<P: CoreProcess> ManagedCore<P> {
+    fn adopt(
+        session_id: String,
+        child: P,
+        bind: impl FnOnce(&P) -> Result<CoreJob, Error>,
+    ) -> Result<Self, Unconfined<P>> {
+        let mut core = Self {
             session_id,
             child,
-            #[cfg(windows)]
             _job: None,
         };
-        #[cfg(windows)]
-        let core = {
-            let (mut core, job) = core.confine(CoreJob::bind)?;
-            core._job = Some(job);
-            core
-        };
-        Ok(core)
-    }
-
-    #[cfg(any(windows, test))]
-    fn confine<J>(
-        mut self,
-        bind: impl FnOnce(&Child) -> Result<J, Error>,
-    ) -> Result<(Self, J), Unconfined> {
-        match bind(&self.child) {
-            Ok(job) => Ok((self, job)),
+        match bind(&core.child) {
+            Ok(job) => {
+                core._job = Some(job);
+                Ok(core)
+            }
             Err(error) => {
-                let leftover = match self.terminate() {
+                let leftover = match core.terminate() {
                     Ok(()) => None,
-                    Err(_) => Some(self),
+                    Err(_) => Some(core),
                 };
                 Err(Unconfined { error, leftover })
             }
@@ -88,7 +148,7 @@ impl ManagedCore {
     }
 
     fn terminate(&mut self) -> Result<(), Error> {
-        if self.request_exit() && self.wait_for_exit(CORE_GRACEFUL_EXIT_TIMEOUT)? {
+        if self.child.request_exit() && self.wait_for_exit(CORE_GRACEFUL_EXIT_TIMEOUT)? {
             return Ok(());
         }
         let _ = self.child.kill();
@@ -110,25 +170,23 @@ impl ManagedCore {
             thread::sleep(CORE_EXIT_POLL_INTERVAL);
         }
     }
+}
 
-    /// Only the TUN device dies with the process; SIGTERM lets the Core remove
-    /// the policy routes sing-tun installed for it.
-    #[cfg(target_os = "linux")]
-    fn request_exit(&mut self) -> bool {
-        // SAFETY: the child is unreaped, so its pid cannot have been recycled.
-        unsafe { libc::kill(self.child.id() as libc::pid_t, libc::SIGTERM) == 0 }
-    }
+/// Unix needs nothing bound: the Helper's own service takes the Core down.
+#[cfg(not(windows))]
+pub(super) struct CoreJob;
 
-    #[cfg(not(target_os = "linux"))]
-    fn request_exit(&mut self) -> bool {
-        false
+#[cfg(not(windows))]
+impl CoreJob {
+    pub(super) fn bind(_: &Child) -> Result<Self, Error> {
+        Ok(Self)
     }
 }
 
 /// Windows has no cgroup to take the Core down with a crashed Helper, so the
 /// Core lives in a job that the kernel kills when the Helper's handle closes.
 #[cfg(windows)]
-struct CoreJob(HANDLE);
+pub(super) struct CoreJob(HANDLE);
 
 // SAFETY: Windows kernel job handles are process-wide and safe to close from any thread.
 #[cfg(windows)]
@@ -136,7 +194,7 @@ unsafe impl Send for CoreJob {}
 
 #[cfg(windows)]
 impl CoreJob {
-    fn bind(child: &Child) -> Result<Self, Error> {
+    pub(super) fn bind(child: &Child) -> Result<Self, Error> {
         // SAFETY: plain kernel32 calls on handles this process owns; the job
         // handle is closed by Drop and the process handle stays with `child`.
         unsafe {
@@ -342,7 +400,9 @@ pub(super) fn reap_exited_core(session_id: &str) {
     }
 }
 
-pub(super) fn release_managed_core(managed: &mut Option<ManagedCore>) -> Result<(), Error> {
+pub(super) fn release_managed_core<P: CoreProcess>(
+    managed: &mut Option<ManagedCore<P>>,
+) -> Result<(), Error> {
     let Some(core) = managed.as_mut() else {
         return Ok(());
     };
@@ -415,9 +475,15 @@ pub(super) mod test_support {
             .expect("spawn running Core")
     }
 
+    pub(in crate::service) fn managed(session_id: &str, child: Child) -> ManagedCore {
+        match ManagedCore::adopt(session_id.to_string(), child, CoreJob::bind) {
+            Ok(core) => core,
+            Err(unconfined) => panic!("could not adopt the Core: {}", unconfined.error),
+        }
+    }
+
     pub(in crate::service) fn adopt_core(session_id: &str) {
-        *lock_surviving_poison(&MANAGED_CORE) =
-            Some(ManagedCore::adopt(session_id.to_string(), spawn_running_core()).unwrap());
+        *lock_surviving_poison(&MANAGED_CORE) = Some(managed(session_id, spawn_running_core()));
     }
 }
 
@@ -425,23 +491,26 @@ pub(super) mod test_support {
 mod tests {
     use super::home_owner::{apply_home_owner_sid, HOME_OWNER_SID_ENV};
     use super::test_support::{
-        adopt_core, lock_process_state, spawn_placeholder_core, spawn_running_core,
+        adopt_core, lock_process_state, managed, spawn_placeholder_core, spawn_running_core,
     };
     use super::*;
+    use std::cell::Cell;
     #[cfg(target_os = "linux")]
     use std::io::BufRead;
+    use std::rc::Rc;
 
     #[cfg(unix)]
     #[test]
     fn a_core_that_cannot_be_confined_is_stopped_before_it_is_given_up() {
         let _state = lock_process_state();
-        let core = ManagedCore {
-            session_id: "0123456789abcdef0123456789abcdef".to_string(),
-            child: spawn_running_core(),
-        };
-        let pid = core.child.id().to_string();
+        let child = spawn_running_core();
+        let pid = child.id().to_string();
 
-        let Err(unconfined) = core.confine(|_| Err::<(), _>(Error::other("no job"))) else {
+        let Err(unconfined) = ManagedCore::adopt(
+            "0123456789abcdef0123456789abcdef".to_string(),
+            child,
+            |_| Err(Error::other("no job")),
+        ) else {
             panic!("a failed bind must not confine the Core");
         };
 
@@ -458,12 +527,74 @@ mod tests {
         );
     }
 
+    struct HeldCore(Rc<Cell<bool>>);
+
+    impl CoreProcess for HeldCore {
+        fn id(&self) -> u32 {
+            0
+        }
+
+        fn try_wait(&mut self) -> Result<Option<ExitStatus>, Error> {
+            Ok(self.0.get().then(ExitStatus::default))
+        }
+
+        fn kill(&mut self) -> Result<(), Error> {
+            Ok(())
+        }
+
+        fn request_exit(&mut self) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn an_unconfined_core_whose_exit_is_unconfirmed_holds_the_slot_until_its_stop() {
+        const FIRST: &str = "0123456789abcdef0123456789abcdef";
+        const OTHER: &str = "fedcba9876543210fedcba9876543210";
+        let exited = Rc::new(Cell::new(false));
+        let mut slot: Option<ManagedCore<HeldCore>> = None;
+        let held = |slot: &Option<ManagedCore<HeldCore>>| {
+            slot.as_ref().map(|core| core.session_id.clone())
+        };
+
+        let started = start_managed_core(
+            &mut slot,
+            FIRST.to_string(),
+            || Ok::<_, Error>(HeldCore(exited.clone())),
+            |_| Err(Error::other("no job")),
+        );
+        assert!(matches!(started, Err(StartFailure::Confine(_))));
+        assert_eq!(held(&slot).as_deref(), Some(FIRST));
+
+        let stopped = stop_managed_core(&mut slot, OTHER).unwrap();
+        assert_eq!(stopped, StopDecision::SessionMismatch);
+        assert_eq!(held(&slot).as_deref(), Some(FIRST));
+
+        let mut spawned = false;
+        let restarted = start_managed_core(
+            &mut slot,
+            OTHER.to_string(),
+            || {
+                spawned = true;
+                Ok::<_, Error>(HeldCore(Rc::new(Cell::new(true))))
+            },
+            |_: &HeldCore| -> Result<CoreJob, Error> { unreachable!("nothing was spawned") },
+        );
+        assert!(matches!(restarted, Err(StartFailure::Release(_))));
+        assert!(!spawned, "no Core may start while one is unconfirmed");
+        assert_eq!(held(&slot).as_deref(), Some(FIRST));
+
+        exited.set(true);
+        let stopped = stop_managed_core(&mut slot, FIRST).unwrap();
+        assert_eq!(stopped, StopDecision::Stop);
+        assert!(slot.is_none());
+    }
+
     #[test]
     fn a_core_that_exits_on_its_own_is_reaped() {
         let _state = lock_process_state();
         let session_id = "0123456789abcdef0123456789abcdef";
-        *lock_surviving_poison(&MANAGED_CORE) =
-            Some(ManagedCore::adopt(session_id.to_string(), spawn_placeholder_core()).unwrap());
+        *lock_surviving_poison(&MANAGED_CORE) = Some(managed(session_id, spawn_placeholder_core()));
 
         reap_exited_core(session_id);
 
@@ -474,8 +605,7 @@ mod tests {
     fn reaping_leaves_a_running_or_newer_core_owned() {
         let _state = lock_process_state();
         let session_id = "0123456789abcdef0123456789abcdef";
-        *lock_surviving_poison(&MANAGED_CORE) =
-            Some(ManagedCore::adopt(session_id.to_string(), spawn_placeholder_core()).unwrap());
+        *lock_surviving_poison(&MANAGED_CORE) = Some(managed(session_id, spawn_placeholder_core()));
 
         reap_exited_core("fedcba9876543210fedcba9876543210");
         assert!(lock_surviving_poison(&MANAGED_CORE).is_some());
@@ -515,13 +645,12 @@ mod tests {
     fn terminate_lets_the_core_exit_on_its_own_before_killing_it() {
         use std::os::unix::process::ExitStatusExt;
 
-        let mut core = ManagedCore::adopt(
-            "0123456789abcdef0123456789abcdef".to_string(),
+        let mut core = managed(
+            "0123456789abcdef0123456789abcdef",
             spawn_shell_core_once_ready(
                 "trap 'exit 0' TERM; echo ready; while :; do sleep 0.05; done",
             ),
-        )
-        .unwrap();
+        );
 
         core.terminate().unwrap();
 
@@ -535,11 +664,10 @@ mod tests {
     fn terminate_kills_a_core_that_ignores_the_exit_request() {
         use std::os::unix::process::ExitStatusExt;
 
-        let mut core = ManagedCore::adopt(
-            "0123456789abcdef0123456789abcdef".to_string(),
+        let mut core = managed(
+            "0123456789abcdef0123456789abcdef",
             spawn_shell_core_once_ready("trap '' TERM; echo ready; exec sleep 30"),
-        )
-        .unwrap();
+        );
 
         core.terminate().unwrap();
 
@@ -550,11 +678,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn closing_the_job_takes_the_core_down_with_the_helper() {
-        let core = ManagedCore::adopt(
-            "0123456789abcdef0123456789abcdef".to_string(),
-            spawn_running_core(),
-        )
-        .unwrap();
+        let core = managed("0123456789abcdef0123456789abcdef", spawn_running_core());
         let ManagedCore {
             mut child, _job, ..
         } = core;
@@ -570,18 +694,15 @@ mod tests {
 
     #[test]
     fn terminate_confirms_the_exit_of_a_running_core() {
-        let mut managed = Some(
-            ManagedCore::adopt(
-                "0123456789abcdef0123456789abcdef".to_string(),
-                spawn_running_core(),
-            )
-            .unwrap(),
-        );
+        let mut slot = Some(managed(
+            "0123456789abcdef0123456789abcdef",
+            spawn_running_core(),
+        ));
 
-        release_managed_core(&mut managed).unwrap();
+        release_managed_core(&mut slot).unwrap();
 
-        assert!(managed.is_none());
-        assert!(release_managed_core(&mut managed).is_ok());
+        assert!(slot.is_none());
+        assert!(release_managed_core(&mut slot).is_ok());
     }
 
     #[test]

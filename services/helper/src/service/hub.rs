@@ -4,14 +4,14 @@
 )))]
 use crate::service::core::{ensure_core_sha256_configured, release_managed_core_on_shutdown};
 use crate::service::core::{
-    probe_helper_path, reap_exited_core, release_managed_core, ManagedCore, Unconfined,
-    VerifiedCore, EXPECTED_CORE_SHA256, MANAGED_CORE,
+    probe_helper_path, reap_exited_core, start_managed_core, stop_managed_core, CoreJob,
+    StartFailure, VerifiedCore, EXPECTED_CORE_SHA256, MANAGED_CORE,
 };
 use crate::service::logs::{lock_surviving_poison, log_message, snapshot_logs};
 use crate::service::protocol::{
-    is_allowed_core_address, is_allowed_host, is_valid_session_id, parse_ping_query, stop_decision,
-    ErrorDetails, ErrorResponse, PingParams, StartParams, StartResponse, StopDecision, StopParams,
-    StopResponse, MAX_REQUEST_BODY_BYTES, PROTOCOL_VERSION, PROTOCOL_VERSION_HEADER,
+    is_allowed_core_address, is_allowed_host, is_valid_session_id, parse_ping_query, ErrorDetails,
+    ErrorResponse, PingParams, StartParams, StartResponse, StopDecision, StopParams, StopResponse,
+    MAX_REQUEST_BODY_BYTES, PROTOCOL_VERSION, PROTOCOL_VERSION_HEADER,
 };
 use bytes::Bytes;
 use http::header::{self, HeaderName, HeaderValue};
@@ -136,34 +136,23 @@ fn start(start_params: StartParams) -> HttpResponse {
     launch(start_params)
 }
 
+enum SpawnFailure {
+    Verification(Error),
+    Launch(Error),
+}
+
 /// Releases the managed Core before anything else, so a request reaching this
 /// point must already be accepted: a rejected one has to leave it running.
 fn launch(start_params: StartParams) -> HttpResponse {
     let mut managed = lock_surviving_poison(&MANAGED_CORE);
-    if let Err(error) = release_managed_core(&mut managed) {
-        log_message(format!(
-            "Helper could not release the managed Core: {error}"
-        ));
-        return error_response(
-            "coreStopFailed",
-            error.to_string(),
-            StatusCode::INTERNAL_SERVER_ERROR,
-        );
-    }
-    let core = match VerifiedCore::open() {
-        Ok(core) => core,
-        Err(error) => {
-            return error_response(
-                "coreVerificationFailed",
-                error.to_string(),
-                StatusCode::CONFLICT,
-            )
-        }
-    };
-
-    match core.spawn(&start_params.address, &start_params.session_id) {
-        Ok(mut child) => {
-            let process_id = child.id();
+    let started = start_managed_core(
+        &mut managed,
+        start_params.session_id.clone(),
+        || {
+            let core = VerifiedCore::open().map_err(SpawnFailure::Verification)?;
+            let mut child = core
+                .spawn(&start_params.address, &start_params.session_id)
+                .map_err(SpawnFailure::Launch)?;
             if let Some(stderr) = child.stderr.take() {
                 let reader = io::BufReader::new(stderr);
                 let session_id = start_params.session_id.clone();
@@ -181,29 +170,44 @@ fn launch(start_params: StartParams) -> HttpResponse {
                     reap_exited_core(&session_id);
                 });
             }
-            *managed = match ManagedCore::adopt(start_params.session_id.clone(), child) {
-                Ok(core) => Some(core),
-                Err(Unconfined { error, leftover }) => {
-                    log_message(format!("Helper could not confine the Core: {error}"));
-                    *managed = leftover;
-                    return error_response(
-                        "internalError",
-                        format!("Core confinement failed: {error}"),
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                    );
-                }
-            };
-            json_response(
-                &StartResponse {
-                    session_id: start_params.session_id,
-                    pid: process_id,
-                },
-                StatusCode::OK,
+            Ok(child)
+        },
+        CoreJob::bind,
+    );
+    match started {
+        Ok(pid) => json_response(
+            &StartResponse {
+                session_id: start_params.session_id,
+                pid,
+            },
+            StatusCode::OK,
+        ),
+        Err(StartFailure::Release(error)) => {
+            log_message(format!(
+                "Helper could not release the managed Core: {error}"
+            ));
+            error_response(
+                "coreStopFailed",
+                error.to_string(),
+                StatusCode::INTERNAL_SERVER_ERROR,
             )
         }
-        Err(e) => {
-            log_message(e.to_string());
-            launch_failure_response(&e)
+        Err(StartFailure::Spawn(SpawnFailure::Verification(error))) => error_response(
+            "coreVerificationFailed",
+            error.to_string(),
+            StatusCode::CONFLICT,
+        ),
+        Err(StartFailure::Spawn(SpawnFailure::Launch(error))) => {
+            log_message(error.to_string());
+            launch_failure_response(&error)
+        }
+        Err(StartFailure::Confine(error)) => {
+            log_message(format!("Helper could not confine the Core: {error}"));
+            error_response(
+                "internalError",
+                format!("Core confinement failed: {error}"),
+                StatusCode::INTERNAL_SERVER_ERROR,
+            )
         }
     }
 }
@@ -217,11 +221,8 @@ fn stop_core(stop_params: StopParams) -> HttpResponse {
         );
     }
     let mut managed = lock_surviving_poison(&MANAGED_CORE);
-    match stop_decision(
-        managed.as_ref().map(|core| core.session_id.as_str()),
-        &stop_params.session_id,
-    ) {
-        StopDecision::NotRunning => json_response(
+    match stop_managed_core(&mut managed, &stop_params.session_id) {
+        Ok(StopDecision::NotRunning) => json_response(
             &StopResponse {
                 session_id: stop_params.session_id,
                 stopped: false,
@@ -229,7 +230,7 @@ fn stop_core(stop_params: StopParams) -> HttpResponse {
             },
             StatusCode::OK,
         ),
-        StopDecision::SessionMismatch => json_response(
+        Ok(StopDecision::SessionMismatch) => json_response(
             &StopResponse {
                 session_id: stop_params.session_id,
                 stopped: false,
@@ -237,24 +238,22 @@ fn stop_core(stop_params: StopParams) -> HttpResponse {
             },
             StatusCode::CONFLICT,
         ),
-        StopDecision::Stop => match release_managed_core(&mut managed) {
-            Ok(()) => json_response(
-                &StopResponse {
-                    session_id: stop_params.session_id,
-                    stopped: true,
-                    reason: None,
-                },
-                StatusCode::OK,
-            ),
-            Err(error) => {
-                log_message(format!("Helper could not stop the managed Core: {error}"));
-                error_response(
-                    "coreStopFailed",
-                    error.to_string(),
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                )
-            }
-        },
+        Ok(StopDecision::Stop) => json_response(
+            &StopResponse {
+                session_id: stop_params.session_id,
+                stopped: true,
+                reason: None,
+            },
+            StatusCode::OK,
+        ),
+        Err(error) => {
+            log_message(format!("Helper could not stop the managed Core: {error}"));
+            error_response(
+                "coreStopFailed",
+                error.to_string(),
+                StatusCode::INTERNAL_SERVER_ERROR,
+            )
+        }
     }
 }
 
@@ -669,8 +668,9 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::service::core::release_managed_core;
     use crate::service::core::test_support::{
-        adopt_core, lock_process_state, spawn_placeholder_core,
+        adopt_core, lock_process_state, managed, spawn_placeholder_core,
     };
 
     #[cfg(not(target_os = "linux"))]
@@ -849,13 +849,10 @@ mod tests {
     #[allow(clippy::await_holding_lock)]
     async fn launch_releases_the_managed_core_before_rejecting_an_unverified_core() {
         let _state = lock_process_state();
-        *lock_surviving_poison(&MANAGED_CORE) = Some(
-            ManagedCore::adopt(
-                "fedcba9876543210fedcba9876543210".to_string(),
-                spawn_placeholder_core(),
-            )
-            .unwrap(),
-        );
+        *lock_surviving_poison(&MANAGED_CORE) = Some(managed(
+            "fedcba9876543210fedcba9876543210",
+            spawn_placeholder_core(),
+        ));
 
         let response = launch(StartParams {
             address: ALLOWED_CORE_ADDRESS.to_string(),
