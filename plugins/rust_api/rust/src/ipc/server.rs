@@ -3,6 +3,7 @@ use super::{access, frame, Event, EventSink};
 use interprocess::local_socket::tokio::{prelude::*, Listener, RecvHalf, SendHalf, Stream};
 use interprocess::local_socket::{GenericFilePath, ListenerOptions};
 use std::io;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -55,8 +56,8 @@ impl Server {
         }
     }
 
-    pub fn send(&self, payload: &[u8]) -> io::Result<()> {
-        self.outbox.push(frame::encode(payload)?)
+    pub fn send(&self, payload: &[u8], to: Option<u64>) -> io::Result<()> {
+        self.outbox.push(frame::encode(payload)?, to)
     }
 
     pub fn close(&self) {
@@ -126,6 +127,8 @@ fn listen(address: &str) -> io::Result<Listener> {
     Ok(listener)
 }
 
+static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
+
 async fn accept_peers(listener: &Listener, emit: &EventSink, outbox: &Outbox) {
     loop {
         let stream = match listener.accept().await {
@@ -145,8 +148,9 @@ async fn accept_peers(listener: &Listener, emit: &EventSink, outbox: &Outbox) {
             }
         };
         // The host may send as soon as it sees `Connected`.
-        outbox.open();
-        let listening = emit(Event::Connected { pid });
+        let connection = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
+        outbox.open(connection);
+        let listening = emit(Event::Connected { pid, connection });
         let error = if listening {
             exchange(stream, emit, outbox).await
         } else {
@@ -292,7 +296,7 @@ mod tests {
         write_frame(&mut peer, b"ping");
         assert_eq!(next(&events), Event::Message(b"ping".to_vec()));
 
-        server.send(b"pong").unwrap();
+        server.send(b"pong", None).unwrap();
         assert_eq!(read_frame(&mut peer), b"pong");
 
         drop(peer);
@@ -308,7 +312,7 @@ mod tests {
         let _peer = connect(&path);
 
         let pid = Some(std::process::id());
-        assert_eq!(next(&events), Event::Connected { pid });
+        assert!(matches!(next(&events), Event::Connected { pid: got, .. } if got == pid));
         server.close();
     }
 
@@ -320,7 +324,7 @@ mod tests {
         expect_connected(&events);
 
         for index in 0..200_u32 {
-            server.send(&index.to_le_bytes()).unwrap();
+            server.send(&index.to_le_bytes(), None).unwrap();
             write_frame(&mut peer, &index.to_le_bytes());
         }
 
@@ -339,7 +343,7 @@ mod tests {
         expect_connected(&events);
         let payload: Vec<u8> = (0..4 * 1024 * 1024).map(|index| index as u8).collect();
 
-        server.send(&payload).unwrap();
+        server.send(&payload, None).unwrap();
         assert_eq!(read_frame(&mut peer), payload);
 
         write_frame(&mut peer, &payload);
@@ -357,9 +361,37 @@ mod tests {
 
         let mut peer = connect(&path);
         expect_connected(&events);
-        server.send(b"again").unwrap();
+        server.send(b"again", None).unwrap();
 
         assert_eq!(read_frame(&mut peer), b"again");
+        server.close();
+    }
+
+    fn connected(events: &Receiver<Event>) -> u64 {
+        match next(events) {
+            Event::Connected { connection, .. } => connection,
+            event => panic!("expected a connection, got {event:?}"),
+        }
+    }
+
+    #[test]
+    fn a_frame_for_a_connection_that_ended_never_reaches_the_next_peer() {
+        let (_directory, path) = socket_path();
+        let (server, events) = serve(&path);
+        drop(connect(&path));
+        let first = connected(&events);
+        assert_eq!(next(&events), Event::Disconnected { error: None });
+        let mut peer = connect(&path);
+        let second = connected(&events);
+        assert_ne!(first, second);
+
+        assert_eq!(
+            server.send(b"stale", Some(first)).unwrap_err().kind(),
+            io::ErrorKind::NotConnected,
+        );
+        server.send(b"current", Some(second)).unwrap();
+
+        assert_eq!(read_frame(&mut peer), b"current");
         server.close();
     }
 
@@ -368,7 +400,7 @@ mod tests {
         let (_directory, path) = socket_path();
         let (server, events) = serve(&path);
         assert_eq!(
-            server.send(b"early").unwrap_err().kind(),
+            server.send(b"early", None).unwrap_err().kind(),
             io::ErrorKind::NotConnected,
         );
 
@@ -377,7 +409,7 @@ mod tests {
         assert_eq!(next(&events), Event::Disconnected { error: None });
 
         assert_eq!(
-            server.send(b"late").unwrap_err().kind(),
+            server.send(b"late", None).unwrap_err().kind(),
             io::ErrorKind::NotConnected,
         );
         server.close();
@@ -428,7 +460,7 @@ mod tests {
         assert!(!Path::new(&path).exists());
         assert!(events.recv_timeout(WAIT).is_err());
         assert_eq!(
-            server.send(b"closed").unwrap_err().kind(),
+            server.send(b"closed", None).unwrap_err().kind(),
             io::ErrorKind::NotConnected,
         );
         server.close();

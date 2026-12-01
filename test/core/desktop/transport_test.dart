@@ -17,10 +17,15 @@ final class _FakeIpcServer implements IpcServer {
   Object? sendError;
   Object? closeError;
   int closeCount = 0;
+  BigInt _nextPeer = BigInt.one;
+
+  /// The peer the native side writes to, which can run ahead of its events.
+  BigInt? peer;
 
   void _add(
     IpcEventKind kind, {
     int? pid,
+    BigInt? connection,
     List<int> payload = const [],
     String? error,
   }) {
@@ -31,13 +36,23 @@ final class _FakeIpcServer implements IpcServer {
       IpcEvent(
         kind: kind,
         pid: pid,
+        connection: connection,
         payload: Uint8List.fromList(payload),
         error: error,
       ),
     );
   }
 
-  void connect([int? pid]) => _add(IpcEventKind.connected, pid: pid);
+  void connect([int? pid]) {
+    final connection = acceptSilently();
+    _add(IpcEventKind.connected, pid: pid, connection: connection);
+  }
+
+  BigInt acceptSilently() {
+    final connection = _nextPeer;
+    _nextPeer += BigInt.one;
+    return peer = connection;
+  }
 
   void message(List<int> payload) {
     _add(IpcEventKind.message, payload: payload);
@@ -61,6 +76,15 @@ final class _FakeIpcServer implements IpcServer {
       Error.throwWithStackTrace(error, StackTrace.current);
     }
     sent.add(message);
+  }
+
+  @override
+  bool sendTo({required List<int> message, required BigInt connection}) {
+    if (connection != peer) {
+      return false;
+    }
+    sent.add(message);
+    return true;
   }
 
   @override
