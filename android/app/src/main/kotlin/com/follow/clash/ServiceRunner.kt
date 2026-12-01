@@ -3,6 +3,7 @@ package com.follow.clash
 import com.follow.clash.common.RunId
 import com.follow.clash.common.RunLedger
 import com.follow.clash.common.RunTicket
+import com.follow.clash.models.RunObservation
 import com.follow.clash.service.ManagedService
 import com.follow.clash.service.models.VpnOptions
 import kotlinx.coroutines.CoroutineScope
@@ -20,8 +21,6 @@ internal enum class ServiceMode {
         fun of(options: VpnOptions): ServiceMode = if (options.enable) VPN else PROXY
     }
 }
-
-data class RunObservation(val options: VpnOptions, val startedAt: Long)
 
 internal data class ServiceRuntime(
     val ticket: RunTicket,

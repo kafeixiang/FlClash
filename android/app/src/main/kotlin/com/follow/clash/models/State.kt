@@ -15,3 +15,5 @@ data class SharedState(
     // The Core's own setup params, handed on as Flutter wrote them.
     val setupParams: JsonObject? = null,
 )
+
+data class RunObservation(val options: VpnOptions, val startedAt: Long)

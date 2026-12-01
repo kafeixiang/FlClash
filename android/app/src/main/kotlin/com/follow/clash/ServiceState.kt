@@ -1,6 +1,7 @@
 package com.follow.clash
 
 import com.follow.clash.common.BroadcastAction
+import com.follow.clash.models.RunObservation
 import com.follow.clash.models.SharedState
 import com.follow.clash.service.models.VpnOptions
 import io.flutter.embedding.engine.FlutterEngine

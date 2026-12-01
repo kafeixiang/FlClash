@@ -6,6 +6,7 @@ import com.follow.clash.common.RunId
 import com.follow.clash.common.RunIntentArbiter
 import com.follow.clash.common.RunTicket
 import com.follow.clash.common.extras
+import com.follow.clash.models.RunObservation
 import com.follow.clash.models.SharedState
 import com.follow.clash.plugins.VpnConsent
 import com.follow.clash.plugins.VpnPreparation
