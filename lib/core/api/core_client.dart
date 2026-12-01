@@ -183,13 +183,13 @@ final class CoreClient {
   }) async {
     final wait = timeout ?? _defaultTimeout;
     await ready(wait < connectTimeout ? wait : connectTimeout);
-    if (generation != null && _channel.generation != generation) {
-      throw _unavailable(
-        'Core connection $generation was replaced',
-        'session_superseded',
-      );
-    }
-    return _begin<T>(method, params, decode, wait).result;
+    return _begin<T>(
+      method,
+      params,
+      decode,
+      wait,
+      generation: generation,
+    ).result;
   }
 
   /// Reads a stream's snapshot and unsubscribes at once.
@@ -245,8 +245,9 @@ final class CoreClient {
     String method,
     Object? params,
     Decoder<T> decode,
-    Duration timeout,
-  ) {
+    Duration timeout, {
+    int? generation,
+  }) {
     if (_closed) {
       return (
         id: 0,
@@ -273,11 +274,13 @@ final class CoreClient {
       }
       pending.timer?.cancel();
       pending.completer.completeError(
-        CoreMethodException(
-          code: 'transport_error',
-          message: 'Unable to send $method to Core',
-          details: error.toString(),
-        ),
+        error is CoreMethodException
+            ? error
+            : CoreMethodException(
+                code: 'transport_error',
+                message: 'Unable to send $method to Core',
+                details: error.toString(),
+              ),
       );
     }
 
@@ -286,6 +289,7 @@ final class CoreClient {
         {'jsonrpc': '2.0', 'id': id, 'method': method, 'params': ?params},
         isWanted: () => _pending.containsKey(id),
         failed: failed,
+        generation: generation,
       );
     } catch (error) {
       failed(error);
@@ -297,15 +301,27 @@ final class CoreClient {
   }
 
   /// Messages go out in the order sent: one after a large message waits for it.
+  /// With [generation], one the connection has moved past by then fails unsent.
   void _send(
     Map<String, Object?> message, {
     bool Function()? isWanted,
     void Function(Object error)? failed,
+    int? generation,
   }) {
+    void deliver(List<int> frame) {
+      if (generation != null && _channel.generation != generation) {
+        throw _unavailable(
+          'Core connection $generation was replaced',
+          'session_superseded',
+        );
+      }
+      _channel.send(frame);
+    }
+
     final queued = _sendTail;
     final large = _encodesToAtLeast(message, coreOffloadBytes);
     if (queued == null && !large) {
-      _channel.send(_encoder.convert(message));
+      deliver(_encoder.convert(message));
       return;
     }
     late final Future<void> sent;
@@ -317,7 +333,7 @@ final class CoreClient {
           if (_closed || !(isWanted?.call() ?? true)) {
             return;
           }
-          _channel.send(frame);
+          deliver(frame);
         })
         .catchError((Object error) => failed?.call(error))
         .whenComplete(() {

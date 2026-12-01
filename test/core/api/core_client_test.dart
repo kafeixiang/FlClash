@@ -339,6 +339,35 @@ void main() {
       expect(channel.calls('mitm.readModule'), isEmpty);
     });
 
+    test('a large call for a connection replaced while it was encoded fails '
+        'unsent', () async {
+      await connect();
+      final first = client.ready();
+      await settle();
+      channel.answerHello();
+      await first;
+      final large = client.call<Object?>(
+        'mitm.readModule',
+        params: {'text': 'x' * coreOffloadBytes},
+        decode: (result) => result,
+        generation: 1,
+      );
+      await _runMicrotasks();
+      channel.replaceSilently();
+
+      await expectLater(
+        large,
+        throwsA(
+          isA<CoreMethodException>().having(
+            (error) => error.code,
+            'code',
+            'session_superseded',
+          ),
+        ),
+      );
+      expect(channel.calls('mitm.readModule'), isEmpty);
+    });
+
     test('decodes a small response on the calling isolate', () async {
       await connect();
       final result = client.call<String?>(

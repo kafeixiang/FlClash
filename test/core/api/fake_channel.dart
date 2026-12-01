@@ -31,6 +31,12 @@ class FakeFrameChannel implements FrameChannel {
     _waiting = null;
   }
 
+  /// Takes the next connection without its events, as a transport does
+  /// before they are delivered.
+  void replaceSilently() {
+    _generation = ++_next;
+  }
+
   void disconnect({Object? error}) {
     final generation = _generation;
     if (generation == null) {
