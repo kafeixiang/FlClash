@@ -22,6 +22,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -239,17 +241,29 @@ private class FakeSystem(private val service: FakeService) : ServiceSystem {
     }
 }
 
-/** Hooks at the machine's own reads of the intent: [onCheck] outside any lock, [onRead] in publish. */
 private class HookedArbiter : RunIntentArbiter() {
-    var onCheck: (() -> Unit)? = null
-    var onRead: (() -> Unit)? = null
+    var onCheck: ((Token) -> Unit)? = null
     var onMint: ((running: Boolean) -> Unit)? = null
 
     override fun request(running: Boolean): Token = super.request(running).also { onMint?.invoke(running) }
 
-    override fun isCurrent(token: Token): Boolean = super.isCurrent(token).also { onCheck?.invoke() }
+    override fun isCurrent(token: Token): Boolean = super.isCurrent(token).also { onCheck?.invoke(token) }
 
-    override fun current(): Token = super.current().also { onRead?.invoke() }
+}
+
+/** The machine's run state, with [beforeWrite] called right before each value lands. */
+@OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+private class HookedRunState(
+    private val inner: MutableStateFlow<RunState> = MutableStateFlow(RunState.STOPPED),
+) : MutableStateFlow<RunState> by inner {
+    var beforeWrite: ((RunState) -> Unit)? = null
+
+    override var value: RunState
+        get() = inner.value
+        set(next) {
+            beforeWrite?.invoke(next)
+            inner.value = next
+        }
 }
 
 private class FakeHost(
@@ -278,7 +292,8 @@ private class FakeHost(
     val service = FakeService()
     val system = FakeSystem(service)
     val arbiter = HookedArbiter()
-    val machine by lazy { ServiceStateMachine(this, arbiter) }
+    val runStates = HookedRunState()
+    val machine by lazy { ServiceStateMachine(this, arbiter, runStates) }
 
     override val runner = ServiceRunner(
         system = system,
@@ -369,6 +384,20 @@ private fun Deferred<VpnOptions?>.started(): Deferred<Boolean> =
     CompletableDeferred<Boolean>().also { started ->
         invokeOnCompletion { cause -> started.complete(cause == null && getCompleted() != null) }
     }
+
+/** At [request]'s check inside its transition, lands a stop and then a newer start; returns that start. */
+private fun FakeHost.landInTransition(request: RunIntentArbiter.Token): () -> Deferred<Boolean>? {
+    var checks = 0
+    var newer: Deferred<Boolean>? = null
+    arbiter.onCheck = { token ->
+        if (token === request && ++checks == 2) {
+            arbiter.onCheck = null
+            machine.requestStop()
+            newer = machine.startAsFlutter()
+        }
+    }
+    return { newer }
+}
 
 private fun ServiceStateMachine.startAsFlutter(): Deferred<Boolean> =
     requestStart(flutterOptions[this] ?: vpnOptions()).started()
@@ -1031,6 +1060,67 @@ class ServiceStateMachineTest {
         }
 
     @Test
+    fun `a start adopts a run only while it is still the newest request`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = host.machine
+        machine.sync(configuredState())
+        assertTrue(machine.startAsFlutter().await())
+        machine.requestStop()
+        val older = machine.startAsFlutter()
+        val olderRequest = host.arbiter.current()
+        val newer = host.landInTransition(olderRequest)
+        val owners = mutableListOf<RunIntentArbiter.Token?>()
+        host.runStates.beforeWrite = { owners += host.runtime?.satisfiedBy }
+
+        assertFalse(older.await())
+        assertTrue(requireNotNull(newer()).await())
+        testScheduler.runCurrent()
+
+        assertFalse(owners.any { it === olderRequest })
+        assertEquals(1, host.startCalls)
+        assertEquals(RunState.STARTED, machine.runState.value)
+    }
+
+    /** Barrier: the first start has its ticket and waits for its binding when the second lands. */
+    @Test
+    fun `a start that lands while another waits for its binding adopts that run`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = host.machine
+        machine.sync(configuredState())
+        var second: Deferred<Boolean>? = null
+        host.system.beforeConnect = {
+            host.system.beforeConnect = null
+            second = machine.startAsFlutter()
+        }
+
+        machine.startAsFlutter().await()
+        assertTrue(requireNotNull(second).await())
+        testScheduler.runCurrent()
+
+        assertEquals(RunId(1L, 1L), host.runtime?.run)
+        assertEquals(1, host.system.binds)
+        assertEquals(0, host.stopCalls)
+        assertEquals(RunState.STARTED, machine.runState.value)
+    }
+
+    /** Barrier: inside the transition, past the start's own check, a stop and a newer start land. */
+    @Test
+    fun `a start admits its run only while it is still the newest request`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = host.machine
+        machine.sync(configuredState())
+        val older = machine.startAsFlutter()
+        val newer = host.landInTransition(host.arbiter.current())
+
+        assertFalse(older.await())
+        assertTrue(requireNotNull(newer()).await())
+        testScheduler.runCurrent()
+
+        assertEquals(RunId(1L, 2L), host.runtime?.run)
+        with(host.service) { assertEquals(listOf(1, 0, 0), listOf(attached, discarded, detached)) }
+    }
+
+    @Test
     fun `a start rebinds when the running service is not the one the options ask for`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = host.machine
@@ -1506,6 +1596,29 @@ class ServiceStateMachineTest {
         assertEquals(0, host.startCalls)
     }
 
+    /** Barrier: the older start waits for its binding when a stop and then a newer start land. */
+    @Test
+    fun `a stop before the binding returns keeps the older start off under a newer one`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = host.machine
+        machine.sync(configuredState())
+        var newer: Deferred<Boolean>? = null
+        host.system.beforeConnect = {
+            host.system.beforeConnect = null
+            machine.requestStop()
+            newer = machine.startAsFlutter()
+        }
+
+        assertFalse(machine.startAsFlutter().await())
+        assertTrue(requireNotNull(newer).await())
+        testScheduler.runCurrent()
+
+        assertEquals(RunState.STARTED, machine.runState.value)
+        assertEquals(RunId(1L, 2L), host.runtime?.run)
+        with(host.service) { assertEquals(listOf(1, 0, 0), listOf(attached, discarded, detached)) }
+        assertEquals(0, host.stoppedNotifications)
+    }
+
     /** Barrier: the tunnel is open, not yet the Core's. */
     @Test
     fun `a stop before the Core takes the tunnel releases it`() =
@@ -1623,29 +1736,32 @@ class ServiceStateMachineTest {
         assertEquals(1, host.service.tunnelsHeld)
     }
 
-    /** Barrier: the publish after the commit has read the run when another thread loses the binding. */
+    /** Barrier: the publish after the commit has decided STARTED, not yet written it, when another thread loses the binding. */
     @Test
-    fun `a binding lost while the publish reads the run waits for that publish`() = runTest {
+    fun `a binding lost while the publish writes STARTED waits for that write`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = host.machine
         machine.sync(configuredState())
         var loss: Thread? = null
         var lostWhilePublishing = false
-        host.arbiter.onRead = {
-            if (host.runtime != null && loss == null) {
+        var startedWithoutRun = false
+        host.runStates.beforeWrite = { next ->
+            if (next == RunState.STARTED && loss == null) {
                 val competitor = thread { host.system.lose() }
                 loss = competitor
                 competitor.join(LOCK_WAIT_MILLIS)
                 lostWhilePublishing = !competitor.isAlive
+                startedWithoutRun = host.runtime == null
             }
         }
 
         machine.startAsFlutter().await()
-        host.arbiter.onRead = null
+        host.runStates.beforeWrite = null
         requireNotNull(loss).join()
         testScheduler.runCurrent()
 
         assertFalse(lostWhilePublishing)
+        assertFalse(startedWithoutRun)
         assertEquals(RunState.STOPPED, machine.runState.value)
         assertEquals(1, host.stoppedNotifications)
     }

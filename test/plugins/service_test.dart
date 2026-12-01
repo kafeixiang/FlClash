@@ -273,16 +273,18 @@ void main() {
       },
     );
 
-    test('a report older than the newest command is dropped', () async {
-      await Service().send(const StartService(_options));
-      final stale = lastRevision();
-      await Service().send(const StopService());
-      await Service().send(const StartService(_options));
+    test(
+      'a report older than the newest command is passed on with its number',
+      () async {
+        await Service().send(const StartService(_options));
+        final stale = lastRevision();
+        await Service().send(const StopService());
 
-      await reportStopped(stale);
+        await reportStopped(stale);
 
-      expect(listener.stops, 0);
-    });
+        expect(listener.revisions, [stale]);
+      },
+    );
 
     test('a report without a number is dropped', () async {
       await Service().send(const StartService(_options));

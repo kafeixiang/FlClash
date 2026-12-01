@@ -332,11 +332,15 @@ Android deliberately keeps Flutter requests optimistic and the native layer auth
   `ServiceMode`, binds with a five-second connection timeout, and starts each run as a `RunId`: a per-process random
   generation and a serial. The binding and `runtime` (which run, the options it runs on, since when, and the request it
   `satisfiedBy`) are set and cleared together, by a stop, a failed start, or a lost connection and by nothing else.
-- One short lock, the runner's `RunLedger`, decides which run is valid. Each run holds a `RunTicket` that is open
-  until a stop request, a revoke, a lost binding or a newer run closes it. Minting an intent, closing a ticket,
-  handing the run its tunnel, committing `runtime`, adopting it and `publish` all happen under that lock, and nothing
-  long or locking runs inside it, so none of them can land between another's check and write. A stop request closes
-  the ticket of a run still being established without waiting for the transition that establishes it.
+- One short lock, the runner's `RunLedger`, decides which run is valid. A start takes its `RunTicket` the moment it
+  begins, before it waits for a binding, and only while its request is still the newest; the ticket stays open until
+  a stop request, a revoke, a lost binding or a newer run closes it, and nothing reopens it. Minting an intent,
+  closing a ticket, handing the run its tunnel, committing `runtime`, adopting it (only for a request that is still
+  the newest) and writing the published state all happen under that lock, and nothing long runs inside it, so none
+  of them can land between another's check and write. A stop request closes the ticket of a run still being
+  established without waiting for the transition that establishes it; a start that lands meanwhile leaves it open and
+  adopts the run once it stands. The tile collects the state on `Dispatchers.Main`, never inline, so its
+  `updateTile` call runs after the lock is left.
 - Both services keep their run in `ManagedRuns`. `end()` (a stop, a revoke, `onDestroy`) closes the run's ticket at
   once, without waiting for a start in flight, and then releases only what that run took: its modules and the tunnel
   the Core holds. A tunnel opened for a run whose ticket closed meanwhile is discarded, never handed to the Core.
@@ -396,14 +400,19 @@ Quick Settings, notification, revoke, and Always-on VPN paths converge on the sa
   `Service` in `lib/plugins/service.dart` drops a report older than its newest command and hands the rest on with
   their number. `AndroidManager` passes it to `SetupAction.adoptServiceStop`, the one place that decides: only the
   last run command `SetupAction` sent owns a report, and only its first one; the stop is booked locally without
-  sending anything. A report that arrives while the newest request's command is still to be sent waits for it:
+  sending anything. The channel passes every numbered report on. A report that arrives while the newest request's command is still to be sent waits for it:
   sending any command supersedes the report, and failing or skipping before the send takes it. A request that fails
   before its command goes out falls back to the last run the service confirmed, so a restart that never reached the
   service leaves the old run displayed; a restart restarts the run time and traffic counters only once the service
-  confirms it. A stop command (on-demand suspension stops the service while `isStartProvider` stays true) is never
+  confirms it. A reply is booked as the platform's state (confirmed run time, running options, restarted counters)
+  while its command is still the last one sent, whatever the newest request wants; only what is shown follows that
+  request. A stop command (on-demand suspension stops the service while `isStartProvider` stays true) is never
   adopted. Every listener command leaves through
   `SetupAction._send`, which reads the VPN options for a start and then asks again whether the command is still
-  wanted, so a request superseded or a stop adopted meanwhile sends nothing. The report is read on the platform thread,
+  wanted, so a request superseded or a stop adopted meanwhile sends nothing. The listener queue covers only that
+  send: an Android command settles outside it, so a stop reaches the service while a start still waits on a consent
+  dialog, and withdraws that dialog. A desktop Core does not order listener commands, so there a command settles
+  before the next one is sent. The report is read on the platform thread,
   where the commands arrive, so the revision and the intent it carries describe the same instant.
 - Android may create an Always-on `VpnService` through `onStartCommand()` without FlClash's bound-service path. The service
   sends the explicit, permission-protected `VPN_START_REQUESTED` broadcast to `ServiceBroadcastReceiver`, which routes it

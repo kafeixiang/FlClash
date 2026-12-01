@@ -17,7 +17,7 @@ open class RunIntentArbiter(initialRunning: Boolean = false) {
     val isRunningRequested: Boolean
         get() = latest.get().running
 
-    open fun current(): Token = latest.get()
+    fun current(): Token = latest.get()
 
     open fun request(running: Boolean): Token = Token(running).also(latest::set)
 

@@ -85,16 +85,16 @@ internal class ServiceRunner(
         admits: () -> Boolean,
     ): Boolean = lock.withLock {
         val mode = ServiceMode.of(options)
-        val run = RunId(generation, ++serial)
+        val ticket = ledger.settle {
+            ledger.ticket(RunId(generation, ++serial)).takeIf { admits() }?.also { admitted = it }
+        } ?: return@withLock false
         val owner = bound?.takeUnless { it.lost || it.mode != mode }
             ?: bindFor(mode)
             ?: return@withLock false
         val startedAt = runtime?.startedAtMillis ?: clock()
         runCatching {
             val service = requireNotNull(owner.binding).service()
-            val ticket = ledger.settle {
-                ledger.ticket(run).takeIf { admits() && !owner.lost }?.also { admitted = it }
-            } ?: error("A newer request no longer wants this service")
+            check(ticket.isOpen) { "A newer request no longer wants this service" }
             service.start(ticket, options)
             system.startListener().getOrThrow()
             ticket.whileOpen { runtime = ServiceRuntime(ticket, options, startedAt, request) }
@@ -110,11 +110,9 @@ internal class ServiceRunner(
         }.isSuccess
     }
 
-    /** The one test of whether the run up now can stand for [request]; reuse and adoption share it. */
-    fun adopt(request: RunRequest, options: VpnOptions): Boolean = ledger.settle {
-        val held = runtime?.takeIf { it.serves(options) } ?: return@settle false
-        runtime = held.copy(satisfiedBy = request)
-        true
+    /** The options of the run up now once it stands for [request], or null when it cannot. */
+    fun adopt(request: RunRequest, options: VpnOptions): VpnOptions? = ledger.settle {
+        runtime?.takeIf { it.serves(options) }?.also { runtime = it.copy(satisfiedBy = request) }?.options
     }
 
     fun closeAdmission() = ledger.settle {

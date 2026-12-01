@@ -90,8 +90,7 @@ class Service {
         case 'stopped':
           final report = call.arguments as Map<Object?, Object?>;
           final revision = report['revision'];
-          // A report stamped before the newest command no longer describes it.
-          if (revision is! int || revision != _commandRevision) {
+          if (revision is! int) {
             break;
           }
           final failure = ServiceStartFailure.fromCode(report['failure']);

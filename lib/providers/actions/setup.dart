@@ -51,7 +51,7 @@ class SetupAction extends _$SetupAction {
 
   /// What the platform last confirmed; a request that fails before it is sent falls back to it.
   DateTime? _confirmedStart;
-  ({int revision, Completer<bool> adopted})? _heldStop;
+  Completer<bool>? _heldStop;
   Future<void>? _initialRun;
   var _resumeOnRestart = false;
   var _exiting = false;
@@ -171,7 +171,7 @@ class SetupAction extends _$SetupAction {
     _resumeOnRestart = true;
     _latestRunRequest = null;
     _confirmedStart = null;
-    _heldStop?.adopted.complete(false);
+    _heldStop?.complete(false);
     _heldStop = null;
     _setLocalRunning(false);
     ref.read(runningVpnOptionsProvider.notifier).value = null;
@@ -280,52 +280,79 @@ class SetupAction extends _$SetupAction {
     ref.read(totalTrafficProvider.notifier).value = const Traffic();
   }
 
-  Future<void> _setCoreRunning(_RunRequest request) {
-    return _listenerScheduler.run(() async {
-      if (!_isCurrent(request) ||
-          request.running && ref.read(suspendProvider) ||
-          ref.read(safeModeProvider)) {
-        _markDispatch(request, _DispatchPhase.skipped);
-        return;
-      }
-      await _send(
-        request.kind,
-        stillWanted: () => _isCurrent(request),
-        dispatch: request,
-      );
-    });
-  }
+  Future<void> _setCoreRunning(_RunRequest request) => _send(
+    request.kind,
+    stillWanted: () =>
+        _isCurrent(request) &&
+        !(request.running && ref.read(suspendProvider)) &&
+        !ref.read(safeModeProvider),
+    dispatch: request,
+  );
 
   /// The one way a listener command goes out. [stillWanted] is asked again once the options are
   /// read, right before the send, because a newer request or an adopted stop may have come since.
+  /// Only the send is queued: a start may wait on a consent dialog, and a stop must still reach
+  /// the service meanwhile, where it withdraws that dialog.
   Future<void> _send(
     _RunKind kind, {
     required bool Function() stillWanted,
     _RunRequest? dispatch,
   }) async {
-    final ServiceCommand command;
-    final Future<VpnOptions?> sending;
-    try {
-      command = switch (kind) {
-        _RunKind.stop => const StopService(),
-        _RunKind.restart => RestartService(
-          await ref.read(vpnOptionsProvider.future),
-        ),
-        _ => StartService(await ref.read(vpnOptionsProvider.future)),
-      };
+    final settling = await _listenerScheduler.run(() async {
       if (!stillWanted()) {
         _markDispatch(dispatch, _DispatchPhase.skipped);
-        return;
+        return null;
       }
-      sending = sendServiceCommand(command);
-    } catch (_) {
-      _markDispatch(dispatch, _DispatchPhase.failed);
-      rethrow;
-    }
-    _markDispatch(dispatch, _DispatchPhase.sent);
+      final ServiceCommand command;
+      final Future<VpnOptions?> reply;
+      try {
+        command = switch (kind) {
+          _RunKind.stop => const StopService(),
+          _RunKind.restart => RestartService(
+            await ref.read(vpnOptionsProvider.future),
+          ),
+          _ => StartService(await ref.read(vpnOptionsProvider.future)),
+        };
+        if (!stillWanted()) {
+          _markDispatch(dispatch, _DispatchPhase.skipped);
+          return null;
+        }
+        reply = sendServiceCommand(command);
+      } catch (_) {
+        _markDispatch(dispatch, _DispatchPhase.failed);
+        rethrow;
+      }
+      _markDispatch(dispatch, _DispatchPhase.sent);
+      final sent = _lastSent;
+      final settling = _settle(
+        command,
+        reply,
+        sent: sent,
+        shownStart: _runtime.startTime,
+        stillWanted: stillWanted,
+        dispatch: dispatch,
+      );
+      // Only the Android service numbers its commands, and it orders them where they arrive.
+      if (sent == null) {
+        await settling;
+      }
+      return (settling,);
+    });
+    await settling?.$1;
+  }
+
+  /// Books the reply while [sent] is the last command sent; [stillWanted] only shapes what is shown.
+  Future<void> _settle(
+    ServiceCommand command,
+    Future<VpnOptions?> reply, {
+    required ({int revision, ServiceCommand command})? sent,
+    required DateTime? shownStart,
+    required bool Function() stillWanted,
+    _RunRequest? dispatch,
+  }) async {
     final VpnOptions? adopted;
     try {
-      adopted = await sending;
+      adopted = await reply;
     } catch (error) {
       dispatch?.phase = _DispatchPhase.failed;
       if (_isUnanswered(error)) {
@@ -334,35 +361,46 @@ class SetupAction extends _$SetupAction {
       rethrow;
     }
     // A run that did not start answers through its stop report.
-    if (!stillWanted() || command is RunServiceCommand && adopted == null) {
+    if (!identical(_lastSent, sent) ||
+        command is RunServiceCommand && adopted == null) {
       return;
     }
     if (command is RestartService) {
-      _setLocalRunning(false);
-      _setLocalRunning(true);
       _resetTraffic();
+      if (stillWanted()) {
+        _setLocalRunning(false);
+        _setLocalRunning(true);
+      }
     }
-    _confirmedStart = adopted == null ? null : _runtime.startTime;
+    _confirmedStart = switch (command) {
+      StopService() => null,
+      RestartService() when stillWanted() => _runtime.startTime,
+      RestartService() => clock.now(),
+      StartService() => shownStart ?? clock.now(),
+    };
     ref.read(runningVpnOptionsProvider.notifier).value = adopted;
+    if (_latestRunRequest?.phase == _DispatchPhase.failed) {
+      _showConfirmed();
+    }
   }
 
   /// The service stopped on its own for the command numbered [revision]. While the newest request
   /// is still to be sent the report waits on it: sending supersedes the report, not sending takes it.
   Future<bool> adoptServiceStop(int revision) {
-    if (!_ownsReport(revision) || _heldStop != null) {
+    final owned =
+        _lastSent?.revision == revision &&
+        _lastSent?.command is RunServiceCommand;
+    if (!owned || _heldStop != null) {
       return Future.value(false);
     }
     if (_latestRunRequest?.phase != _DispatchPhase.pending) {
-      return Future.value(_adoptStop(revision));
+      _adoptStop();
+      return Future.value(true);
     }
-    final held = (revision: revision, adopted: Completer<bool>());
+    final held = Completer<bool>();
     _heldStop = held;
-    return held.adopted.future;
+    return held.future;
   }
-
-  bool _ownsReport(int revision) =>
-      _lastSent?.revision == revision &&
-      _lastSent?.command is RunServiceCommand;
 
   void _markDispatch(_RunRequest? request, _DispatchPhase phase) {
     if (request == null) {
@@ -374,13 +412,12 @@ class SetupAction extends _$SetupAction {
       return;
     }
     _heldStop = null;
-    held.adopted.complete(_adoptStop(held.revision));
+    _adoptStop();
+    held.complete(true);
   }
 
-  bool _adoptStop(int revision) {
-    if (!_ownsReport(revision)) {
-      return false;
-    }
+  // Every way _lastSent changes completes a held report first, so it still owns it here.
+  void _adoptStop() {
     _lastSent = null;
     _confirmedStart = null;
     _latestRunRequest = _RunRequest(_RunKind.stop)
@@ -389,36 +426,30 @@ class SetupAction extends _$SetupAction {
     _setLocalRunning(false);
     ref.read(runningVpnOptionsProvider.notifier).value = null;
     _resetTraffic();
-    return true;
   }
 
   bool _isUnanswered(Object error) => isUnansweredCoreError(error);
 
   /// An excluded SSID parks the listener without ending the run.
   void syncSuspend() {
-    debouncer.call(FunctionTag.suspend, () {
-      return _listenerScheduler.run(() async {
-        final latest = _latestRunRequest;
-        final suspended = ref.read(suspendProvider);
-        bool stillWanted() =>
-            identical(_latestRunRequest, latest) &&
-            ref.read(isStartProvider) &&
-            !ref.read(safeModeProvider) &&
-            ref.read(suspendProvider) == suspended;
-        if (!stillWanted()) {
-          return;
+    debouncer.call(FunctionTag.suspend, () async {
+      final latest = _latestRunRequest;
+      final suspended = ref.read(suspendProvider);
+      bool stillWanted() =>
+          identical(_latestRunRequest, latest) &&
+          ref.read(isStartProvider) &&
+          !ref.read(safeModeProvider) &&
+          ref.read(suspendProvider) == suspended;
+      try {
+        await _send(
+          suspended ? _RunKind.stop : _RunKind.start,
+          stillWanted: stillWanted,
+        );
+      } catch (error) {
+        if (!_isUnanswered(error)) {
+          rethrow;
         }
-        try {
-          await _send(
-            suspended ? _RunKind.stop : _RunKind.start,
-            stillWanted: stillWanted,
-          );
-        } catch (error) {
-          if (!_isUnanswered(error)) {
-            rethrow;
-          }
-        }
-      });
+      }
     });
   }
 
@@ -430,9 +461,12 @@ class SetupAction extends _$SetupAction {
   }
 
   void _rollbackRunning(_RunRequest request) {
-    if (!_isCurrent(request)) {
-      return;
+    if (_isCurrent(request)) {
+      _showConfirmed();
     }
+  }
+
+  void _showConfirmed() {
     _runtime.restoreStartTime(_confirmedStart);
     _setLocalRunning(_confirmedStart != null);
   }
@@ -450,7 +484,7 @@ class SetupAction extends _$SetupAction {
     final sending = core.sendServiceCommand(command);
     if (core.serviceCommandRevision case final revision?) {
       _lastSent = (revision: revision, command: command);
-      _heldStop?.adopted.complete(false);
+      _heldStop?.complete(false);
       _heldStop = null;
     }
     return sending;

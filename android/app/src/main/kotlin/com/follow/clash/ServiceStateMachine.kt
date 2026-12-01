@@ -72,11 +72,11 @@ internal enum class StartFailure(val code: String) {
 internal class ServiceStateMachine(
     private val host: ServiceStateHost,
     private val arbiter: RunIntentArbiter = RunIntentArbiter(),
+    private val mutableRunState: MutableStateFlow<RunState> = MutableStateFlow(RunState.STOPPED),
 ) {
     private val transitionLock = Mutex()
     private val startPreparationLock = Mutex()
     private val sharedStateLock = Any()
-    private val mutableRunState = MutableStateFlow(RunState.STOPPED)
     private val syncProgress = MutableStateFlow(SyncProgress())
     private val runner get() = host.runner
     private val ledger get() = runner.ledger
@@ -232,7 +232,11 @@ internal class ServiceStateMachine(
     private fun startedAs(options: VpnOptions): VpnOptions? = ledger.settle {
         val current = arbiter.current()
         val settled = current.running && runner.runtime?.satisfiedBy === current
-        if (settled && runner.adopt(current, options)) adoptedBy(current) else null
+        if (settled) runner.adopt(current, options) else null
+    }
+
+    private fun adopt(request: RunRequest, options: VpnOptions): VpnOptions? = ledger.settle {
+        if (isCurrent(request)) runner.adopt(request, options) else null
     }
 
     // The intent is claimed before the Core is set up, so a second action that lands meanwhile
@@ -355,16 +359,14 @@ internal class ServiceStateMachine(
         return transitionLock.withLock {
             when {
                 !isCurrent(request) -> StartFailure.SERVICE
-                kind == StartKind.START && runner.adopt(request, options) -> null.also { publish() }
+                kind == StartKind.START && adopt(request, options) != null -> null.also { publish() }
 
                 else -> transitioning(RunState.STARTING) {
                     if (kind == StartKind.RESTART && runner.runtime != null) {
                         stopService()
                     }
                     StartFailure.SERVICE.takeUnless {
-                        isCurrent(request) &&
-                            runner.start(options, request) { isRunRequested } &&
-                            isCurrent(request)
+                        runner.start(options, request) { isCurrent(request) } && isCurrent(request)
                     }
                 }
             }

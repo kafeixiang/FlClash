@@ -902,6 +902,8 @@ void main() {
     late Completer<VpnOptions>? optionsGate;
     // The service runs on what a run carried unless a test answers otherwise.
     late Object? Function(MethodCall call) adoptedReply;
+    // Holds every run reply, as a consent dialog would; a stop is never held.
+    late Completer<void>? replyGate;
 
     List<String> methods() => commands.map((call) => call.method).toList();
 
@@ -933,9 +935,13 @@ void main() {
       adoptedFailures = [];
       optionsGate = null;
       adoptedReply = (call) => (call.arguments as Map)['options'];
+      replyGate = null;
       messenger.setMockMethodCallHandler(serviceChannel, (call) async {
         if (const {'start', 'stop', 'restart'}.contains(call.method)) {
           commands.add(call);
+          if (replyGate case final gate? when call.method != 'stop') {
+            await gate.future;
+          }
           return adoptedReply(call);
         }
         return null;
@@ -1185,6 +1191,116 @@ void main() {
       expect(methods(), ['start', 'restart']);
       expect(action.trafficResets, resets);
     });
+
+    test(
+      'a report for a command before the last one sent is not adopted',
+      () async {
+        final setup = container.read(setupActionProvider.notifier);
+        await setup.setRunning(true);
+        await setup.setRunning(false);
+
+        await reportStopped(revisionOf(0));
+        await settle();
+
+        expect(adoptions, [false]);
+        expect(methods(), ['start', 'stop']);
+      },
+    );
+
+    // Barrier: the first start is sent and its reply is on the way when the second reads its options.
+    test(
+      'a run the service confirmed stays shown when a later start fails before it is sent',
+      () async {
+        final setup = container.read(setupActionProvider.notifier);
+        final actual = defaultVpnOptions.copyWith(port: 7999);
+        adoptedReply = (_) => json.encode(actual);
+        replyGate = Completer<void>();
+        final first = setup.setRunning(true);
+        await settle();
+        expect(methods(), ['start']);
+        holdOptions();
+        final second = setup.setRunning(true);
+        await settle();
+
+        replyGate!.complete();
+        await first;
+        final failed = expectLater(second, throwsStateError);
+        optionsGate!.completeError(StateError('options unreadable'));
+        await failed;
+
+        expect(methods(), ['start']);
+        expect(container.read(isStartProvider), isTrue);
+        expect(container.read(runningVpnOptionsProvider), actual);
+      },
+    );
+
+    // Barrier: the start waits on a consent dialog that nobody answers.
+    test(
+      'a stop reaches the service while a start waits for consent',
+      () async {
+        final setup = container.read(setupActionProvider.notifier);
+        replyGate = Completer<void>();
+        adoptedReply = (_) => null;
+
+        final starting = setup.setRunning(true);
+        await settle();
+        final stopping = setup.setRunning(false);
+        await settle();
+        expect(methods(), ['start', 'stop']);
+        replyGate!.complete();
+        await Future.wait([starting, stopping]);
+
+        expect(container.read(isStartProvider), isFalse);
+      },
+    );
+
+    // Barrier: the restart is sent and its reply is on the way when a start reads its options.
+    test(
+      'a restart the service confirmed resets the counters whoever is newest',
+      () async {
+        final setup = container.read(setupActionProvider.notifier);
+        await setup.setRunning(true);
+        final resets = action.trafficResets;
+        replyGate = Completer<void>();
+        final restarting = setup.restartVpn();
+        await settle();
+        holdOptions();
+        final starting = setup.setRunning(true);
+        await settle();
+
+        replyGate!.complete();
+        await restarting;
+        expect(action.trafficResets, resets + 1);
+        releaseOptions();
+        await starting;
+      },
+    );
+
+    // Barrier: the start is sent and its reply is on the way when a later start fails before it is sent.
+    test(
+      'a run the service confirms after a later start failed is shown again',
+      () async {
+        final setup = container.read(setupActionProvider.notifier);
+        final actual = defaultVpnOptions.copyWith(port: 7999);
+        adoptedReply = (_) => json.encode(actual);
+        replyGate = Completer<void>();
+        final first = setup.setRunning(true);
+        await settle();
+        holdOptions();
+        final second = setup.setRunning(true);
+        await settle();
+        final failed = expectLater(second, throwsStateError);
+        optionsGate!.completeError(StateError('options unreadable'));
+        await failed;
+        expect(container.read(isStartProvider), isFalse);
+
+        replyGate!.complete();
+        await first;
+
+        expect(container.read(isStartProvider), isTrue);
+        expect(container.read(runningVpnOptionsProvider), actual);
+      },
+    );
 
     test('the running options are the ones the service answers with', () async {
       final actual = defaultVpnOptions.copyWith(port: 7999);
