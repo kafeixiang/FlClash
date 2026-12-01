@@ -43,10 +43,13 @@ val QuickAction.quickIntent: Intent
 val BroadcastAction.action: String
     get() = "${GlobalState.application.packageName}.intent.action.${this.name}"
 
-fun BroadcastAction.sendBroadcast() {
+const val EXTRA_SERVICE_INSTANCE = "service_instance"
+
+fun BroadcastAction.sendBroadcast(extras: Intent.() -> Unit = {}) {
     val broadcastAction = action
     val intent = Intent(broadcastAction).apply {
         component = Components.serviceBroadcastReceiver
+        extras()
     }
     GlobalState.application.sendBroadcast(
         intent,

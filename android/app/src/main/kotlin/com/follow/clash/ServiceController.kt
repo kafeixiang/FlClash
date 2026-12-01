@@ -36,6 +36,12 @@ object ServiceController {
     internal var runtime: ServiceRuntime? = null
         private set
 
+    @Volatile
+    internal var instance: Long? = null
+        private set
+
+    private var lastInstance = 0L
+
     private fun clearBinding() {
         binding?.unbind()
         binding = null
@@ -45,6 +51,7 @@ object ServiceController {
     private fun release() {
         clearBinding()
         runtime = null
+        instance = null
         Core.stopListener()
     }
 
@@ -68,8 +75,14 @@ object ServiceController {
         Core.updateEventListener(callback)
     }
 
-    suspend fun start(options: VpnOptions): Boolean = lock.withLock {
+    suspend fun start(
+        options: VpnOptions,
+        request: RunRequest,
+        admits: () -> Boolean,
+    ): Boolean = lock.withLock {
         ServiceConfig.updateVpnOptions(options)
+        val starting = ++lastInstance
+        instance = starting
         val nextIntent = if (options.enable) {
             VpnService::class.intent
         } else {
@@ -93,10 +106,20 @@ object ServiceController {
         }
 
         val currentBinding = binding ?: return@withLock false
-        val result =
-            currentBinding
-                .useService { service -> service.start() }
-                .mapCatching { Core.startListener().getOrThrow() }
+        val startedAt = runtime?.startedAtMillis ?: System.currentTimeMillis()
+        val result = currentBinding.useService { service ->
+            check(admits()) { "A newer request no longer wants this service" }
+            service.start(starting)
+            Core.startListener().getOrThrow()
+            service.commitWhileRunning(starting) {
+                check(admits() && !currentBinding.isLost) { "The service ended before its commit" }
+                runtime = ServiceRuntime(
+                    vpn = options.enable,
+                    startedAtMillis = startedAt,
+                    satisfiedBy = request,
+                )
+            } ?: error("The service was stopped before its commit")
+        }
         if (result.isFailure) {
             GlobalState.log("Unable to start background service: ${result.exceptionOrNull()}")
             currentBinding.stopIfConnected()
@@ -106,11 +129,12 @@ object ServiceController {
             release()
             return@withLock false
         }
+        true
+    }
 
-        runtime = ServiceRuntime(
-            vpn = options.enable,
-            startedAtMillis = runtime?.startedAtMillis ?: System.currentTimeMillis(),
-        )
+    suspend fun adopt(request: RunRequest): Boolean = lock.withLock {
+        val current = runtime ?: return@withLock false
+        runtime = current.copy(satisfiedBy = request)
         true
     }
 
@@ -144,18 +168,17 @@ object ServiceController {
         disconnectedBinding: ManagedServiceBinding,
         message: String,
     ) {
-        val token = ServiceState.captureRequestToken()
         GlobalState.launch {
-            val wasCurrent = lock.withLock {
+            val lost = lock.withLock {
                 if (binding !== disconnectedBinding) {
-                    return@withLock false
+                    return@withLock null
                 }
                 GlobalState.log("Background service disconnected: $message")
-                release()
-                true
+                runtime?.satisfiedBy.also { release() }
             }
-            if (wasCurrent) {
-                ServiceState.handleServiceLost(token)
+            // A run that was never committed answered no request, so losing it decides nothing.
+            if (lost != null) {
+                ServiceState.handleServiceLost(lost)
             }
         }
     }
@@ -172,6 +195,10 @@ private class ManagedServiceBinding(
 
     @Volatile
     private var isBound = false
+
+    @Volatile
+    var isLost = false
+        private set
 
     suspend fun bind(): Result<Unit> = runCatching {
         withContext(Dispatchers.Main.immediate) {
@@ -245,6 +272,7 @@ private class ManagedServiceBinding(
     }
 
     private fun disconnect(message: String) {
+        isLost = true
         serviceState.value = Result.failure(IllegalStateException(message))
         onDisconnected(message)
     }

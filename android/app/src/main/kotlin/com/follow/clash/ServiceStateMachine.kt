@@ -11,10 +11,12 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 
 enum class RunState {
@@ -50,13 +52,17 @@ internal enum class StartFailure(val code: String) {
 internal class ServiceStateMachine(private val host: ServiceStateHost) {
     private val transitionLock = Mutex()
     private val startPreparationLock = Mutex()
+    private val preparationLock = Any()
+    private val sharedStateLock = Any()
     private val mutableRunState = MutableStateFlow(RunState.STOPPED)
     private val arbiter = RunIntentArbiter()
+    private val claimedSync = AtomicLong()
+    private val settledSync = MutableStateFlow(0L)
+    private var appliedSync = 0L
 
     @Volatile
     private var sharedState = SharedState()
 
-    @Volatile
     private var pendingVpnPreparation: (() -> Unit)? = null
 
     @Volatile
@@ -79,11 +85,9 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
         host.runtime?.startedAtMillis?.takeIf { isRunRequested } ?: 0L
     }
 
-    fun captureRequestToken(): RunRequest = arbiter.current()
-
     /**
-     * Settles the state after the bound service was lost. [token] is the request that was current
-     * when the loss was observed, so a start that raced ahead of this callback keeps its intent.
+     * Settles the state after the bound service was lost. [token] is the request the lost run
+     * served, so a newer request keeps its intent.
      */
     suspend fun handleServiceLost(token: RunRequest) {
         val dropped = transitionLock.withLock {
@@ -118,8 +122,8 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
         host.notifyStopped()
     }
 
-    suspend fun handleVpnRevokeAction() {
-        if (host.runtime?.vpn != true) {
+    suspend fun handleVpnRevokeAction(instance: Long) {
+        if (host.instance != instance) {
             return
         }
         handleStopAction()
@@ -129,7 +133,14 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
         if (isStartedAs(sharedState.vpnOptions)) {
             return CompletableDeferred(true)
         }
-        val outcome = launchStart(createRequest(running = true))
+        return launchStarted(createRequest(running = true), restart = false)
+    }
+
+    fun requestRestart(): Deferred<Boolean> =
+        launchStarted(createRequest(running = true), restart = true)
+
+    private fun launchStarted(request: RunRequest, restart: Boolean): Deferred<Boolean> {
+        val outcome = launchStart(request, claimedSync.get(), restart)
         return host.scope.async { outcome.await() == StartOutcome.STARTED }
     }
 
@@ -138,37 +149,65 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
         return host.scope.async { stop(request) }
     }
 
-    fun syncSharedState(state: SharedState) {
-        sharedState = state
-        applySharedState()
+    fun claimSharedState(): Long = claimedSync.incrementAndGet()
+
+    fun syncSharedState(revision: Long, state: SharedState?) = synchronized(sharedStateLock) {
+        if (state != null && revision > appliedSync) {
+            appliedSync = revision
+            sharedState = state
+            applySharedState()
+        }
+        settledSync.value = maxOf(settledSync.value, revision)
     }
+
+    // Flutter saves the preferences after it syncs, so they never beat a sync applied here; only
+    // the setup params, which a sync leaves out, come from them then.
+    private fun restoreSharedState(stored: SharedState): SharedState =
+        synchronized(sharedStateLock) {
+            sharedState = if (appliedSync == 0L) {
+                stored
+            } else {
+                sharedState.copy(setupParams = stored.setupParams)
+            }
+            applySharedState()
+            sharedState
+        }
 
     // No new request for a settled run: one refused at a prompt would take the service down.
     private fun isStartedAs(options: VpnOptions?): Boolean =
-        runState.value == RunState.STARTED && host.runtime?.vpn == options?.enable
+        options != null &&
+            runState.value == RunState.STARTED &&
+            host.runtime?.serves(options) == true
 
     // The intent is claimed before the Core is set up, so a second action that lands meanwhile
     // toggles this start off instead of racing a second setup against it.
     private suspend fun startFromPreferences() {
         val request = createRequest(running = true)
-        sharedState = host.loadSharedState()
-        if (sharedState.setupParams == null || sharedState.vpnOptions == null) {
+        val syncedTo = claimedSync.get()
+        val state = restoreSharedState(host.loadSharedState())
+        if (state.setupParams == null || state.vpnOptions == null) {
             host.showToast(MISSING_CONFIG_MESSAGE)
             abandon(request)
             return
         }
-        if (!setupCore()) {
+        if (!setupCore(state)) {
             abandon(request)
-        } else if (launchStart(request).await() == StartOutcome.FAILED) {
+        } else if (launchStart(request, syncedTo, restart = false).await() == StartOutcome.FAILED) {
             host.showToast(START_FAILED_MESSAGE)
         }
     }
 
-    private fun launchStart(request: RunRequest): Deferred<StartOutcome> {
+    private fun launchStart(
+        request: RunRequest,
+        syncedTo: Long,
+        restart: Boolean,
+    ): Deferred<StartOutcome> {
         val result = CompletableDeferred<StartOutcome>()
         val launch: (Boolean) -> Unit = { permitted ->
             host.scope.launch {
-                result.complete(if (permitted) start(request) else abandon(request))
+                result.complete(
+                    if (permitted) start(request, syncedTo, restart) else abandon(request),
+                )
             }
         }
         val app = host.app()
@@ -191,12 +230,11 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
         host.updateMitm(sharedState.mitm)
     }
 
-    private suspend fun setupCore(): Boolean {
-        applySharedState()
-        host.showToast(sharedState.startTip)
+    private suspend fun setupCore(state: SharedState): Boolean {
+        host.showToast(state.startTip)
         return host.quickSetup(
             initParams(host.homeDirPath, host.sdkInt),
-            Gson().toJson(sharedState.setupParams),
+            Gson().toJson(state.setupParams),
         ).fold(
             onSuccess = { message ->
                 if (message.isEmpty()) {
@@ -219,9 +257,9 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
         host.showToast(message?.takeIf { it.isNotBlank() } ?: INVALID_CONFIG_MESSAGE)
     }
 
-    private suspend fun start(request: RunRequest): StartOutcome {
+    private suspend fun start(request: RunRequest, syncedTo: Long, restart: Boolean): StartOutcome {
         val failure = try {
-            startPreparationLock.withLock { runStart(request) }
+            startPreparationLock.withLock { runStart(request, syncedTo, restart) }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -242,24 +280,37 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
     }
 
     /** Null once the service runs as asked; a request no longer current is never reported. */
-    private suspend fun runStart(request: RunRequest): StartFailure? {
+    private suspend fun runStart(
+        request: RunRequest,
+        syncedTo: Long,
+        restart: Boolean,
+    ): StartFailure? {
+        settledSync.first { it >= syncedTo }
         if (!isCurrent(request)) {
             return StartFailure.SERVICE
         }
         val options = sharedState.vpnOptions ?: return StartFailure.SERVICE
-        if (!prepareVpn(options)) {
+        if (!prepareVpn(request, options)) {
             if (host.app() == null && isCurrent(request)) {
                 host.showToast(VPN_PERMISSION_MESSAGE)
             }
             return StartFailure.VPN_PERMISSION
         }
         return transitionLock.withLock {
+            val runtime = host.runtime
             when {
                 !isCurrent(request) -> StartFailure.SERVICE
-                host.runtime?.vpn == options.enable -> null
+                !restart && runtime?.serves(options) == true ->
+                    StartFailure.SERVICE.takeUnless { host.adopt(request) }.also { publish() }
+
                 else -> transitioning(RunState.STARTING) {
+                    if (restart && runtime != null) {
+                        stopService()
+                    }
                     StartFailure.SERVICE.takeUnless {
-                        host.startService(options) && isCurrent(request)
+                        isCurrent(request) &&
+                            host.startService(options, request) { isRunRequested } &&
+                            isCurrent(request)
                     }
                 }
             }
@@ -313,40 +364,60 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
         }
     }
 
+    /** STARTED only for the run the newest request owns; an older run waits as STARTING. */
     @Synchronized
     private fun publish() {
+        val runtime = host.runtime
         mutableRunState.value = transition ?: when {
-            host.runtime == null -> RunState.STOPPED
-            isRunRequested -> RunState.STARTED
+            runtime == null -> RunState.STOPPED
+            runtime.satisfiedBy === arbiter.current() -> RunState.STARTED
+            isRunRequested -> RunState.STARTING
             else -> RunState.STOPPING
         }
     }
 
-    private suspend fun prepareVpn(options: VpnOptions): Boolean {
+    private suspend fun prepareVpn(request: RunRequest, options: VpnOptions): Boolean {
         val app = host.app()
             ?: return !options.enable || host.isVpnPermissionGranted()
         return suspendCancellableCoroutine { continuation ->
-            val callback: (Boolean) -> Unit = { granted ->
-                pendingVpnPreparation = null
+            lateinit var callback: (Boolean) -> Unit
+            val abandon = {
+                app.cancelVpnPreparation(callback)
+                callback(false)
+            }
+            callback = { granted ->
+                releaseVpnPreparation(abandon)
                 if (continuation.isActive) {
                     continuation.resume(granted)
                 }
             }
-            pendingVpnPreparation = {
-                app.cancelVpnPreparation(callback)
-                callback(false)
+            val registered = synchronized(preparationLock) {
+                isCurrent(request).also { current ->
+                    if (current) pendingVpnPreparation = abandon
+                }
+            }
+            if (!registered) {
+                continuation.resume(false)
+                return@suspendCancellableCoroutine
             }
             continuation.invokeOnCancellation {
-                pendingVpnPreparation = null
+                releaseVpnPreparation(abandon)
                 app.cancelVpnPreparation(callback)
             }
             app.prepareVpn(options.enable, callback)
         }
     }
 
+    private fun releaseVpnPreparation(owner: () -> Unit) = synchronized(preparationLock) {
+        if (pendingVpnPreparation === owner) {
+            pendingVpnPreparation = null
+        }
+    }
+
     private fun abandonVpnPreparation() {
-        val abandon = pendingVpnPreparation ?: return
-        pendingVpnPreparation = null
+        val abandon = synchronized(preparationLock) {
+            pendingVpnPreparation.also { pendingVpnPreparation = null }
+        } ?: return
         abandon()
     }
 

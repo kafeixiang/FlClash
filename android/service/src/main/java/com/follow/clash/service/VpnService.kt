@@ -7,6 +7,7 @@ import android.net.ProxyInfo
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import androidx.core.content.getSystemService
 import com.follow.clash.common.AccessControlMode
 import com.follow.clash.common.GlobalState
@@ -29,6 +30,7 @@ class VpnService : SystemVpnService(), ManagedService {
     private val binder = LocalBinder()
     private val tunLock = Any()
     private var tunRunning = false
+    private var runningInstance: Long? = null
 
     override fun onDestroy() {
         try {
@@ -112,11 +114,12 @@ class VpnService : SystemVpnService(), ManagedService {
     }
 
     override fun onRevoke() {
+        val revoked = synchronized(tunLock) { runningInstance }
         stop()
-        notifyVpnRevoked()
+        revoked?.let(::notifyVpnRevoked)
     }
 
-    private fun handleStart(options: VpnOptions) {
+    private fun handleStart(options: VpnOptions, instance: Long) {
         val fd = with(Builder()) {
             addAddressAndRoutes(options)
             addDnsServers(options)
@@ -144,6 +147,10 @@ class VpnService : SystemVpnService(), ManagedService {
                 ?: error("VPN establishment was rejected by the system")
         }
         synchronized(tunLock) {
+            if (runningInstance != instance) {
+                ParcelFileDescriptor.adoptFd(fd).close()
+                error("The VPN was stopped while it was being established")
+            }
             tunRunning = true
             try {
                 // A Core that fails to take the descriptor leaves the system
@@ -249,17 +256,25 @@ class VpnService : SystemVpnService(), ManagedService {
         }
     }
 
-    override fun start() {
+    override fun start(instance: Long) {
+        synchronized(tunLock) { runningInstance = instance }
         try {
             modules.start()
-            handleStart(requireNotNull(ServiceConfig.vpnOptions) { "VPN options are missing" })
+            handleStart(
+                requireNotNull(ServiceConfig.vpnOptions) { "VPN options are missing" },
+                instance,
+            )
         } catch (error: Exception) {
             stop()
             throw error
         }
     }
 
+    override fun <T> commitWhileRunning(instance: Long, commit: () -> T): T? =
+        synchronized(tunLock) { if (runningInstance == instance) commit() else null }
+
     override fun stop() {
+        synchronized(tunLock) { runningInstance = null }
         try {
             cleanup()
         } finally {

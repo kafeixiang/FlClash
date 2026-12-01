@@ -8,7 +8,9 @@ import com.follow.clash.service.models.VpnOptions
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -99,9 +101,15 @@ private class FakeHost(override val scope: CoroutineScope) : ServiceStateHost {
     var app: AppGateway? = null
     var duringSetup: (suspend () -> Unit)? = null
     var beforeStartService: (() -> Unit)? = null
+    var beforeStopService: (() -> Unit)? = null
+    var beforeCommit: (() -> Unit)? = null
+    var onApp: ((call: Int) -> Unit)? = null
+    private var appCalls = 0
     var lastStartOptions: VpnOptions? = null
+    private var lastInstance = 0L
 
     override var runtime: ServiceRuntime? = null
+    override var instance: Long? = null
     override val homeDirPath = "/data/user/0/com.follow.clash/files"
     override val sdkInt = 34
 
@@ -139,7 +147,10 @@ private class FakeHost(override val scope: CoroutineScope) : ServiceStateHost {
 
     override fun tile(): TileGateway? = tile
 
-    override fun app(): AppGateway? = app
+    override fun app(): AppGateway? {
+        onApp?.invoke(++appCalls)
+        return app
+    }
 
     override fun notifyStopped(failure: StartFailure?) {
         stoppedNotifications++
@@ -154,22 +165,51 @@ private class FakeHost(override val scope: CoroutineScope) : ServiceStateHost {
         return setupResult
     }
 
-    override suspend fun startService(options: VpnOptions): Boolean {
+    /** Mirrors ServiceController: a numbered instance, admission asked before and at the commit. */
+    override suspend fun startService(
+        options: VpnOptions,
+        request: RunRequest,
+        admits: () -> Boolean,
+    ): Boolean {
         startCalls++
         lastStartOptions = options
-        beforeStartService?.invoke()
-        if (!startSucceeds) {
+        if (!admits()) {
             return false
         }
-        runtime = ServiceRuntime(vpn = runsAsVpn ?: options.enable, startedAtMillis = STARTED_AT)
+        instance = ++lastInstance
+        beforeStartService?.invoke()
+        beforeCommit?.invoke()
+        if (!startSucceeds || !admits()) {
+            instance = null
+            return false
+        }
+        runtime = ServiceRuntime(
+            vpn = runsAsVpn ?: options.enable,
+            startedAtMillis = STARTED_AT,
+            satisfiedBy = request,
+        )
+        return true
+    }
+
+    override suspend fun adopt(request: RunRequest): Boolean {
+        runtime = runtime?.copy(satisfiedBy = request) ?: return false
         return true
     }
 
     override suspend fun stopService() {
         stopCalls++
+        beforeStopService?.invoke()
         runtime = null
+        instance = null
     }
+
+    val satisfiedBy: RunRequest
+        get() = requireNotNull(runtime).satisfiedBy
 }
+
+/** The order ServicePlugin follows: the revision is claimed where the call arrives. */
+private fun ServiceStateMachine.sync(state: SharedState) =
+    syncSharedState(claimSharedState(), state)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ServiceStateMachineTest {
@@ -208,8 +248,8 @@ class ServiceStateMachineTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
 
-        machine.syncSharedState(configuredState().copy(mitm = true))
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState().copy(mitm = true))
+        machine.sync(configuredState())
 
         assertEquals(listOf(true, false), host.mitm)
     }
@@ -218,7 +258,7 @@ class ServiceStateMachineTest {
     fun `the run time is reported only while a run is both requested and up`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
 
         assertEquals(0L, machine.awaitRunTime())
 
@@ -233,7 +273,7 @@ class ServiceStateMachineTest {
     fun `a stop request reads as STOPPING until the service is down`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
         machine.requestStart().await()
 
         val stop = machine.requestStop()
@@ -248,7 +288,7 @@ class ServiceStateMachineTest {
     fun `a start request drives the service to STARTED`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
 
         assertTrue(machine.requestStart().await())
         assertEquals(RunState.STARTED, machine.runState.value)
@@ -260,7 +300,7 @@ class ServiceStateMachineTest {
         val host = FakeHost(backgroundScope)
         host.startSucceeds = false
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
 
         assertFalse(machine.requestStart().await())
         assertEquals(RunState.STOPPED, machine.runState.value)
@@ -282,7 +322,7 @@ class ServiceStateMachineTest {
         val host = FakeHost(backgroundScope)
         host.app = FakeApp(notificationGranted = false)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
 
         assertFalse(machine.requestStart().await())
         assertEquals(0, host.startCalls)
@@ -294,15 +334,15 @@ class ServiceStateMachineTest {
     fun `a start repeated on a settled run asks for nothing and keeps the service`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
         machine.requestStart().await()
-        val token = machine.captureRequestToken()
+        val token = host.satisfiedBy
         val app = FakeApp(notificationGranted = false)
         host.app = app
 
         assertTrue(machine.requestStart().await())
 
-        assertTrue(machine.captureRequestToken() === token)
+        assertTrue(host.satisfiedBy === token)
         assertEquals(0, app.localNetworkRequests)
         assertEquals(1, host.startCalls)
         assertEquals(0, host.stopCalls)
@@ -313,9 +353,9 @@ class ServiceStateMachineTest {
     fun `a start that changes the service kind is refused down to STOPPED`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState(enable = false))
+        machine.sync(configuredState(enable = false))
         machine.requestStart().await()
-        machine.syncSharedState(configuredState(enable = true))
+        machine.sync(configuredState(enable = true))
         host.app = FakeApp(vpnGranted = false)
 
         assertFalse(machine.requestStart().await())
@@ -330,7 +370,7 @@ class ServiceStateMachineTest {
         val host = FakeHost(backgroundScope)
         host.app = FakeApp(vpnGranted = false)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
 
         assertFalse(machine.requestStart().await())
         assertEquals(0, host.startCalls)
@@ -344,7 +384,7 @@ class ServiceStateMachineTest {
             val host = FakeHost(backgroundScope)
             host.app = FakeApp(vpnGranted = false)
             val machine = ServiceStateMachine(host)
-            machine.syncSharedState(configuredState())
+            machine.sync(configuredState())
             val states = mutableListOf<RunState>()
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
                 machine.runState.toList(states)
@@ -367,7 +407,7 @@ class ServiceStateMachineTest {
         val host = FakeHost(backgroundScope)
         host.vpnPermissionGranted = false
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
 
         assertFalse(machine.requestStart().await())
         assertTrue(host.toasts.contains(VPN_PERMISSION_MESSAGE))
@@ -378,7 +418,7 @@ class ServiceStateMachineTest {
         val host = FakeHost(backgroundScope)
         host.vpnPermissionGranted = false
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState(enable = false))
+        machine.sync(configuredState(enable = false))
 
         assertTrue(machine.requestStart().await())
         assertEquals(1, host.startCalls)
@@ -390,7 +430,7 @@ class ServiceStateMachineTest {
         val app = FakeApp(localNetworkGranted = false)
         host.app = app
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
 
         assertTrue(machine.requestStart().await())
         assertEquals(1, app.localNetworkRequests)
@@ -401,7 +441,7 @@ class ServiceStateMachineTest {
     fun `a stop request drives the service to STOPPED`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
         machine.requestStart().await()
 
         assertTrue(machine.requestStop().await())
@@ -423,7 +463,7 @@ class ServiceStateMachineTest {
     fun `a stop that lands mid-preparation keeps the service stopped`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
         val app = FakeApp()
         host.app = app
         app.beforeVpnPrepared = { machine.requestStop() }
@@ -437,7 +477,7 @@ class ServiceStateMachineTest {
     fun `a start reports failure when a stop overtakes the service call`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
         host.beforeStartService = { machine.requestStop() }
 
         assertFalse(machine.requestStart().await())
@@ -448,10 +488,10 @@ class ServiceStateMachineTest {
     fun `handleServiceLost clears the state for the token that observed the loss`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
         machine.requestStart().await()
 
-        val token = machine.captureRequestToken()
+        val token = host.satisfiedBy
         host.runtime = null
         machine.handleServiceLost(token)
 
@@ -465,10 +505,11 @@ class ServiceStateMachineTest {
     fun `handleServiceLost keeps the intent of a start that raced ahead of it`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
-        val staleToken = machine.captureRequestToken()
-
+        machine.sync(configuredState())
         machine.requestStart().await()
+        val staleToken = host.satisfiedBy
+
+        machine.requestRestart().await()
         host.runtime = null
         machine.handleServiceLost(staleToken)
 
@@ -481,10 +522,10 @@ class ServiceStateMachineTest {
     fun `handleServiceLost ignores a service that is running again`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
         machine.requestStart().await()
 
-        machine.handleServiceLost(machine.captureRequestToken())
+        machine.handleServiceLost(host.satisfiedBy)
 
         assertEquals(RunState.STARTED, machine.runState.value)
     }
@@ -506,7 +547,7 @@ class ServiceStateMachineTest {
     fun `handleStartAction is a no-op while a run is already requested`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
         machine.requestStart().await()
         val startsBefore = host.startCalls
 
@@ -586,7 +627,7 @@ class ServiceStateMachineTest {
     fun `handleStopAction stops the service itself and reports it to Flutter`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
         machine.requestStart().await()
         val tile = FakeTile()
         host.tile = tile
@@ -673,7 +714,7 @@ class ServiceStateMachineTest {
     fun `handleStopAction announces itself before stopping`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState().copy(stopTip = "Stopping..."))
+        machine.sync(configuredState().copy(stopTip = "Stopping..."))
         machine.requestStart().await()
 
         machine.handleStopAction()
@@ -695,26 +736,30 @@ class ServiceStateMachineTest {
     }
 
     @Test
-    fun `a revoke is ignored while no vpn service is active`() = runTest {
+    fun `a revoke naming an earlier instance leaves the current one running`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState(enable = false))
+        machine.sync(configuredState())
         machine.requestStart().await()
+        val revoked = requireNotNull(host.instance)
+        machine.requestRestart().await()
 
-        machine.handleVpnRevokeAction()
+        machine.handleVpnRevokeAction(revoked)
 
-        assertEquals(0, host.stopCalls)
+        assertEquals(1, host.stopCalls)
+        assertEquals(RunState.STARTED, machine.runState.value)
+        assertEquals(0, host.stoppedNotifications)
     }
 
     @Test
     fun `a revoke stops the vpn service even with Flutter attached`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
         machine.requestStart().await()
         host.tile = FakeTile()
 
-        machine.handleVpnRevokeAction()
+        machine.handleVpnRevokeAction(requireNotNull(host.instance))
 
         assertEquals(1, host.stopCalls)
         assertEquals(RunState.STOPPED, machine.runState.value)
@@ -722,23 +767,11 @@ class ServiceStateMachineTest {
     }
 
     @Test
-    fun `a revoke stops the active vpn service`() = runTest {
-        val host = FakeHost(backgroundScope)
-        val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
-        machine.requestStart().await()
-
-        machine.handleVpnRevokeAction()
-
-        assertEquals(1, host.stopCalls)
-    }
-
-    @Test
     fun `syncSharedState pushes the notification straight through`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
 
-        machine.syncSharedState(
+        machine.sync(
             SharedState(
                 currentProfileName = "Work",
                 stopText = "Disconnect",
@@ -753,7 +786,7 @@ class ServiceStateMachineTest {
     fun `a start that a stop overtakes never announces STARTED`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
         val states = mutableListOf<RunState>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             machine.runState.toList(states)
@@ -772,7 +805,7 @@ class ServiceStateMachineTest {
     fun `a start rolled back after the service came up stops it again`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
         host.beforeStartService = {
             host.app = FakeApp(vpnGranted = false)
             machine.requestStart()
@@ -784,7 +817,7 @@ class ServiceStateMachineTest {
         assertEquals(1, host.stopCalls)
         assertEquals(null, host.runtime)
         assertEquals(RunState.STOPPED, machine.runState.value)
-        assertFalse(machine.captureRequestToken().running)
+        assertFalse(machine.isRunRequested)
     }
 
     @Test
@@ -792,7 +825,7 @@ class ServiceStateMachineTest {
         runTest {
             val host = FakeHost(backgroundScope)
             val machine = ServiceStateMachine(host)
-            machine.syncSharedState(configuredState())
+            machine.sync(configuredState())
             host.beforeStartService = {
                 host.beforeStartService = null
                 machine.requestStart()
@@ -804,7 +837,7 @@ class ServiceStateMachineTest {
             assertEquals(1, host.startCalls)
             assertEquals(0, host.stopCalls)
             assertEquals(RunState.STARTED, machine.runState.value)
-            assertTrue(machine.captureRequestToken().running)
+            assertTrue(machine.isRunRequested)
         }
 
     @Test
@@ -812,7 +845,7 @@ class ServiceStateMachineTest {
         val host = FakeHost(backgroundScope)
         host.runsAsVpn = false
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
         host.beforeStartService = {
             host.beforeStartService = null
             machine.requestStart()
@@ -831,7 +864,7 @@ class ServiceStateMachineTest {
         val app = FakeApp(holdVpnPreparation = true)
         host.app = app
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
 
         val start = machine.requestStart()
         testScheduler.runCurrent()
@@ -848,12 +881,214 @@ class ServiceStateMachineTest {
     fun `a start request that throws is logged and rolled back`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = ServiceStateMachine(host)
-        machine.syncSharedState(configuredState())
+        machine.sync(configuredState())
         host.beforeStartService = { throw IllegalStateException("binder died") }
 
         assertFalse(machine.requestStart().await())
         assertTrue(host.logs.any { it.contains("binder died") })
-        assertFalse(machine.captureRequestToken().running)
+        assertFalse(machine.isRunRequested)
         assertEquals(RunState.STOPPED, machine.runState.value)
+    }
+
+    @Test
+    fun `a restart stops and starts the service under one request`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = ServiceStateMachine(host)
+        machine.sync(configuredState())
+        machine.requestStart().await()
+
+        assertTrue(machine.requestRestart().await())
+
+        assertEquals(1, host.stopCalls)
+        assertEquals(2, host.startCalls)
+        assertEquals(RunState.STARTED, machine.runState.value)
+        assertEquals(0, host.stoppedNotifications)
+    }
+
+    @Test
+    fun `a stop during a restart keeps the service down`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = ServiceStateMachine(host)
+        machine.sync(configuredState())
+        machine.requestStart().await()
+        val states = mutableListOf<RunState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            machine.runState.drop(1).toList(states)
+        }
+        host.beforeStartService = {
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                machine.handleStopAction()
+            }
+        }
+
+        assertFalse(machine.requestRestart().await())
+        testScheduler.advanceUntilIdle()
+
+        assertFalse(states.contains(RunState.STARTED))
+        assertEquals(RunState.STOPPED, machine.runState.value)
+        assertEquals(null, host.runtime)
+        assertFalse(machine.isRunRequested)
+        assertEquals(1, host.stoppedNotifications)
+    }
+
+    @Test
+    fun `a stop between the halves of a restart starts nothing`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = ServiceStateMachine(host)
+        machine.sync(configuredState())
+        machine.requestStart().await()
+        host.beforeStopService = {
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                machine.handleStopAction()
+            }
+        }
+
+        assertFalse(machine.requestRestart().await())
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(1, host.startCalls)
+        assertEquals(RunState.STOPPED, machine.runState.value)
+        assertEquals(1, host.stoppedNotifications)
+    }
+
+    /** Barrier: after the instance is numbered, before its commit. */
+    @Test
+    fun `a revoke while the vpn is being established stops it`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = ServiceStateMachine(host)
+        machine.sync(configuredState())
+        val states = mutableListOf<RunState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            machine.runState.toList(states)
+        }
+        host.beforeCommit = {
+            val revoked = requireNotNull(host.instance)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                machine.handleVpnRevokeAction(revoked)
+            }
+        }
+
+        assertFalse(machine.requestStart().await())
+        testScheduler.advanceUntilIdle()
+
+        assertFalse(states.contains(RunState.STARTED))
+        assertEquals(RunState.STOPPED, machine.runState.value)
+        assertEquals(null, host.runtime)
+        assertEquals(1, host.stoppedNotifications)
+    }
+
+    /** Barrier: the first restart's commit, while a second restart is already the newest. */
+    @Test
+    fun `a superseded restart never announces STARTED for the newer one`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = ServiceStateMachine(host)
+        machine.sync(configuredState())
+        machine.requestStart().await()
+        val states = mutableListOf<RunState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            machine.runState.drop(1).toList(states)
+        }
+        var second: Deferred<Boolean>? = null
+        host.beforeCommit = {
+            host.beforeCommit = null
+            second = machine.requestRestart()
+        }
+
+        machine.requestRestart().await()
+        assertTrue(requireNotNull(second).await())
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(listOf(RunState.STARTING, RunState.STARTED), states.distinct())
+        assertEquals(RunState.STARTED, states.last())
+        assertEquals(1, states.count { it == RunState.STARTED })
+        assertEquals(3, host.startCalls)
+    }
+
+    /** Barrier: after the start checked its token, before the consent wait registers. */
+    @Test
+    fun `a stop that lands before the consent wait registers shows no dialog`() = runTest {
+        // Eager, so the stop runs to its end inside the barrier as it does on another thread.
+        val host = FakeHost(
+            CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
+        )
+        val app = FakeApp(holdVpnPreparation = true)
+        var dialogs = 0
+        app.beforeVpnPrepared = { dialogs++ }
+        host.app = app
+        val machine = ServiceStateMachine(host)
+        machine.sync(configuredState())
+        host.onApp = { call -> if (call == 2) machine.requestStop() }
+
+        assertFalse(machine.requestStart().await())
+        testScheduler.advanceUntilIdle()
+        assertEquals(0, dialogs)
+
+        host.onApp = null
+        host.app = FakeApp()
+        assertTrue(machine.requestStart().await())
+        assertEquals(RunState.STARTED, machine.runState.value)
+    }
+
+    @Test
+    fun `a shared state that arrived earlier never replaces a later one`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = ServiceStateMachine(host)
+        val earlier = machine.claimSharedState()
+        val later = machine.claimSharedState()
+        val proxy = configuredState(enable = false).copy(currentProfileName = "B", mitm = true)
+        val vpn = configuredState(enable = true).copy(currentProfileName = "A", mitm = false)
+
+        machine.syncSharedState(later, proxy)
+        machine.syncSharedState(earlier, vpn)
+        machine.requestStart().await()
+
+        assertEquals(false, host.lastStartOptions?.enable)
+        assertEquals("B", host.notificationParams.last().title)
+        assertEquals(true, host.mitm.last())
+    }
+
+    /** Barrier: the start arrives with a sync claimed but not yet applied. */
+    @Test
+    fun `a start waits for a sync that arrived before it`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = ServiceStateMachine(host)
+        machine.sync(configuredState(enable = true))
+        val pending = machine.claimSharedState()
+
+        val start = machine.requestStart()
+        testScheduler.runCurrent()
+        assertEquals(0, host.startCalls)
+        machine.syncSharedState(pending, configuredState(enable = false))
+
+        assertTrue(start.await())
+        assertEquals(false, host.lastStartOptions?.enable)
+    }
+
+    @Test
+    fun `a sync that failed to parse still releases the start waiting on it`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = ServiceStateMachine(host)
+        machine.sync(configuredState())
+        val pending = machine.claimSharedState()
+
+        val start = machine.requestStart()
+        machine.syncSharedState(pending, null)
+
+        assertTrue(start.await())
+    }
+
+    @Test
+    fun `stored preferences keep a newer sync and add only its setup params`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = ServiceStateMachine(host)
+        host.storedSharedState = configuredState(enable = true).copy(currentProfileName = "Stored")
+        machine.sync(SharedState(vpnOptions = vpnOptions(enable = false), currentProfileName = "Synced"))
+
+        machine.handleStartAction()
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(false, host.lastStartOptions?.enable)
+        assertEquals("Synced", host.notificationParams.last().title)
+        assertTrue(host.lastSetupParams!!.contains("selected-map"))
     }
 }

@@ -12,7 +12,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 abstract mixin class ServiceListener {
-  void onServiceStopped([ServiceStartFailure? failure]) {}
+  /// [revision] is the command the stop answers; whether it still matters is the listener's call.
+  void onServiceStopped(int revision, [ServiceStartFailure? failure]) {}
 }
 
 class Service {
@@ -37,7 +38,9 @@ class Service {
       ObserverList<ServiceListener>();
 
   int _commandRevision = 0;
-  bool _startRequested = false;
+
+  /// The newest command sent, read right after a send to learn its number.
+  int get commandRevision => _commandRevision;
 
   @visibleForTesting
   static void resetInstance() {
@@ -61,15 +64,15 @@ class Service {
           break;
         case 'stopped':
           final report = call.arguments as Map<Object?, Object?>;
+          final revision = report['revision'];
           // A report stamped before the newest command no longer describes it.
-          if (report['revision'] != _commandRevision || !_startRequested) {
+          if (revision is! int || revision != _commandRevision) {
             break;
           }
-          _startRequested = false;
           final failure = ServiceStartFailure.fromCode(report['failure']);
           _dispatch(
             'stop report',
-            (listener) => listener.onServiceStopped(failure),
+            (listener) => listener.onServiceStopped(revision, failure),
           );
           break;
         default:
@@ -91,18 +94,15 @@ class Service {
     }
   }
 
-  Future<bool> start() async {
-    _startRequested = true;
-    return await methodChannel.invokeMethod<bool>(
-          'start',
-          ++_commandRevision,
-        ) ??
-        false;
-  }
+  Future<bool> start() => _command('start');
 
-  Future<bool> stop() async {
-    _startRequested = false;
-    return await methodChannel.invokeMethod<bool>('stop', ++_commandRevision) ??
+  /// One command: the service stops and starts under a single intent.
+  Future<bool> restart() => _command('restart');
+
+  Future<bool> stop() => _command('stop');
+
+  Future<bool> _command(String method) async {
+    return await methodChannel.invokeMethod<bool>(method, ++_commandRevision) ??
         false;
   }
 

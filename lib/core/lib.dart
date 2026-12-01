@@ -214,6 +214,18 @@ class CoreLib extends CoreBackend {
     }
   }
 
+  Future<void> restartListener() async {
+    if (!await _service!.restart()) {
+      throw const CoreMethodException(
+        code: 'service_refused',
+        message: 'The Android service did not restart',
+      );
+    }
+  }
+
+  /// The number of the newest service command, so its stop report can be told apart.
+  int get serviceCommandRevision => _service!.commandRevision;
+
   @override
   Future<void> stopListener() async {
     if (!await _service!.stop()) {

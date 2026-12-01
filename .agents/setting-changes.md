@@ -7,7 +7,7 @@ which page edits it. Choose the path when you add a setting or move one.
 |---------|---------------------------------------------|----------------------------------------|-------------------------------|--------------------------------------------|
 | Update  | Core, and it can change it in place          | `updateParamsProvider`                 | `CoreManager`, automatically  | Patches the running config, no reload      |
 | Apply   | Core, only when it parses a config          | `setupPatchProvider`                   | `CoreManager`, automatically  | Rebuilds the profile and reloads the Core  |
-| Restart | Android service, when it starts             | `vpnOptionsProvider`                   | `VpnManager` asks the user    | Stop and start of the service              |
+| Restart | Android service, when it starts             | `vpnOptionsProvider`                   | `VpnManager` asks the user    | One `restart` command to the service       |
 
 Update and apply run on their own, debounced. A restart never does: rebuilding the tunnel cuts every connection
 through it, so `VpnManager` only shows a notifier and the user taps its restart action. A setting that only Flutter
@@ -113,7 +113,8 @@ sets the record on a start and clears it on a stop, on-demand SSID suspension in
 
 `VpnManager` shows the notifier whenever a change leaves `VpnOptions.effective` different from the recorded options.
 Repeated changes refresh the same notifier instead of stacking new ones. Changing a setting back to the running value
-asks for nothing. The tap runs `SetupAction.restartVpn`: a stop, then a start, and only while a run is up.
+asks for nothing. The tap runs `SetupAction.restartVpn`, only while a run is up: one `restart` command, which the
+service carries out as a stop and a start under a single request. The run time and traffic counters start over.
 
 | `VpnOptions` field     | Taken from                                                    | The service reads it                   |
 |------------------------|---------------------------------------------------------------|----------------------------------------|

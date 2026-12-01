@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import com.follow.clash.common.BroadcastAction
 import com.follow.clash.common.BroadcastLease
+import com.follow.clash.common.EXTRA_SERVICE_INSTANCE
 import com.follow.clash.common.GlobalState
 import com.follow.clash.common.action
 import kotlinx.coroutines.launch
@@ -22,7 +23,7 @@ class ServiceBroadcastReceiver : BroadcastReceiver() {
         mainHandler.postDelayed(timeout, BROADCAST_TIMEOUT_MILLIS)
         GlobalState.launch {
             try {
-                handleAction(action)
+                handleAction(action, intent)
             } catch (error: Exception) {
                 GlobalState.log("Unable to handle service broadcast $action: $error")
             } finally {
@@ -32,11 +33,13 @@ class ServiceBroadcastReceiver : BroadcastReceiver() {
         }
     }
 
-    private suspend fun handleAction(action: String) {
+    private suspend fun handleAction(action: String, intent: Intent) {
         when (action) {
             BroadcastAction.VPN_START_REQUESTED.action -> ServiceState.handleStartAction()
 
-            BroadcastAction.VPN_REVOKED.action -> ServiceState.handleVpnRevokeAction()
+            BroadcastAction.VPN_REVOKED.action -> ServiceState.handleVpnRevokeAction(
+                intent.getLongExtra(EXTRA_SERVICE_INSTANCE, 0L),
+            )
         }
     }
 

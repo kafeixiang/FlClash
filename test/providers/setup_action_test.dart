@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/core/api/channels/method_channel_channel.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/plugins/service.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
@@ -14,6 +16,7 @@ import 'package:fl_clash/providers/database.dart';
 import 'package:fl_clash/providers/state.dart';
 import 'package:fl_clash/state.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -70,6 +73,9 @@ class TestCommonAction extends CommonAction {
 
 class TestSetupAction extends SetupAction {
   final List<bool> coreRunningCalls = [];
+
+  /// Sends through the real CoreLib and Service, as on Android.
+  bool realCore = false;
   final List<Completer<void>> pendingCoreCalls = [];
   int trafficResets = 0;
   int applyProfileCalls = 0;
@@ -104,6 +110,9 @@ class TestSetupAction extends SetupAction {
 
   @override
   Future<void> setCoreRunning(bool running) async {
+    if (realCore) {
+      return super.setCoreRunning(running);
+    }
     coreRunningCalls.add(running);
     if (blockCoreCalls) {
       final gate = Completer<void>();
@@ -142,6 +151,29 @@ class TestSetupAction extends SetupAction {
     }
     await preloadInvoke?.call();
     return true;
+  }
+}
+
+const defaultVpnOptions = VpnOptions(
+  enable: true,
+  port: 7890,
+  ipv6: false,
+  dnsHijacking: false,
+  accessControlProps: AccessControlProps(),
+  allowBypass: false,
+  systemProxy: false,
+  bypassDomain: [],
+);
+
+class _AdoptingListener with ServiceListener {
+  final SetupAction setup;
+  final List<bool> adoptions;
+
+  _AdoptingListener(this.setup, this.adoptions);
+
+  @override
+  void onServiceStopped(int revision, [ServiceStartFailure? failure]) {
+    adoptions.add(setup.adoptServiceStop(revision));
   }
 }
 
@@ -770,33 +802,6 @@ void main() {
 
       expect(container.read(runningVpnOptionsProvider), isNull);
     });
-
-    test('a restart stops and starts with the current options', () async {
-      markInitialized();
-      final setup = container.read(setupActionProvider.notifier);
-      await setup.setRunning(true);
-      container
-          .read(vpnSettingProvider.notifier)
-          .update((state) => state.copyWith(ipv6: !state.ipv6));
-
-      await setup.restartVpn();
-
-      expect(action.coreRunningCalls, [true, false, true]);
-      expect(container.read(isStartProvider), isTrue);
-      expect(
-        container.read(runningVpnOptionsProvider),
-        await container.read(vpnOptionsProvider.future),
-      );
-    });
-
-    test('a restart never starts a stopped run', () async {
-      markInitialized();
-
-      await container.read(setupActionProvider.notifier).restartVpn();
-
-      expect(action.coreRunningCalls, isEmpty);
-      expect(container.read(isStartProvider), isFalse);
-    });
   });
 
   group('latest-intent arbitration', () {
@@ -832,7 +837,9 @@ void main() {
         action.unansweredCoreCalls.add(true);
 
         final starting = notifier.setRunning(true);
-        await Future<void>.delayed(Duration.zero);
+        while (action.coreRunningCalls.isEmpty) {
+          await Future<void>.delayed(Duration.zero);
+        }
         final stopping = notifier.setRunning(false);
         await Future<void>.delayed(Duration.zero);
 
@@ -862,6 +869,195 @@ void main() {
       await notifier.setRunning(true);
       expect(container.read(runTimeProvider), isNotNull);
       expect(action.coreRunningCalls, [true, false, true]);
+    });
+  });
+
+  group('android service dispatch', () {
+    const serviceChannel = MethodChannel('$packageName/service');
+    const codec = StandardMethodCodec();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    late List<MethodCall> commands;
+    late List<bool> adoptions;
+    late Completer<VpnOptions>? optionsGate;
+
+    List<String> methods() => commands.map((call) => call.method).toList();
+
+    int revisionOf(int index) => commands[index].arguments as int;
+
+    Future<void> reportStopped(int revision) => messenger.handlePlatformMessage(
+      serviceChannel.name,
+      codec.encodeMethodCall(
+        MethodCall('stopped', {'revision': revision, 'failure': null}),
+      ),
+      null,
+    );
+
+    Future<void> settle() => Future<void>.delayed(Duration.zero);
+
+    setUpAll(() {
+      Service.framesFactory = (core, {onSession}) =>
+          MethodChannelFrameChannel(core);
+    });
+
+    setUp(() async {
+      await container.read(setupActionProvider.notifier).setRunning(false);
+      container.dispose();
+      Service.resetInstance();
+      commands = [];
+      adoptions = [];
+      optionsGate = null;
+      messenger.setMockMethodCallHandler(serviceChannel, (call) async {
+        if (const {'start', 'stop', 'restart'}.contains(call.method)) {
+          commands.add(call);
+          return true;
+        }
+        return null;
+      });
+      final api = MockCoreApi();
+      when(() => api.resetTraffic()).thenAnswer((_) async {});
+      action = TestSetupAction()..realCore = true;
+      container = ProviderContainer(
+        overrides: [
+          profilesProvider.overrideWith(TestProfiles.new),
+          setupActionProvider.overrideWith(() => action),
+          commonActionProvider.overrideWith(TestCommonAction.new),
+          coreHandlerProvider.overrideWithValue(
+            CoreController.scoped(CoreLib.scoped(Service(), api: api)),
+          ),
+          vpnOptionsProvider.overrideWith(
+            (ref) => optionsGate?.future ?? Future.value(defaultVpnOptions),
+          ),
+        ],
+      );
+      globalState.container = container;
+      final setup = container.read(setupActionProvider.notifier);
+      final adopter = _AdoptingListener(setup, adoptions);
+      Service().addListener(adopter);
+      addTearDown(() => Service().removeListener(adopter));
+      markInitialized();
+    });
+
+    tearDown(() {
+      if (optionsGate case final gate? when !gate.isCompleted) {
+        gate.complete(defaultVpnOptions);
+      }
+      optionsGate = null;
+    });
+
+    void holdOptions() {
+      optionsGate = Completer<VpnOptions>();
+      container.invalidate(vpnOptionsProvider);
+    }
+
+    void releaseOptions() => optionsGate!.complete(defaultVpnOptions);
+
+    test('a restart is one service command', () async {
+      final setup = container.read(setupActionProvider.notifier);
+      await setup.setRunning(true);
+
+      await setup.restartVpn();
+
+      expect(methods(), ['start', 'restart']);
+      expect(revisionOf(1), greaterThan(revisionOf(0)));
+      expect(container.read(isStartProvider), isTrue);
+      expect(container.read(runningVpnOptionsProvider), defaultVpnOptions);
+    });
+
+    test('a restart never starts a stopped run', () async {
+      await container.read(setupActionProvider.notifier).restartVpn();
+
+      expect(methods(), isEmpty);
+    });
+
+    // Barrier: the restart has read its options and not yet sent.
+    test(
+      'a stop that lands before a restart is sent keeps it unsent',
+      () async {
+        final setup = container.read(setupActionProvider.notifier);
+        await setup.setRunning(true);
+        holdOptions();
+
+        final restarting = setup.restartVpn();
+        await settle();
+        final stopping = setup.setRunning(false);
+        releaseOptions();
+        await Future.wait([restarting, stopping]);
+
+        expect(methods(), ['start', 'stop']);
+        expect(container.read(isStartProvider), isFalse);
+      },
+    );
+
+    // Barrier: a newer start is accepted and waits on its options.
+    test('a report for the command before an unsent start is not adopted, '
+        'and the start still goes out', () async {
+      final setup = container.read(setupActionProvider.notifier);
+      await setup.setRunning(true);
+      holdOptions();
+
+      final starting = setup.setRunning(true);
+      await settle();
+      await reportStopped(revisionOf(0));
+      releaseOptions();
+      await starting;
+
+      expect(adoptions, [false]);
+      expect(methods(), ['start', 'start']);
+      expect(container.read(isStartProvider), isTrue);
+    });
+
+    test(
+      'a report for the sent start is adopted once, sending nothing',
+      () async {
+        final setup = container.read(setupActionProvider.notifier);
+        await setup.setRunning(true);
+        final resets = action.trafficResets;
+
+        await reportStopped(revisionOf(0));
+        await reportStopped(revisionOf(0));
+
+        expect(adoptions, [true, false]);
+        expect(methods(), ['start']);
+        expect(container.read(isStartProvider), isFalse);
+        expect(container.read(runningVpnOptionsProvider), isNull);
+        expect(action.trafficResets, resets + 1);
+      },
+    );
+
+    test(
+      'a start that fails before it is sent leaves later reports heard',
+      () async {
+        final setup = container.read(setupActionProvider.notifier);
+        await setup.setRunning(true);
+        holdOptions();
+
+        final starting = setup.setRunning(true);
+        await settle();
+        optionsGate!.completeError(StateError('options unreadable'));
+        await expectLater(starting, throwsStateError);
+        await reportStopped(revisionOf(0));
+
+        expect(adoptions, [true]);
+        expect(methods(), ['start']);
+      },
+    );
+
+    // Barrier: syncSuspend has read its options and not yet sent.
+    test('a stop adopted while syncSuspend waits sends no start', () async {
+      final setup = container.read(setupActionProvider.notifier);
+      await setup.setRunning(true);
+      holdOptions();
+
+      setup.syncSuspend();
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      await reportStopped(revisionOf(0));
+      releaseOptions();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(adoptions, [true]);
+      expect(methods(), ['start']);
+      expect(container.read(isStartProvider), isFalse);
     });
   });
 

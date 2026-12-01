@@ -35,7 +35,10 @@ class ProxyService : Service(), ManagedService {
 
     override fun onBind(intent: Intent): IBinder = binder
 
-    override fun start() {
+    private var runningInstance: Long? = null
+
+    override fun start(instance: Long) {
+        synchronized(this) { runningInstance = instance }
         try {
             modules.start()
         } catch (error: Exception) {
@@ -44,7 +47,11 @@ class ProxyService : Service(), ManagedService {
         }
     }
 
+    override fun <T> commitWhileRunning(instance: Long, commit: () -> T): T? =
+        synchronized(this) { if (runningInstance == instance) commit() else null }
+
     override fun stop() {
+        synchronized(this) { runningInstance = null }
         try {
             cleanup()
         } finally {

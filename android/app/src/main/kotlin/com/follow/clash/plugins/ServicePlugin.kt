@@ -16,6 +16,8 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -68,6 +70,7 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             "getRunTime" -> getRunTime(result)
             "syncState" -> syncState(call, result)
             "start" -> start(call, result)
+            "restart" -> restart(call, result)
             "stop" -> stop(call, result)
             else -> result.notImplemented()
         }
@@ -128,24 +131,29 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
     }
 
+    // ATOMIC: a claimed revision must settle even if the engine detaches meanwhile.
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun syncState(call: MethodCall, result: MethodChannel.Result) {
         val data = call.arguments as? String
-        scope.launch {
+        val revision = ServiceState.claimSharedState()
+        scope.launch(start = CoroutineStart.ATOMIC) {
             val state = runCatching {
                 gson.fromJson(data, SharedState::class.java)
             }.getOrNull()
-            if (state == null) {
-                result.success("Invalid shared state")
-                return@launch
-            }
-            ServiceState.syncSharedState(state)
-            result.success("")
+            ServiceState.syncSharedState(revision, state)
+            result.success(if (state == null) "Invalid shared state" else "")
         }
     }
 
     private fun start(call: MethodCall, result: MethodChannel.Result) {
         commandRevision = call.arguments as? Int ?: commandRevision
         ServiceState.requestStart()
+        result.success(true)
+    }
+
+    private fun restart(call: MethodCall, result: MethodChannel.Result) {
+        commandRevision = call.arguments as? Int ?: commandRevision
+        ServiceState.requestRestart()
         result.success(true)
     }
 

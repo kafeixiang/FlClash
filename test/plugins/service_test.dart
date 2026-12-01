@@ -12,11 +12,13 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _RecordingStopListener with ServiceListener {
   var stops = 0;
+  final revisions = <int>[];
   final failures = <ServiceStartFailure?>[];
 
   @override
-  void onServiceStopped([ServiceStartFailure? failure]) {
+  void onServiceStopped(int revision, [ServiceStartFailure? failure]) {
     stops++;
+    revisions.add(revision);
     failures.add(failure);
   }
 }
@@ -25,7 +27,7 @@ class _ThrowingListener with ServiceListener {
   var called = false;
 
   @override
-  void onServiceStopped([ServiceStartFailure? failure]) {
+  void onServiceStopped(int revision, [ServiceStartFailure? failure]) {
     called = true;
     throw StateError('listener boom');
   }
@@ -37,7 +39,7 @@ class _MutatingListener with ServiceListener {
   _MutatingListener(this.target);
 
   @override
-  void onServiceStopped([ServiceStartFailure? failure]) {
+  void onServiceStopped(int revision, [ServiceStartFailure? failure]) {
     Service().removeListener(target);
   }
 }
@@ -207,14 +209,13 @@ void main() {
     });
 
     test(
-      'a report for the start in force reaches the listeners once',
+      'a report for the newest command reaches the listeners with its number',
       () async {
         await Service().start();
 
         await reportStopped(lastRevision());
-        await reportStopped(lastRevision());
 
-        expect(listener.stops, 1);
+        expect(listener.revisions, [lastRevision()]);
       },
     );
 
@@ -225,6 +226,22 @@ void main() {
 
       expect(listener.failures, [ServiceStartFailure.vpnPermission]);
     });
+
+    test(
+      'a restart carries a newer revision and its report is heard',
+      () async {
+        await Service().start();
+        final first = lastRevision();
+        await Service().restart();
+
+        expect(calls.last.method, 'restart');
+        expect(lastRevision(), greaterThan(first));
+
+        await reportStopped(lastRevision());
+
+        expect(listener.stops, 1);
+      },
+    );
 
     test('a report older than the newest command is dropped', () async {
       await Service().start();
@@ -237,17 +254,13 @@ void main() {
       expect(listener.stops, 0);
     });
 
-    test(
-      'a report is dropped while Flutter itself asked for the stop',
-      () async {
-        await Service().start();
-        await Service().stop();
+    test('a report without a number is dropped', () async {
+      await Service().start();
 
-        await reportStopped(lastRevision());
+      await reportStopped(null);
 
-        expect(listener.stops, 0);
-      },
-    );
+      expect(listener.stops, 0);
+    });
 
     test('a throwing listener does not starve the next one', () async {
       final throwing = _ThrowingListener();

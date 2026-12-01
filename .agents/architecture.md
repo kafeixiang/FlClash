@@ -328,9 +328,14 @@ Android deliberately keeps Flutter requests optimistic and the native layer auth
   start still waiting on a permission reads `STOPPED`, and `STARTED` needs both a running intent and a runtime. The tile
   and `getRunTime` both read this one value, so they cannot disagree with the service.
 - `ServiceController` owns exactly one `ManagedServiceBinding`, selects `VpnService` or `ProxyService` from `VpnOptions`,
-  binds with a five-second connection timeout, and invokes `ManagedService.start()`/`stop()` off the main thread. The
-  binding and `runtime` (which service runs, and since when) are set and cleared together, by a stop, a failed start, or
-  a lost connection and by nothing else. Flutter's `shutdown` only clears the Core event listener: Android keeps an
+  binds with a five-second connection timeout, and invokes `ManagedService.start(instance)`/`stop()` off the main thread.
+  The binding and `runtime` (which service runs, since when, and the request it `satisfiedBy`) are set and cleared
+  together, by a stop, a failed start, or a lost connection and by nothing else. Each start numbers its service
+  instance; the service commits `runtime` through `commitWhileRunning(instance)`, under the lock its own stop takes, so
+  a revoke lands either before the commit and refuses it or after it and finds the run committed. The start also asks
+  the state machine before the service starts and again at the commit whether a run is still wanted, and tears down
+  what it began when not. A lost binding is closed to commits as soon as it is seen, and its loss withdraws only the
+  request its committed run satisfied; a run never committed answered no request. Flutter's `shutdown` only clears the Core event listener: Android keeps an
   established `VpnService` alive through its own connection, so a binding dropped on exit left a tunnel that was
   reported as running but that neither a stop nor a revoke could reach.
 - The Core listens exactly while `runtime` is set: a successful start ends in `Core.startListener()` and every path
@@ -341,6 +346,13 @@ Android deliberately keeps Flutter requests optimistic and the native layer auth
   both open the ports before any service exists, so a start that ends without a `runtime`, refused or cancelled, stops
   the empty service once more, without passing through `STOPPING`. Flutter may be gone by then and never see the
   `stopped` report.
+- `publish` reports `STARTED` only while `runtime.satisfiedBy` is the newest request; a run that an older request
+  brought up reads as `STARTING` until the newest one adopts or replaces it. A restart (`requestRestart`) is one
+  request: it stops and starts inside a single `STARTING` transition, so no `STOPPED` shows between the halves.
+- `SharedState` syncs are numbered where they arrive on the platform thread (`claimSharedState`, process-wide) and
+  applied only when newer (`syncSharedState`); one that fails to parse still settles its number. A start or restart
+  waits until every sync that arrived before it has settled. A start from preferences takes them whole only when no
+  sync has been applied in this process, and otherwise takes only `setupParams`, which syncs leave out.
 - A start that does not bring the service up gives its intent back and takes down whatever it left running, unless a
   newer request has claimed the service. A failed start therefore always ends in `STOPPED`, whichever step refused it.
   The one start that mints no request is a repeat on a settled run of the same kind, which Flutter sends every time it
@@ -368,17 +380,26 @@ Quick Settings, notification, revoke, and Always-on VPN paths converge on the sa
 - A stop never needs Flutter. `handleStopAction()` stops the service natively whether or not an engine is attached, so
   the tile, the notification action and a revoke work even when Flutter's own idea of the state is wrong.
 - Whenever the run ends without Flutter having asked for it (a start that failed, a native stop, a revoke, a lost
-  service), `ServicePlugin` sends `stopped` with the revision of the last `start`/`stop` command it received.
-  `Service` in `lib/plugins/service.dart` drops a report older than its newest command, or one that arrives while its
-  last command was a stop (on-demand suspension stops the service while `isStartProvider` stays true), and
-  `AndroidManager` answers the rest with `setRunning(false)`. The report is read on the platform thread, where the
-  commands arrive, so the revision and the intent it carries describe the same instant.
+  service), `ServicePlugin` sends `stopped` with the revision of the last `start`/`restart`/`stop` command it received.
+  `Service` in `lib/plugins/service.dart` drops a report older than its newest command and hands the rest on with
+  their number. `AndroidManager` passes it to `SetupAction.adoptServiceStop`, the one place that decides: it takes a
+  report only for the last run command `SetupAction` sent, and only while the newest request's command is not still
+  pending, then books the stop locally without sending anything. A stop command (on-demand suspension stops the
+  service while `isStartProvider` stays true) is never adopted. Every listener command leaves through
+  `SetupAction._send`, which reads the VPN options for a start and then asks again whether the command is still
+  wanted, so a request superseded or a stop adopted meanwhile sends nothing. The report is read on the platform thread,
+  where the commands arrive, so the revision and the intent it carries describe the same instant.
 - Android may create an Always-on `VpnService` through `onStartCommand()` without FlClash's bound-service path. The service
   sends the explicit, permission-protected `VPN_START_REQUESTED` broadcast to `ServiceBroadcastReceiver`, which routes it to
   `ServiceState.handleStartAction()` so Core/configuration and the normal binding are restored before TUN is treated as
   ready.
-- `VpnService.onRevoke()` stops TUN/modules first, then sends `VPN_REVOKED`; the receiver only requests a stop while
-  `ServiceController.runtime` is a VPN run.
+- `VpnService.onRevoke()` stops TUN/modules first, then sends `VPN_REVOKED` with the number of the instance it ended;
+  the receiver requests a stop only when that is still `ServiceController.instance`, so a late broadcast never stops
+  a newer run and one sent while the VPN was being established is not lost.
+- A start registers its wait for the VPN consent under the same lock a stop uses to take it, and only while its
+  request is current, so a stop never misses the wait and no dialog opens for a start already stopped.
+  `VpnConsent` keeps one system dialog at a time: a request while it shows waits on it, and its answer goes to the
+  newest request.
 - `ServiceBroadcastReceiver` uses `goAsync()` and an atomic one-shot completion. Normal completion or a nine-second
   watchdog calls `PendingResult.finish()` exactly once; the watchdog releases Android's broadcast lease and does not
   cancel or redefine the underlying lifecycle intent.

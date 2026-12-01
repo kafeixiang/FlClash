@@ -15,7 +15,10 @@ import kotlinx.coroutines.CoroutineScope
 internal data class ServiceRuntime(
     val vpn: Boolean,
     val startedAtMillis: Long,
-)
+    val satisfiedBy: RunRequest,
+) {
+    fun serves(options: VpnOptions): Boolean = vpn == options.enable
+}
 
 /**
  * The machine owns the arbitration and the transitions; this is only the part that cannot run on a
@@ -24,6 +27,8 @@ internal data class ServiceRuntime(
 internal interface ServiceStateHost {
     val scope: CoroutineScope
     val runtime: ServiceRuntime?
+
+    val instance: Long?
     val homeDirPath: String
     val sdkInt: Int
 
@@ -47,7 +52,14 @@ internal interface ServiceStateHost {
 
     suspend fun quickSetup(initParams: String, setupParams: String): Result<String>
 
-    suspend fun startService(options: VpnOptions): Boolean
+    /** [admits] is asked before the service starts and again at the commit. */
+    suspend fun startService(
+        options: VpnOptions,
+        request: RunRequest,
+        admits: () -> Boolean,
+    ): Boolean
+
+    suspend fun adopt(request: RunRequest): Boolean
 
     suspend fun stopService()
 }
@@ -75,6 +87,9 @@ internal object AndroidServiceStateHost : ServiceStateHost {
 
     override val runtime: ServiceRuntime?
         get() = ServiceController.runtime
+
+    override val instance: Long?
+        get() = ServiceController.instance
 
     override val homeDirPath: String
         get() = GlobalState.application.filesDir.path
@@ -133,8 +148,13 @@ internal object AndroidServiceStateHost : ServiceStateHost {
     override suspend fun quickSetup(initParams: String, setupParams: String): Result<String> =
         ServiceController.quickSetup(initParams, setupParams)
 
-    override suspend fun startService(options: VpnOptions): Boolean =
-        ServiceController.start(options)
+    override suspend fun startService(
+        options: VpnOptions,
+        request: RunRequest,
+        admits: () -> Boolean,
+    ): Boolean = ServiceController.start(options, request, admits)
+
+    override suspend fun adopt(request: RunRequest): Boolean = ServiceController.adopt(request)
 
     override suspend fun stopService() = ServiceController.stop()
 }

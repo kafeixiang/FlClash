@@ -1,19 +1,30 @@
 part of '../action.dart';
 
-class _RunRequest {
-  final bool running;
-  final bool initialize;
+enum _RunKind {
+  start,
+  initialize,
 
   /// Adopts a run the Android service has, config and groups alike.
-  final bool resume;
-  final DateTime? previousStartTime;
+  resume,
+  stop,
+  restart,
+}
 
-  const _RunRequest({
-    required this.running,
-    required this.initialize,
-    required this.resume,
-    required this.previousStartTime,
-  });
+/// Where a request's platform command stands. A stop report only speaks for a command sent.
+enum _DispatchPhase { pending, sent, skipped, failed }
+
+class _RunRequest {
+  final _RunKind kind;
+  final DateTime? previousStartTime;
+  var phase = _DispatchPhase.pending;
+
+  _RunRequest(this.kind, {required this.previousStartTime});
+
+  bool get running => kind != _RunKind.stop;
+
+  bool get initialize => kind == _RunKind.initialize || kind == _RunKind.resume;
+
+  bool get resume => kind == _RunKind.resume;
 }
 
 @Riverpod(keepAlive: true)
@@ -37,6 +48,7 @@ class SetupAction extends _$SetupAction {
   final _setupScheduler = SerialTaskScheduler();
   final _listenerScheduler = SerialTaskScheduler();
   _RunRequest? _latestRunRequest;
+  ({int revision, bool running})? _lastSent;
   Future<void>? _initialRun;
   var _resumeOnRestart = false;
   var _exiting = false;
@@ -137,7 +149,7 @@ class SetupAction extends _$SetupAction {
     _runtime.restoreStartTime(startTime);
     if (running) {
       globalState.lastConfigMd5 = mark?.md5;
-      await _run(true, initialize: true, resume: true);
+      await _run(_RunKind.resume);
     } else if (ref.read(appSettingProvider).autoRun) {
       await setRunning(true, initialize: true);
     } else {
@@ -166,25 +178,26 @@ class SetupAction extends _$SetupAction {
     if (running && !initialize && !ref.read(initProvider)) {
       return Future.value(true);
     }
-    return _run(running, initialize: running && initialize);
+    return _run(
+      !running
+          ? _RunKind.stop
+          : initialize
+          ? _RunKind.initialize
+          : _RunKind.start,
+    );
   }
 
-  Future<bool> _run(
-    bool running, {
-    required bool initialize,
-    bool resume = false,
-  }) {
-    final request = _RunRequest(
-      running: running,
-      initialize: initialize,
-      resume: resume,
-      previousStartTime: _runtime.startTime,
-    );
+  Future<bool> _run(_RunKind kind) {
+    final request = _RunRequest(kind, previousStartTime: _runtime.startTime);
     _latestRunRequest = request;
     _resumeOnRestart = false;
-    _setLocalRunning(running);
-    final task = running ? _start(request) : _stop(request);
-    if (initialize || _initialRun != null && !ref.read(initProvider)) {
+    if (kind == _RunKind.restart) {
+      _setLocalRunning(false);
+      _resetTraffic();
+    }
+    _setLocalRunning(request.running);
+    final task = request.running ? _start(request) : _stop(request);
+    if (request.initialize || _initialRun != null && !ref.read(initProvider)) {
       // The caller reports the outcome. Bootstrap waits for the transition to settle.
       _initialRun = task.then<void>((_) {}, onError: (Object _) {});
     }
@@ -250,9 +263,7 @@ class SetupAction extends _$SetupAction {
     if (!_isCurrent(request)) {
       return true;
     }
-    resetCoreTraffic();
-    ref.read(trafficsProvider.notifier).clear();
-    ref.read(totalTrafficProvider.notifier).value = const Traffic();
+    _resetTraffic();
     // A silent Core is gone or hung; running again would proxy traffic to it.
     if (unanswered case (final error, final stackTrace)) {
       Error.throwWithStackTrace(error, stackTrace);
@@ -260,30 +271,87 @@ class SetupAction extends _$SetupAction {
     return true;
   }
 
+  void _resetTraffic() {
+    resetCoreTraffic();
+    ref.read(trafficsProvider.notifier).clear();
+    ref.read(totalTrafficProvider.notifier).value = const Traffic();
+  }
+
   Future<void> _setCoreRunning(_RunRequest request) {
     return _listenerScheduler.run(() async {
       if (!_isCurrent(request) ||
           request.running && ref.read(suspendProvider) ||
           ref.read(safeModeProvider)) {
+        request.phase = _DispatchPhase.skipped;
         return;
       }
-      await _setListening(request.running);
+      await _send(
+        request.running,
+        restart: request.kind == _RunKind.restart,
+        stillWanted: () => _isCurrent(request),
+        dispatch: request,
+      );
     });
   }
 
-  Future<void> _setListening(bool running) async {
-    final vpnOptions = await ref.read(vpnOptionsProvider.future);
+  /// The one way a listener command goes out. [stillWanted] is asked again once the options are
+  /// read, right before the send, because a newer request or an adopted stop may have come since.
+  Future<void> _send(
+    bool running, {
+    bool restart = false,
+    required bool Function() stillWanted,
+    _RunRequest? dispatch,
+  }) async {
+    final VpnOptions? vpnOptions;
+    final Future<void> sending;
     try {
-      await setCoreRunning(running);
+      vpnOptions = running ? await ref.read(vpnOptionsProvider.future) : null;
+      if (!stillWanted()) {
+        dispatch?.phase = _DispatchPhase.skipped;
+        return;
+      }
+      sending = restart
+          ? _toCore((core) => core.restartListener(), running: true)
+          : setCoreRunning(running);
+    } catch (_) {
+      dispatch?.phase = _DispatchPhase.failed;
+      rethrow;
+    }
+    dispatch?.phase = _DispatchPhase.sent;
+    try {
+      await sending;
     } catch (error) {
+      dispatch?.phase = _DispatchPhase.failed;
       if (_isUnanswered(error)) {
         ref.read(runningVpnOptionsProvider.notifier).value = null;
       }
       rethrow;
     }
-    ref.read(runningVpnOptionsProvider.notifier).value = running
-        ? vpnOptions
-        : null;
+    if (stillWanted()) {
+      ref.read(runningVpnOptionsProvider.notifier).value = vpnOptions;
+    }
+  }
+
+  /// The service stopped on its own for the command numbered [revision]. Only a run command
+  /// sent as the newest request's is taken; the stop is booked locally and sends nothing.
+  bool adoptServiceStop(int revision) {
+    final sent = _lastSent;
+    if (sent == null ||
+        sent.revision != revision ||
+        !sent.running ||
+        _latestRunRequest?.phase == _DispatchPhase.pending) {
+      return false;
+    }
+    _lastSent = null;
+    _latestRunRequest = _RunRequest(
+      _RunKind.stop,
+      previousStartTime: _runtime.startTime,
+    )..phase = _DispatchPhase.skipped;
+    _resumeOnRestart = false;
+    _setLocalRunning(false);
+    ref.read(runningVpnOptionsProvider.notifier).value = null;
+    _resetTraffic();
+    return true;
   }
 
   bool _isUnanswered(Object error) =>
@@ -294,11 +362,18 @@ class SetupAction extends _$SetupAction {
   void syncSuspend() {
     debouncer.call(FunctionTag.suspend, () {
       return _listenerScheduler.run(() async {
-        if (!ref.read(isStartProvider) || ref.read(safeModeProvider)) {
+        final latest = _latestRunRequest;
+        final suspended = ref.read(suspendProvider);
+        bool stillWanted() =>
+            identical(_latestRunRequest, latest) &&
+            ref.read(isStartProvider) &&
+            !ref.read(safeModeProvider) &&
+            ref.read(suspendProvider) == suspended;
+        if (!stillWanted()) {
           return;
         }
         try {
-          await _setListening(!ref.read(suspendProvider));
+          await _send(!suspended, stillWanted: stillWanted);
         } catch (error) {
           if (!_isUnanswered(error)) {
             rethrow;
@@ -312,8 +387,7 @@ class SetupAction extends _$SetupAction {
     if (!ref.read(isStartProvider)) {
       return;
     }
-    await setRunning(false);
-    await setRunning(true);
+    await _run(_RunKind.restart);
   }
 
   void _rollbackRunning(_RunRequest request) {
@@ -332,8 +406,21 @@ class SetupAction extends _$SetupAction {
   }
 
   @protected
-  Future<void> setCoreRunning(bool running) {
-    return running ? _core.startListener() : _core.stopListener();
+  Future<void> setCoreRunning(bool running) => _toCore(
+    (core) => running ? core.startListener() : core.stopListener(),
+    running: running,
+  );
+
+  Future<void> _toCore(
+    Future<void> Function(CoreController core) send, {
+    required bool running,
+  }) {
+    final core = _core;
+    final sending = send(core);
+    if (core.serviceCommandRevision case final revision?) {
+      _lastSent = (revision: revision, running: running);
+    }
+    return sending;
   }
 
   @protected

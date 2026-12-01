@@ -234,8 +234,8 @@ which is a subscription.
   stay centralized in `SystemAction`/`SystemExitCoordinator`.
 - Android start/stop MethodChannel calls are optimistic UI commands. Keep latest-wins arbitration in native
   `ServiceState`; do not add a Flutter completion callback that creates a second lifecycle owner. What flows back is
-  the revision-stamped `stopped` report, which Flutter mirrors with `setRunning(false)` and never answers with a
-  decision of its own.
+  the revision-stamped `stopped` report, which only `SetupAction.adoptServiceStop` takes, booking the stop locally,
+  and never answers with a command of its own. Send every listener command through `SetupAction._send`.
 - Android `RunState` is derived in `ServiceStateMachine.publish`; do not assign it from a transition step, and do not
   add a second "is it running" field beside `ServiceController.runtime`. Every divergence between the tile and the
   service so far came from a copy that one path forgot to update.

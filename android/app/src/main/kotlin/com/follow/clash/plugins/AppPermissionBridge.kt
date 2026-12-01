@@ -18,7 +18,18 @@ internal class AppPermissionBridge(
     private val currentActivity: () -> Activity?,
     private val onMainThread: (() -> Unit) -> Unit,
 ) {
-    private val vpnPrepareCallback = PendingCallback<Boolean>()
+    private val vpnConsent = VpnConsent(
+        needsConsent = { VpnService.prepare(application) != null },
+        launch = {
+            val intent = VpnService.prepare(application)
+            val activity = currentActivity()
+            if (intent != null && activity != null) {
+                @Suppress("DEPRECATION")
+                activity.startActivityForResult(intent, VPN_PERMISSION_REQUEST_CODE)
+            }
+            intent != null && activity != null
+        },
+    )
 
     private val requestNotificationCallback = PendingCallback<Boolean>()
 
@@ -106,33 +117,17 @@ internal class AppPermissionBridge(
     }
 
     fun prepareVpn(needPrepare: Boolean, callback: (Boolean) -> Unit) = onMainThread {
-        vpnPrepareCallback.replace(callback, supersededValue = false)
-        if (!needPrepare) {
-            vpnPrepareCallback.resolve(true)
-            return@onMainThread
-        }
-        val intent = VpnService.prepare(application)
-        if (intent != null) {
-            val activity = currentActivity()
-            if (activity == null) {
-                vpnPrepareCallback.resolve(false)
-            } else {
-                @Suppress("DEPRECATION")
-                activity.startActivityForResult(intent, VPN_PERMISSION_REQUEST_CODE)
-            }
-            return@onMainThread
-        }
-        vpnPrepareCallback.resolve(true)
+        vpnConsent.request(needPrepare, callback)
     }
 
     // Posted rather than run where the cancellation lands, so it stays ordered
     // behind the prepareVpn that installed the callback it is cancelling.
     fun cancelVpnPreparation(callback: (Boolean) -> Unit) = onMainThread {
-        vpnPrepareCallback.cancel(callback)
+        vpnConsent.cancel(callback)
     }
 
     fun cancelAll() {
-        vpnPrepareCallback.resolve(false)
+        vpnConsent.cancelAll()
         resolveNotification(false)
         resolveLocalNetwork(false)
         resolveInstalledApps(false)
@@ -142,7 +137,7 @@ internal class AppPermissionBridge(
         if (requestCode != VPN_PERMISSION_REQUEST_CODE) {
             return false
         }
-        vpnPrepareCallback.resolve(resultCode == Activity.RESULT_OK)
+        vpnConsent.onResult(resultCode == Activity.RESULT_OK)
         return true
     }
 

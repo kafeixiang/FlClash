@@ -24,17 +24,20 @@ object ServiceState {
 
     suspend fun handleStopAction() = machine.handleStopAction()
 
-    suspend fun handleVpnRevokeAction() = machine.handleVpnRevokeAction()
+    suspend fun handleVpnRevokeAction(instance: Long) = machine.handleVpnRevokeAction(instance)
 
     suspend fun awaitRunTime(): Long = machine.awaitRunTime()
 
     fun requestStart(): Deferred<Boolean> = machine.requestStart()
 
+    fun requestRestart(): Deferred<Boolean> = machine.requestRestart()
+
     fun requestStop(): Deferred<Boolean> = machine.requestStop()
 
-    fun syncSharedState(state: SharedState) = machine.syncSharedState(state)
+    fun claimSharedState(): Long = machine.claimSharedState()
 
-    internal fun captureRequestToken(): RunRequest = machine.captureRequestToken()
+    fun syncSharedState(revision: Long, state: SharedState?) =
+        machine.syncSharedState(revision, state)
 
     internal suspend fun handleServiceLost(token: RunRequest) = machine.handleServiceLost(token)
 }

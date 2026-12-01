@@ -64,6 +64,18 @@ extension type CoreController._(CoreBackend _backend) implements CoreBackend {
     }
   }
 
+  /// Only the Android service restarts its listener as one command; no other backend has one.
+  Future<void> restartListener() => switch (_backend) {
+    final CoreLib lib => lib.restartListener(),
+    _ => throw UnsupportedError('Only the Android service restarts'),
+  };
+
+  /// The newest Android service command, which a stop report names; null elsewhere.
+  int? get serviceCommandRevision => switch (_backend) {
+    final CoreLib lib => lib.serviceCommandRevision,
+    _ => null,
+  };
+
   Future<void> init(int version) async {
     await ensureHomeDir();
     await initGeo();
