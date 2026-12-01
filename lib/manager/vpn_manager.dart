@@ -9,6 +9,19 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/banner.dart';
 
+final _vpnRestartTargetProvider = Provider.autoDispose<VpnOptions?>((ref) {
+  final requested = ref.watch(
+    vpnOptionsProvider.select((state) => state.value?.effective),
+  );
+  final running = ref.watch(
+    runningVpnOptionsProvider.select((state) => state?.effective),
+  );
+  if (requested != null && running != null && running != requested) {
+    return requested;
+  }
+  return null;
+});
+
 class VpnManager extends ConsumerStatefulWidget {
   final Widget child;
 
@@ -22,31 +35,11 @@ class _VpnContainerState extends ConsumerState<VpnManager> {
   @override
   void initState() {
     super.initState();
-    ref.listenManual(
-      vpnOptionsProvider.select((state) => state.value?.effective),
-      (prev, next) {
-        if (prev != next) {
-          _checkRestartTip(
-            next,
-            ref.read(runningVpnOptionsProvider)?.effective,
-          );
-        }
-      },
-    );
-    ref.listenManual(
-      runningVpnOptionsProvider.select((state) => state?.effective),
-      (prev, next) {
-        if (prev != next) {
-          _checkRestartTip(ref.read(vpnOptionsProvider).value?.effective, next);
-        }
-      },
-    );
-  }
-
-  void _checkRestartTip(VpnOptions? requested, VpnOptions? running) {
-    if (requested != null && running != null && running != requested) {
-      _showRestartTip();
-    }
+    ref.listenManual(_vpnRestartTargetProvider, (prev, next) {
+      if (next != null && prev != next) {
+        _showRestartTip();
+      }
+    });
   }
 
   void _showRestartTip() {

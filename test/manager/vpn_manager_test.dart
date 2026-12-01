@@ -287,4 +287,44 @@ void main() {
     expect(tip(), findsNothing);
     await drainTimers(tester);
   });
+
+  testWidgets(
+    'a late running-options reply does not re-prompt for an already prompted request',
+    (tester) async {
+      await pumpVpnManager(tester);
+      container
+          .read(patchClashConfigProvider.notifier)
+          .update(
+            (state) => state.copyWith(tun: state.tun.copyWith(mtu: 1500)),
+          );
+      await settle(tester);
+      final mtu1500 = container.read(vpnOptionsProvider).requireValue;
+      final mtu1400 = mtu1500.copyWith(mtu: 1400);
+      container.read(runningVpnOptionsProvider.notifier).value = mtu1500;
+      await settle(tester);
+
+      container
+          .read(patchClashConfigProvider.notifier)
+          .update(
+            (state) => state.copyWith(tun: state.tun.copyWith(mtu: 1300)),
+          );
+      await settle(tester);
+      expect(tip(), findsOneWidget);
+      await outlastTip(tester);
+      expect(tip(), findsNothing);
+
+      container.read(runningVpnOptionsProvider.notifier).value = mtu1400;
+      await settle(tester);
+      expect(tip(), findsNothing);
+
+      container
+          .read(patchClashConfigProvider.notifier)
+          .update(
+            (state) => state.copyWith(tun: state.tun.copyWith(mtu: 1200)),
+          );
+      await settle(tester);
+      expect(tip(), findsOneWidget);
+      await drainTimers(tester);
+    },
+  );
 }
