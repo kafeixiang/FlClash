@@ -33,19 +33,58 @@ pub(super) struct ManagedCore {
     pub(super) session_id: String,
     pub(super) child: Child,
     #[cfg(windows)]
-    _job: CoreJob,
+    _job: Option<CoreJob>,
+}
+
+/// A spawned Core the Helper could not confine. Until its exit is confirmed it
+/// stays the managed Core, so a later `/stop` or `/start` retries the stop.
+pub(super) struct Unconfined {
+    pub(super) error: Error,
+    pub(super) leftover: Option<ManagedCore>,
+}
+
+impl std::fmt::Debug for Unconfined {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Unconfined")
+            .field("error", &self.error)
+            .field("leftover", &self.leftover.is_some())
+            .finish()
+    }
 }
 
 impl ManagedCore {
-    pub(super) fn adopt(session_id: String, child: Child) -> Result<Self, Error> {
-        #[cfg(windows)]
-        let job = CoreJob::bind(&child)?;
-        Ok(Self {
+    pub(super) fn adopt(session_id: String, child: Child) -> Result<Self, Unconfined> {
+        let core = Self {
             session_id,
             child,
             #[cfg(windows)]
-            _job: job,
-        })
+            _job: None,
+        };
+        #[cfg(windows)]
+        let core = {
+            let (mut core, job) = core.confine(CoreJob::bind)?;
+            core._job = Some(job);
+            core
+        };
+        Ok(core)
+    }
+
+    #[cfg(any(windows, test))]
+    fn confine<J>(
+        mut self,
+        bind: impl FnOnce(&Child) -> Result<J, Error>,
+    ) -> Result<(Self, J), Unconfined> {
+        match bind(&self.child) {
+            Ok(job) => Ok((self, job)),
+            Err(error) => {
+                let leftover = match self.terminate() {
+                    Ok(()) => None,
+                    Err(_) => Some(self),
+                };
+                Err(Unconfined { error, leftover })
+            }
+        }
     }
 
     fn terminate(&mut self) -> Result<(), Error> {
@@ -391,6 +430,33 @@ mod tests {
     use super::*;
     #[cfg(target_os = "linux")]
     use std::io::BufRead;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_core_that_cannot_be_confined_is_stopped_before_it_is_given_up() {
+        let _state = lock_process_state();
+        let core = ManagedCore {
+            session_id: "0123456789abcdef0123456789abcdef".to_string(),
+            child: spawn_running_core(),
+        };
+        let pid = core.child.id().to_string();
+
+        let Err(unconfined) = core.confine(|_| Err::<(), _>(Error::other("no job"))) else {
+            panic!("a failed bind must not confine the Core");
+        };
+
+        assert!(unconfined.leftover.is_none());
+        let alive = Command::new("kill")
+            .args(["-0", &pid])
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        assert!(
+            !alive,
+            "the unconfined Core must have exited and been reaped"
+        );
+    }
 
     #[test]
     fn a_core_that_exits_on_its_own_is_reaped() {

@@ -4,8 +4,8 @@
 )))]
 use crate::service::core::{ensure_core_sha256_configured, release_managed_core_on_shutdown};
 use crate::service::core::{
-    probe_helper_path, reap_exited_core, release_managed_core, ManagedCore, VerifiedCore,
-    EXPECTED_CORE_SHA256, MANAGED_CORE,
+    probe_helper_path, reap_exited_core, release_managed_core, ManagedCore, Unconfined,
+    VerifiedCore, EXPECTED_CORE_SHA256, MANAGED_CORE,
 };
 use crate::service::logs::{lock_surviving_poison, log_message, snapshot_logs};
 use crate::service::protocol::{
@@ -183,8 +183,9 @@ fn launch(start_params: StartParams) -> HttpResponse {
             }
             *managed = match ManagedCore::adopt(start_params.session_id.clone(), child) {
                 Ok(core) => Some(core),
-                Err(error) => {
+                Err(Unconfined { error, leftover }) => {
                     log_message(format!("Helper could not confine the Core: {error}"));
+                    *managed = leftover;
                     return error_response(
                         "internalError",
                         format!("Core confinement failed: {error}"),
