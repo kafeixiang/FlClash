@@ -29,6 +29,9 @@ abstract interface class FrameChannel {
 
   void send(List<int> frame);
 
+  /// False, unsent, when [generation] is not the connection written to.
+  bool sendTo(List<int> frame, int generation);
+
   Future<void> close();
 }
 

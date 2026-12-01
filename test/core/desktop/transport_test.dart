@@ -239,6 +239,19 @@ void main() {
       expect(server.sent, [utf8.encode('hello')]);
     });
 
+    test('a frame for a connection the native side has replaced is not '
+        'sent, even before the events say so', () async {
+      await transport.open();
+      await _authenticate(transport, server);
+      final generation = transport.connection!.generation;
+
+      expect(transport.sendTo(utf8.encode('current'), generation), isTrue);
+      server.acceptSilently();
+
+      expect(transport.sendTo(utf8.encode('stale'), generation), isFalse);
+      expect(server.sent, [utf8.encode('current')]);
+    });
+
     test('refuses to send before it is open and after it is closed', () async {
       expect(() => transport.send(const [1]), throwsStateError);
 

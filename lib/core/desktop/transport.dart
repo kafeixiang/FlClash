@@ -65,6 +65,9 @@ abstract interface class DesktopCoreTransport {
 
   void send(List<int> frame);
 
+  /// The native side checks [generation]'s peer as it queues the frame.
+  bool sendTo(List<int> frame, int generation);
+
   Future<void> close();
 }
 
@@ -82,6 +85,8 @@ final class IpcCoreTransport implements DesktopCoreTransport {
   IpcHandshake? _handshake;
   Timer? _handshakeTimer;
   int? _pendingPid;
+  BigInt? _pendingPeer;
+  BigInt? _peer;
   DesktopTransportState _state = DesktopTransportState.idle;
   ({IpcServer server, StreamSubscription<IpcEvent> events})? _listener;
   TransportConnected? _connection;
@@ -188,7 +193,7 @@ final class IpcCoreTransport implements DesktopCoreTransport {
   void _handleEvent(IpcEvent event) {
     switch (event.kind) {
       case IpcEventKind.connected:
-        _authenticate(event.pid);
+        _authenticate(event.pid, event.connection);
       case IpcEventKind.message:
         final handshake = _handshake;
         if (handshake == null) {
@@ -210,7 +215,7 @@ final class IpcCoreTransport implements DesktopCoreTransport {
     _sessionToken = sessionId;
   }
 
-  void _authenticate(int? pid) {
+  void _authenticate(int? pid, BigInt? peer) {
     final token = _sessionToken;
     _sessionToken = null;
     if (token == null) {
@@ -218,6 +223,7 @@ final class IpcCoreTransport implements DesktopCoreTransport {
       return;
     }
     _pendingPid = pid;
+    _pendingPeer = peer;
     _handshake = IpcHandshake(token);
     _handshakeTimer = Timer(_handshakeTimeout, () {
       _rejectPeer(const IpcAuthException('the peer did not answer in time'));
@@ -239,8 +245,9 @@ final class IpcCoreTransport implements DesktopCoreTransport {
     }
     if (handshake.isComplete) {
       final pid = _pendingPid;
+      final peer = _pendingPeer;
       _endHandshake();
-      _connect(pid);
+      _connect(pid, peer);
     }
   }
 
@@ -249,6 +256,7 @@ final class IpcCoreTransport implements DesktopCoreTransport {
     _handshakeTimer?.cancel();
     _handshakeTimer = null;
     _pendingPid = null;
+    _pendingPeer = null;
   }
 
   /// The server takes one peer at a time and has no call to drop it, so
@@ -257,10 +265,11 @@ final class IpcCoreTransport implements DesktopCoreTransport {
     _fail(error, StackTrace.current);
   }
 
-  void _connect(int? pid) {
+  void _connect(int? pid, BigInt? peer) {
     commonPrint.log('IPC Connected${pid == null ? '' : ': $pid'}');
     final connection = TransportConnected(pid: pid, generation: ++_generation);
     _connection = connection;
+    _peer = peer;
     _state = DesktopTransportState.connected;
     _events.add(connection);
   }
@@ -386,6 +395,18 @@ final class IpcCoreTransport implements DesktopCoreTransport {
       );
     }
     server.send(message: frame);
+  }
+
+  @override
+  bool sendTo(List<int> frame, int generation) {
+    final server = _listener?.server;
+    final peer = _peer;
+    if (server == null ||
+        peer == null ||
+        _connection?.generation != generation) {
+      return false;
+    }
+    return server.sendTo(message: frame, connection: peer);
   }
 
   @override

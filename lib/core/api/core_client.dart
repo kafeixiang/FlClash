@@ -309,13 +309,14 @@ final class CoreClient {
     int? generation,
   }) {
     void deliver(List<int> frame) {
-      if (generation != null && _channel.generation != generation) {
+      if (generation == null) {
+        _channel.send(frame);
+      } else if (!_channel.sendTo(frame, generation)) {
         throw _unavailable(
           'Core connection $generation was replaced',
           'session_superseded',
         );
       }
-      _channel.send(frame);
     }
 
     final queued = _sendTail;

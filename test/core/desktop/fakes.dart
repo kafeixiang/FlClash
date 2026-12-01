@@ -183,6 +183,15 @@ final class FakeDesktopCoreTransport implements DesktopCoreTransport {
   }
 
   @override
+  bool sendTo(List<int> frame, int generation) {
+    if (_connection?.generation != generation) {
+      return false;
+    }
+    send(frame);
+    return true;
+  }
+
+  @override
   Future<void> close() {
     return _closeOperation ??= _close();
   }

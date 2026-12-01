@@ -71,6 +71,15 @@ class FakeFrameChannel implements FrameChannel {
   }
 
   @override
+  bool sendTo(List<int> frame, int generation) {
+    if (generation != _generation) {
+      return false;
+    }
+    send(frame);
+    return true;
+  }
+
+  @override
   Future<void> close() async {
     await _frames.close();
     await _events.close();

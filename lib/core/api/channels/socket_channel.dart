@@ -56,6 +56,10 @@ final class SocketFrameChannel implements FrameChannel {
   void send(List<int> frame) => transport.send(frame);
 
   @override
+  bool sendTo(List<int> frame, int generation) =>
+      transport.sendTo(frame, generation);
+
+  @override
   Future<void> close() async {
     await _subscription.cancel();
     await _events.close();
