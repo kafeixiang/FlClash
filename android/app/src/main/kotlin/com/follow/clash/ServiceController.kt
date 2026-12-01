@@ -52,16 +52,79 @@ object ServiceController {
     }
 }
 
+internal enum class BindingState { UNBOUND, BOUND, UNBINDING, UNBIND_FAILED }
+
+internal class BindingUnbinder(
+    private val postToMain: (() -> Unit) -> Boolean,
+    private val log: (String) -> Unit,
+) {
+    private val lock = Any()
+    private val pendingRetries = LinkedHashSet<Handle>()
+
+    internal inner class Handle(private val unbindPlatform: () -> Unit) {
+        private var state = BindingState.UNBOUND
+
+        val currentState: BindingState
+            get() = synchronized(lock) { state }
+
+        fun markBound() = synchronized(lock) { state = BindingState.BOUND }
+
+        fun requestUnbind() {
+            val shouldPost = synchronized(lock) {
+                if (state != BindingState.BOUND && state != BindingState.UNBIND_FAILED) return@synchronized false
+                state = BindingState.UNBINDING
+                true
+            }
+            if (!shouldPost) return
+            if (!postToMain(::runUnbind)) {
+                finishUnbind(IllegalStateException("Unable to post background service unbind"))
+            }
+        }
+
+        private fun runUnbind() {
+            finishUnbind(runCatching(unbindPlatform).exceptionOrNull())
+        }
+
+        private fun finishUnbind(error: Throwable?) {
+            synchronized(lock) {
+                if (state != BindingState.UNBINDING) return@synchronized
+                if (error == null || error is IllegalArgumentException) {
+                    state = BindingState.UNBOUND
+                    pendingRetries.remove(this)
+                } else {
+                    state = BindingState.UNBIND_FAILED
+                    pendingRetries.add(this)
+                }
+            }
+            if (error != null) log("Unable to unbind background service: $error")
+        }
+    }
+
+    fun create(unbindPlatform: () -> Unit): Handle = Handle(unbindPlatform)
+
+    fun retryPending() {
+        synchronized(lock) { pendingRetries.toList() }.forEach(Handle::requestUnbind)
+    }
+}
+
 private object AndroidServiceSystem : ServiceSystem {
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+    private val unbinder = BindingUnbinder(
+        postToMain = { action -> mainHandler.post(action) },
+        log = GlobalState::log,
+    )
+
     override suspend fun bind(mode: ServiceMode, onLost: (String) -> Unit): ServiceBinding {
+        unbinder.retryPending()
         val intent = when (mode) {
             ServiceMode.VPN -> VpnService::class.intent
             ServiceMode.PROXY -> ProxyService::class.intent
         }
-        return ManagedServiceBinding(intent, onLost).also { it.bind() }
+        return ManagedServiceBinding(intent, onLost, unbinder).also { it.bind() }
     }
 
     override fun stopServices() {
+        unbinder.retryPending()
         listOf(VpnService::class.intent, ProxyService::class.intent).forEach { intent ->
             runCatching { GlobalState.application.stopService(intent) }
                 .onFailure { error ->
@@ -78,21 +141,23 @@ private object AndroidServiceSystem : ServiceSystem {
 private class ManagedServiceBinding(
     private val intent: Intent,
     private val onDisconnected: (String) -> Unit,
+    unbinder: BindingUnbinder,
 ) : ServiceConnection, ServiceBinding {
     private val serviceState = MutableStateFlow<Result<ManagedService>?>(null)
-
-    @Volatile
-    private var isBound = false
+    private val unbindHandle = unbinder.create {
+        GlobalState.application.unbindService(this)
+    }
 
     suspend fun bind() {
         withContext(Dispatchers.Main.immediate) {
             serviceState.value = null
-            isBound = GlobalState.application.bindService(
+            val bound = GlobalState.application.bindService(
                 intent,
                 this@ManagedServiceBinding,
                 Context.BIND_AUTO_CREATE,
             )
-            check(isBound) { "bindService() failed" }
+            check(bound) { "bindService() failed" }
+            unbindHandle.markBound()
         }
     }
 
@@ -104,15 +169,7 @@ private class ManagedServiceBinding(
 
     override fun unbind() {
         serviceState.value = null
-        if (!isBound) return
-        isBound = false
-        Handler(Looper.getMainLooper()).post {
-            runCatching {
-                GlobalState.application.unbindService(this)
-            }.onFailure { error ->
-                GlobalState.log("Unable to unbind background service: $error")
-            }
-        }
+        unbindHandle.requestUnbind()
     }
 
     override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
