@@ -773,7 +773,9 @@ void main() {
         action.startCompleter = startCompleter;
 
         final firstStart = action.setRunning(true);
-        await Future<void>.delayed(Duration.zero);
+        while (action.transitions.isEmpty) {
+          await Future<void>.delayed(Duration.zero);
+        }
         final stop = action.setRunning(false);
         final latestStart = action.setRunning(true);
 
