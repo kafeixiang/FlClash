@@ -104,15 +104,13 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
     required this.transport,
     required this.launcherResolver,
     required this.greet,
-    this.helperDemand = _noHelperDemand,
+    required this.helperDemand,
     this.timeouts = const DesktopCoreTimeouts(),
     this.sessionIdFactory = createCoreSessionId,
     this.verifyPeerPid = false,
   }) {
     _transportEvents = transport.events.listen(_handleTransportEvent);
   }
-
-  static Object? _noHelperDemand() => null;
 
   DesktopCoreState get state => _state;
 
@@ -275,9 +273,7 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
     try {
       final launchEpoch = _revision;
       final demand = helperDemand();
-      final launcher = await launcherResolver.resolve(
-        helperRequired: demand != null,
-      );
+      final launcher = await launcherResolver.resolve(helperDemand: demand);
       if (!_wantsCore) {
         return;
       }

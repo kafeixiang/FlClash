@@ -659,7 +659,7 @@ void main() {
     await restart;
 
     expect(asks, 2);
-    expect(resolver.helperRequired, [false, true]);
+    expect(resolver.helperDemands, [null, same(demand)]);
     expect(lifecycle.session?.helperDemand, same(demand));
     await lifecycle.close();
   });

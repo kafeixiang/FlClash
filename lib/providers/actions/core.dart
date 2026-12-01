@@ -4,7 +4,7 @@ part of '../action.dart';
 class CoreAction extends _$CoreAction {
   CoreController get _core => ref.read(coreHandlerProvider);
 
-  _RestartRequest? _restart;
+  CoreRestart? _restart;
 
   @override
   void build() {}
@@ -124,48 +124,44 @@ class CoreAction extends _$CoreAction {
   }
 
   /// Completes with the final outcome of the restart this call joined.
-  Future<bool> restartCore() {
-    if (_restart case final running?) {
-      running.reapply();
-      return running.done.future;
-    }
-    return _runRestart(_RestartRequest(freshSince: _core.lifecycleRevision));
+  Future<bool> restartCore() =>
+      _joinRunning() ?? _runRestart(CoreRestart._(_core.lifecycleRevision));
+
+  Future<bool> _joinRestart() => _joinRunning() ?? Future.value(false);
+
+  Future<bool>? _joinRunning() {
+    final running = _restart;
+    running?._ask(const _Reapply());
+    return running?._done.future;
   }
 
-  Future<bool> _restartFor(_FreshSessionNeeded handoff) {
-    if (_restart case final running?) {
-      running.renew(handoff.since, handoff.grant);
-      return running.done.future;
+  Future<bool> _restartFor(int since, TunGrant grant) {
+    final running = _restart;
+    if (running == null) {
+      return _runRestart(CoreRestart._(since).._hold(grant));
     }
-    return _runRestart(
-      _RestartRequest(freshSince: handoff.since)..hold(handoff.grant),
-    );
+    running
+      .._ask(_Fresh(since))
+      .._hold(grant);
+    return running._done.future;
   }
 
-  Future<bool> _joinRestart() {
-    if (_restart case final running?) {
-      running.reapply();
-      return running.done.future;
-    }
-    return Future.value(false);
-  }
-
-  Future<bool> _runRestart(_RestartRequest request) {
+  Future<bool> _runRestart(CoreRestart request) {
     _restart = request;
     unawaited(_work(request));
-    return request.done.future;
+    return request._done.future;
   }
 
-  Future<void> _work(_RestartRequest request) async {
+  Future<void> _work(CoreRestart request) async {
     final setup = ref.read(setupActionProvider.notifier);
     var succeeded = false;
     try {
-      ref.read(coreStatusProvider.notifier).value = CoreStatus.connecting;
-      request.hold(
-        await setup.requestAdmin(ref.read(patchClashConfigProvider).tun.enable),
+      await setup.requestAdmin(
+        ref.read(patchClashConfigProvider).tun.enable,
+        onGrant: request._hold,
       );
-      for (var step = request.take(); step != null; step = request.take()) {
-        if (step.freshSince case final since?) {
+      for (var step = request._take(); step is! _Idle; step = request._take()) {
+        if (step case _Fresh(:final since)) {
           ref.read(coreStatusProvider.notifier).value = CoreStatus.connecting;
           final result = await restartLifecycle(since: since);
           if (!await _applyLifecycleResult(result, statusFirst: true)) {
@@ -173,63 +169,77 @@ class CoreAction extends _$CoreAction {
             break;
           }
         }
-        final result = await setup._applyAfterRestart();
-        if (result case _FreshSessionNeeded(:final since, :final grant)) {
-          request.renew(since, grant);
-        }
-        succeeded = result is _Applied;
+        succeeded = await setup._applyAfterRestart(request) is _Applied;
       }
     } catch (error, stackTrace) {
-      _finish(request, setup, false);
+      await _finish(request, setup, false);
       _markStopped(error);
-      request.done.completeError(error, stackTrace);
+      request._done.completeError(error, stackTrace);
       return;
     }
-    _finish(request, setup, succeeded);
-    request.done.complete(succeeded);
+    await _finish(request, setup, succeeded);
+    request._done.complete(succeeded);
   }
 
-  /// A restart that does not succeed takes back the grants it was for.
-  void _finish(_RestartRequest request, SetupAction setup, bool succeeded) {
+  /// A restart that does not succeed takes back the grants it held and ends
+  /// the run it began, before anyone hears of it.
+  Future<void> _finish(
+    CoreRestart request,
+    SetupAction setup,
+    bool succeeded,
+  ) async {
     _restart = null;
     if (!succeeded) {
       request._grants.forEach(setup._revokeTunGrant);
     }
+    if (request._run case final run?) {
+      await setup._endStart(run, succeeded);
+    }
   }
 }
 
-final class _RestartRequest {
-  final done = Completer<bool>();
+sealed class _RestartStep {
+  const _RestartStep();
+}
+
+final class _Idle extends _RestartStep {
+  const _Idle();
+}
+
+final class _Reapply extends _RestartStep {
+  const _Reapply();
+}
+
+final class _Fresh extends _RestartStep {
+  final int since;
+
+  const _Fresh(this.since);
+}
+
+final class CoreRestart {
+  final _done = Completer<bool>();
   final _grants = <TunGrant>[];
-  var _pending = true;
-  int? _freshSince;
+  _RestartStep _pending;
+  _RunRequest? _run;
 
-  _RestartRequest({required int freshSince}) : _freshSince = freshSince;
+  CoreRestart._(int freshSince) : _pending = _Fresh(freshSince);
 
-  void hold(TunGrant? grant) {
-    if (grant != null) {
-      _grants.add(grant);
-    }
+  void _hold(TunGrant grant) => _grants.add(grant);
+
+  /// A fresh session outranks a reapply; of two, the later ask stands.
+  void _ask(_RestartStep step) {
+    _pending = switch ((_pending, step)) {
+      (_Fresh(since: final held), _Fresh(:final since)) => _Fresh(
+        since > held ? since : held,
+      ),
+      (_Fresh(), _) => _pending,
+      _ => step,
+    };
   }
 
-  void reapply() => _pending = true;
-
-  /// A fresh session asked for at [since]; merged with one already pending,
-  /// the later ask stands.
-  void renew(int since, TunGrant grant) {
-    _pending = true;
-    final held = _freshSince;
-    _freshSince = held != null && held > since ? held : since;
-    hold(grant);
-  }
-
-  ({int? freshSince})? take() {
-    if (!_pending) {
-      return null;
-    }
-    final step = (freshSince: _freshSince);
-    _pending = false;
-    _freshSince = null;
+  _RestartStep _take() {
+    final step = _pending;
+    _pending = const _Idle();
     return step;
   }
 }

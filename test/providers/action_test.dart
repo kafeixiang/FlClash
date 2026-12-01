@@ -1121,6 +1121,7 @@ class _TestSetupAction extends SetupAction {
     bool silence = false,
     bool force = false,
     Future<void> Function()? preloadInvoke,
+    CoreRestart? restart,
   }) async {
     if (preloadInvoke != null) {
       setRunningCount++;
@@ -1175,6 +1176,7 @@ class _HandoffSetupAction extends _AuthorizationSetupAction {
     bool silence = false,
     bool force = false,
     Future<void> Function()? preloadInvoke,
+    CoreRestart? restart,
   }) async {
     final grant = await requestAdmin(
       ref.read(patchClashConfigProvider).tun.enable,
@@ -1227,6 +1229,7 @@ class _InitializingSetupAction extends _RaceSetupAction {
     bool silence = false,
     bool force = false,
     Future<void> Function()? preloadInvoke,
+    CoreRestart? restart,
   }) async {
     await _initializationCompleter.future;
     await preloadInvoke?.call();

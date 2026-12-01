@@ -598,15 +598,15 @@ void main() {
       awaitHelper: () => fail('a launch without TUN must not wait'),
     );
 
-    final resolved = await resolver.resolve();
+    final resolved = await resolver.resolve(helperDemand: null);
     expect(resolved, isA<FallbackCoreLauncher>());
     final fallback = resolved as FallbackCoreLauncher;
     expect(fallback.primary, same(helper));
     expect(fallback.fallback, same(direct));
     helperReadiness = HelperReadiness.notReady;
-    expect(await resolver.resolve(), same(direct));
+    expect(await resolver.resolve(helperDemand: null), same(direct));
     helperReadiness = HelperReadiness.manifestMissing;
-    expect(await resolver.resolve(), same(direct));
+    expect(await resolver.resolve(helperDemand: null), same(direct));
   });
 
   test('launcher resolver never probes Helper without one installed', () async {
@@ -627,7 +627,7 @@ void main() {
       },
     );
 
-    expect(await resolver.resolve(helperRequired: true), same(direct));
+    expect(await resolver.resolve(helperDemand: Object()), same(direct));
     expect(readyCalls, 0);
   });
 
@@ -645,7 +645,7 @@ void main() {
 
     var resolved = false;
     final resolving = resolver
-        .resolve(helperRequired: true)
+        .resolve(helperDemand: Object())
         .whenComplete(() => resolved = true);
     await pumpEventQueue();
     expect(resolved, isFalse, reason: 'a Helper still starting is waited for');

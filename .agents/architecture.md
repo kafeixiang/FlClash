@@ -41,7 +41,9 @@ Desktop core mode:
   error; failed means the server itself is gone. One `IpcCoreTransport` lives as long as the lifecycle: `open()` after
   a failure binds a new server, and `reset()` drops the server and with it the connected peer, which the server cannot
   drop on its own. Subscribers therefore never resubscribe, and a connection generation is never reused.
-  `connection` is the single answer to "which peer is connected now".
+  `connection` is the single answer to "which peer is connected now". A write for a given generation (`sendTo`)
+  carries the native id its connected event named, and the server refuses it unsent once another peer has taken
+  the outbox, though Dart has not yet seen that peer's events.
 - `lib/core/api/core_client.dart` owns request IDs, pending completers, subscriptions with credit and the cancel frame
   (`$/cancel`); it waits for a connection, applies per-call timeouts and fails all pending calls when the channel closes.
   `RpcCoreApi` maps it to the typed `CoreApi`; a frame channel is `SocketFrameChannel` (desktop) or, on Android,
@@ -258,23 +260,27 @@ callers must not try to reuse a closed platform implementation.
   the saved setting and `SetupAction._admitsTun(session)` together: an authorization, the negated flag, a session the
   grant holds for (a grant that needed a restart holds only for Cores launched after it, by `launchEpoch`), and, where
   the Helper grants TUN, a session the Helper runs. Full applies and patches both take the session first and write to
-  that connection only (`generation`, checked against the transport's own connection right before the frame goes
-  out; a replaced one fails `session_superseded` unsent). On desktop, with no session committed, nothing is written:
+  that connection only (`generation`, which the native outbox checks as it queues the frame; a replaced one fails
+  `session_superseded` unsent). On desktop, with no session committed, nothing is written:
   the config waits for a restart in progress, or fails when there is none. While it is set,
   `requestAdmin` passes without asking again, and the failure banner shows once, when it flips. Turning TUN off and on
   again does not clear it; a restart of the app retries. The copy says TUN is not used this run, never that the
   switch was turned off.
-- `restartCore()` coalesces overlapping callers behind one worker and one `_RestartRequest`; every caller waits for
-  its final result. After the lifecycle restart, the worker reapplies running state or the profile, rereading
-  `isStartProvider` on every pass, until no request is pending, so the newest start intent wins.
-- An apply or patch returns a `SetupResult`. One that made a grant the committed session cannot use returns
-  `_FreshSessionNeeded(grant, since)`, with the lifecycle revision taken right then. The worker's own apply hands
-  it straight back to the worker, which goes round for a fresh session; any other caller settles it once out of
-  the setup queue by joining the restart and waiting for its end. A restart carries the latest such revision, so a
-  stop or close issued since supersedes it. A restart that does not succeed takes back, before it reports, the grants
-  it held: the one its own authorization made and those handed to it, and no later one.
+- `restartCore()` coalesces overlapping callers behind one worker and one `CoreRestart`; every caller waits for its
+  final result. What is pending is one step: nothing, a reapply, or a fresh session asked for at a lifecycle
+  revision; a fresh session outranks a reapply, and of two the later ask stands, so a stop or close issued since
+  supersedes it. After the lifecycle restart, the worker reapplies running state or the profile, rereading
+  `isStartProvider` on every pass, until nothing is pending, so the newest start intent wins.
+- A grant is claimed in the step that publishes it (`requestAdmin`'s `onGrant`). One the committed session cannot use
+  asks the running restart, or a new one, for a fresh session there and then, and the apply or patch returns
+  `_FreshSessionNeeded`, which a caller out of the setup queue waits on and the restart's own apply leaves to the
+  worker. One the restart's own apply makes for a session that can use it is that restart's too. A restart that
+  does not succeed takes back the grants it holds before it reports, and no later one.
+- An initializing run lives until the one that began it ends it (`_endStart`, rollback included), and bootstrap's
+  `initStatus` waits for that. A restart applies the run under way or begins its own, which it ends before it
+  reports.
 - When the TUN is on and the Helper grants it (authorized this run, or its service registered: the unit file on
-  Linux, the service key on Windows), a launch waits for the Helper within `waitForHelperService`'s deadline. The
+  Linux, the service key on Windows unless it is disabled), a launch waits for the Helper within `waitForHelperService`'s deadline. The
   launch asks `SetupAction.helperDemand` once and its session keeps the answer: the grant, or the installed Helper. A
   session that needed the Helper and runs direct fails the TUN authorization the usual way and runs on without it,
   unless what it needed the Helper for has changed since.
@@ -2186,8 +2192,9 @@ UTF-8 bytes rather than a `String` so that decoding them stays off the UI isolat
 - `ipc/` implements the desktop socket server: `frame` (length-prefixed framing), `outbox` (the byte-bounded send
   queue), `access` (the private socket directory, socket mode, the Unix peer uid check, and the peer PID), and `server` (bind, the accept loop, and
   the read and write halves of a connection). Each `Server` runs a current-thread tokio runtime on an `ipc-server`
-  thread of its own and holds no global state, so I/O is event-driven on every platform and closing or dropping the
-  handle releases the socket. It serves one peer at a time; a second one waits in the backlog.
+  thread of its own, so I/O is event-driven on every platform and closing or dropping the handle releases the
+  socket. The only state servers share is the counter that names each accepted connection, so no id comes back
+  within the process. It serves one peer at a time; a second one waits in the backlog.
 - `script/` runs profile override scripts on QuickJS through `rquickjs`.
 - `editor/` backs `plugins/code_forge`: a `ropey` buffer that opens files and UTF-8 bytes and compares and copies its
   text itself, fold ranges and bracket matching, indent guides for the viewport, and completion words. `api/editor.rs` exposes the buffer as the opaque `RopeBridge`; the selection
@@ -2267,8 +2274,9 @@ UTF-8 bytes rather than a `String` so that decoding them stays off the UI isolat
 - `window/` drives the desktop window the Flutter view lives in, one submodule per platform (Win32 and DWM, AppKit
   through `objc2`, GTK through the `-sys` crates). See Desktop Window.
 
-`IpcServer.bind` resolves once the address is bound, `events()` attaches the one event stream, `send` only enqueues
-and is a synchronous call so frames keep the order they were sent in, and `close` joins the thread. A bridge function
+`IpcServer.bind` resolves once the address is bound, `events()` attaches the one event stream, `send` and `sendTo`
+only enqueue and are synchronous calls so frames keep the order they were sent in (`sendTo` checks the connection
+under the same lock that queues the frame), and `close` joins the thread. A bridge function
 that takes a `StreamSink` must not return an error: the generated Dart code drops that call's future, so an `Err`
 surfaces as an unhandled async error instead of reaching the caller. That is why binding is its own call and
 everything after it is reported as an event.

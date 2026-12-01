@@ -25,6 +25,10 @@ class _RunRequest {
   final _RunKind kind;
   var phase = _DispatchPhase.pending;
 
+  /// Completed by whoever began an initializing run, once its outcome and any
+  /// rollback are in.
+  final ended = Completer<void>();
+
   _RunRequest(this.kind);
 
   bool get running => kind != _RunKind.stop;
@@ -208,10 +212,14 @@ class SetupAction extends _$SetupAction {
 
   Future<bool> _run(_RunKind kind) {
     final request = _beginRun(kind);
-    return _trackRun(
-      request.running ? _start(request) : _stop(request),
-      initialize: request.initialize,
-    );
+    if (request.initialize) {
+      return _initialize(request);
+    }
+    final task = request.running ? _start(request) : _stop(request);
+    if (_initialRun != null && !ref.read(initProvider)) {
+      _initialRun = task.then<void>((_) {}, onError: (Object _) {});
+    }
+    return task;
   }
 
   _RunRequest _beginRun(_RunKind kind) {
@@ -219,33 +227,42 @@ class SetupAction extends _$SetupAction {
     _latestRunRequest = request;
     _resumeOnRestart = false;
     _setLocalRunning(request.running);
+    if (request.initialize) {
+      _initialRun = request.ended.future;
+    }
     return request;
   }
 
-  Future<T> _trackRun<T>(Future<T> task, {required bool initialize}) {
-    if (initialize || _initialRun != null && !ref.read(initProvider)) {
-      // The caller reports the outcome. Bootstrap waits for the transition to settle.
-      _initialRun = task.then<void>((_) {}, onError: (Object _) {});
+  Future<bool> _initialize(_RunRequest request) async {
+    var applied = false;
+    try {
+      applied = await _settleSetup(
+        await _initializeStep(request, force: !request.resume),
+      );
+    } catch (error) {
+      _reportStartFailure(request, error);
     }
-    return task;
+    return _endStart(request, applied);
   }
 
-  Future<bool> _start(_RunRequest request) async {
-    if (request.initialize) {
-      var applied = false;
-      try {
-        applied = await _settleSetup(
-          await runSetup(
-            force: !request.resume,
-            preloadInvoke: () => _startCoreRunning(request),
-          ),
-        );
-      } catch (error) {
-        _reportStartFailure(request, error);
-      }
-      return _endStart(request, applied);
-    }
+  Future<SetupResult> _initializeStep(
+    _RunRequest request, {
+    required bool force,
+    CoreRestart? restart,
+  }) {
+    return runSetup(
+      force: force,
+      preloadInvoke: () => _startCoreRunning(request),
+      restart: restart,
+    );
+  }
 
+  _RunRequest? get _openRun => switch (_latestRunRequest) {
+    final run? when run.initialize && !run.ended.isCompleted => run,
+    _ => null,
+  };
+
+  Future<bool> _start(_RunRequest request) async {
     try {
       await _startCoreRunning(request);
     } catch (_) {
@@ -269,8 +286,12 @@ class SetupAction extends _$SetupAction {
   }
 
   Future<bool> _endStart(_RunRequest request, bool applied) async {
-    if (!applied && _isCurrent(request)) {
-      await globalState.safeRun(() => setRunning(false));
+    try {
+      if (!applied && _isCurrent(request)) {
+        await globalState.safeRun(() => setRunning(false));
+      }
+    } finally {
+      request.ended.complete();
     }
     return applied;
   }
@@ -527,9 +548,12 @@ class SetupAction extends _$SetupAction {
   }
 
   Future<SetupResult> _patchConfig() async {
-    final (:session, :instead) = await _admit();
-    if (instead != null) {
-      return instead;
+    final DesktopCoreSession? session;
+    switch (await _admit(null)) {
+      case _Refused(:final result):
+        return result;
+      case _Admitted(session: final admitted):
+        session = admitted;
     }
     final sync = ref.read(coreStateSyncProvider);
     final token = sync.patchStarted();
@@ -671,12 +695,14 @@ class SetupAction extends _$SetupAction {
     bool silence = false,
     bool force = false,
     Future<void> Function()? preloadInvoke,
+    CoreRestart? restart,
   }) {
     return _setupScheduler.run(() {
       return _applier.apply(
         force: force,
         silence: silence,
         preloadInvoke: preloadInvoke,
+        restart: restart,
         onUpdated: () async {
           await ref.read(proxiesActionProvider.notifier).updateGroups();
           await ref.read(providersProvider.notifier).syncProviders();
@@ -690,48 +716,48 @@ class SetupAction extends _$SetupAction {
     return switch (result) {
       _Applied() => Future.value(true),
       _Failed() => Future.value(false),
-      _FreshSessionNeeded() =>
-        ref.read(coreActionProvider.notifier)._restartFor(result),
+      _FreshSessionNeeded(:final restarted) => restarted,
       _NoSession() => ref.read(coreActionProvider.notifier)._joinRestart(),
     };
   }
 
-  Future<SetupResult> _applyAfterRestart() async {
+  Future<SetupResult> _applyAfterRestart(CoreRestart restart) {
     if (!wantsRunning) {
-      return runSetup(force: true);
+      return runSetup(force: true, restart: restart);
     }
-    final request = _beginRun(_RunKind.initialize);
-    final result = await _trackRun(
-      runSetup(
-        force: true,
-        preloadInvoke: () => _startCoreRunning(request),
-      ).catchError((Object error) {
-        _reportStartFailure(request, error);
-        return SetupResult.failed;
-      }),
-      initialize: true,
-    );
-    if (result is _Failed || result is _NoSession) {
-      await _endStart(request, false);
-    }
-    return result;
+    final run = _openRun ?? (restart._run = _beginRun(_RunKind.initialize));
+    return _initializeStep(run, force: true, restart: restart).catchError((
+      Object error,
+    ) {
+      _reportStartFailure(run, error);
+      return SetupResult.failed;
+    });
   }
 
-  Future<_Admission> _admit() async {
-    final grant = await requestAdmin(
+  /// A grant is claimed as it is published: by [restart], or by a restart for
+  /// a fresh session when the Core that runs cannot use it.
+  Future<_Admission> _admit(CoreRestart? restart) async {
+    Future<bool>? restarted;
+    await requestAdmin(
       ref.read(patchClashConfigProvider).tun.enable,
+      onGrant: (grant) {
+        if (_admitsTun(_core.session)) {
+          restart?._hold(grant);
+        } else {
+          restarted = ref
+              .read(coreActionProvider.notifier)
+              ._restartFor(_core.lifecycleRevision, grant);
+        }
+      },
     );
+    if (restarted case final restarted?) {
+      return _Refused(_FreshSessionNeeded(restarted));
+    }
     final session = _core.session;
-    if (grant != null && !_admitsTun(session)) {
-      return (
-        session: session,
-        instead: _FreshSessionNeeded(grant, _core.lifecycleRevision),
-      );
-    }
     if (session == null && _core.bindsSessions) {
-      return (session: null, instead: const _NoSession());
+      return const _Refused(_NoSession());
     }
-    return (session: session, instead: null);
+    return _Admitted(session);
   }
 
   void _revokeTunGrant(TunGrant grant) {
@@ -847,7 +873,10 @@ class SetupAction extends _$SetupAction {
       !ref.read(tunDisabledThisRunProvider);
 
   @visibleForTesting
-  Future<TunGrant?> requestAdmin(bool enableTun) async {
+  Future<TunGrant?> requestAdmin(
+    bool enableTun, {
+    void Function(TunGrant grant)? onGrant,
+  }) async {
     if (!_tunWanted(enableTun) ||
         ref.read(authorizedTunEnableProvider) != TunAuthorizationState.none) {
       return null;
@@ -872,6 +901,7 @@ class SetupAction extends _$SetupAction {
         );
         _tunGrant = grant;
         authorizationNotifier.value = TunAuthorizationState.authorized;
+        onGrant?.call(grant);
         return grant;
       case AuthorizeCode.error || AuthorizeCode.insecureInstallDir:
         _failTunAuthorization(

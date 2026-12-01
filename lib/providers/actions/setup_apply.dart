@@ -15,19 +15,32 @@ final class _Failed extends SetupResult {
   const _Failed();
 }
 
-/// Holds for a Core launched after [since] only.
+/// [restarted] was joined as the grant was made.
 final class _FreshSessionNeeded extends SetupResult {
-  final TunGrant grant;
-  final int since;
+  final Future<bool> restarted;
 
-  const _FreshSessionNeeded(this.grant, this.since);
+  const _FreshSessionNeeded(this.restarted);
 }
 
 final class _NoSession extends SetupResult {
   const _NoSession();
 }
 
-typedef _Admission = ({DesktopCoreSession? session, SetupResult? instead});
+sealed class _Admission {
+  const _Admission();
+}
+
+final class _Admitted extends _Admission {
+  final DesktopCoreSession? session;
+
+  const _Admitted(this.session);
+}
+
+final class _Refused extends _Admission {
+  final SetupResult result;
+
+  const _Refused(this.result);
+}
 
 typedef _SetupInputs = (
   SetupState,
@@ -46,7 +59,7 @@ class _SetupConfigApplier {
   _SetupConfigApplier({
     required Ref Function() ref,
     required CoreController Function() core,
-    required Future<_Admission> Function() admit,
+    required Future<_Admission> Function(CoreRestart? restart) admit,
     required bool Function(DesktopCoreSession? session) admitsTun,
     required _BuildProfileFn buildProfile,
     required Profile? Function() recoverMissing,
@@ -59,7 +72,7 @@ class _SetupConfigApplier {
 
   final Ref Function() _readRef;
   final CoreController Function() _core;
-  final Future<_Admission> Function() _admit;
+  final Future<_Admission> Function(CoreRestart? restart) _admit;
   final bool Function(DesktopCoreSession? session) _admitsTun;
   final _BuildProfileFn _buildProfile;
   final Profile? Function() _recoverMissing;
@@ -274,12 +287,16 @@ class _SetupConfigApplier {
     bool silence = false,
     Future<void> Function()? preloadInvoke,
     FutureOr Function()? onUpdated,
+    CoreRestart? restart,
   }) async {
     final profile = await _refreshCurrentProfile();
     commonPrint.log('setup ===> ${profile?.realLabel}');
-    final (:session, :instead) = await _admit();
-    if (instead != null) {
-      return instead;
+    final DesktopCoreSession? session;
+    switch (await _admit(restart)) {
+      case _Refused(:final result):
+        return result;
+      case _Admitted(session: final admitted):
+        session = admitted;
     }
     final pushWatch = Stopwatch()..start();
     final realPatchConfig = effectivePatchConfig(

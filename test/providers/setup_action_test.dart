@@ -158,6 +158,7 @@ class TestSetupAction extends SetupAction {
     bool silence = false,
     bool force = false,
     Future<void> Function()? preloadInvoke,
+    CoreRestart? restart,
   }) async {
     applyProfileCalls++;
     appliedForce.add(force);
@@ -215,12 +216,23 @@ class _ScriptedGrantSetupAction extends SetupAction {
   bool get helperGrantsTun => helperGrants;
 
   bool installed = false;
+  DateTime? serviceStart;
+  final coreRunningCalls = <bool>[];
 
   @override
   bool get helperInstalled => installed;
 
   @override
   Future<AuthorizeCode> authorizeCore() => answers[authorizeCalls++]();
+
+  @override
+  Future<DateTime?> serviceStartTime() async => serviceStart;
+
+  @override
+  Future<ServiceRun?> sendServiceCommand(ServiceCommand command) async {
+    coreRunningCalls.add(command is RunServiceCommand);
+    return command.adopted;
+  }
 }
 
 /// Each launch commits what [onRestart] returns; a restart asked for before
@@ -4025,6 +4037,7 @@ void main() {
             ),
             coreHandlerProvider.overrideWithValue(mocks.controller),
             setupActionProvider.overrideWith(() => setupAction),
+            commonActionProvider.overrideWith(TestCommonAction.new),
             if (coreAction != null)
               coreActionProvider.overrideWith(() => coreAction),
           ],
@@ -4400,6 +4413,151 @@ void main() {
         expect(await restart, isFalse);
         expect(setupAction.authorizeCalls, 2);
         expect(authorization(scoped), TunAuthorizationState.authorized);
+      });
+
+      test('a grant made in a restart for the Helper Core it runs is taken '
+          'back when that apply fails', () async {
+        final setupAction = _ScriptedGrantSetupAction([
+          () async => AuthorizeCode.none,
+        ])..helperGrants = true;
+        final coreAction = _StubLifecycleCoreAction();
+        final restartGate = coreAction.restartGate = Completer<void>();
+        final scoped = scopedWith(setupAction, coreAction: coreAction);
+        coreAction.onRestart = () =>
+            session = _session(1, owner: CoreProcessOwner.helper);
+        when(() => _applied(api)).thenThrow(StateError('rejected'));
+
+        final restart = scoped.read(coreActionProvider.notifier).restartCore();
+        await pumpEventQueue();
+        setTun(scoped, enable: true);
+        restartGate.complete();
+
+        expect(await restart, isFalse);
+        expect(setupAction.authorizeCalls, 1);
+        expect(coreAction.lifecycleRestarts, 1);
+        expect(authorization(scoped), TunAuthorizationState.none);
+      });
+
+      test('a grant a patch makes while a restart runs joins that restart '
+          'the moment it is made, so a restart failing before the patch '
+          'settles takes it back and starts no other', () async {
+        final granted = Completer<AuthorizeCode>();
+        final setupAction = _ScriptedGrantSetupAction([() => granted.future]);
+        final coreAction = _StubLifecycleCoreAction()
+          ..restartError = StateError('launch failed');
+        final restartGate = coreAction.restartGate = Completer<void>();
+        final scoped = scopedWith(setupAction, coreAction: coreAction);
+        session = _session(1);
+        revision = 1;
+        scoped.listen(authorizedTunEnableProvider, (_, next) {
+          if (next == TunAuthorizationState.authorized) {
+            restartGate.complete();
+          }
+        });
+
+        final restart = scoped.read(coreActionProvider.notifier).restartCore();
+        await pumpEventQueue();
+        setTun(scoped, enable: true);
+        final patch = setupAction.updateConfig();
+        await pumpEventQueue();
+        granted.complete(AuthorizeCode.success);
+
+        await expectLater(restart, throwsA(isA<StateError>()));
+        await patch;
+        expect(coreAction.lifecycleRestarts, 1);
+        expect(authorization(scoped), TunAuthorizationState.none);
+        verifyNever(
+          () => api.patchConfig(any(), generation: any(named: 'generation')),
+        );
+      });
+
+      test('a run a restart resumes, whose own apply needs a fresh Core, '
+          'keeps bootstrap waiting through a launch that fails, until it is '
+          'rolled back', () async {
+        final setupAction = _ScriptedGrantSetupAction([
+          () async => AuthorizeCode.success,
+        ]);
+        final coreAction = _StubLifecycleCoreAction();
+        final firstLaunch = coreAction.restartGate = Completer<void>();
+        final scoped = scopedWith(setupAction, coreAction: coreAction);
+        coreAction.onRestart = () => revision > 1
+            ? throw StateError('launch failed')
+            : session = _session(revision);
+        when(() => _applied(api)).thenAnswer((_) async => const []);
+        setupAction.resumeOnRestart();
+
+        final restart = scoped.read(coreActionProvider.notifier).restartCore();
+        await pumpEventQueue();
+        setTun(scoped, enable: true);
+        final secondLaunch = coreAction.restartGate = Completer<void>();
+        firstLaunch.complete();
+        while (coreAction.lifecycleRestarts < 2) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        var initialized = false;
+        final initializing = setupAction.initStatus().then(
+          (_) => initialized = true,
+        );
+        await pumpEventQueue();
+        expect(coreAction.lifecycleRestarts, 2);
+        expect(scoped.read(isStartProvider), isTrue);
+        expect(initialized, isFalse);
+
+        secondLaunch.complete();
+        await expectLater(restart, throwsA(isA<StateError>()));
+        await initializing;
+
+        expect(scoped.read(isStartProvider), isFalse);
+        expect(authorization(scoped), TunAuthorizationState.none);
+      });
+
+      test('a run a restart begins for a running app is rolled back when '
+          'the restart fails', () async {
+        final setupAction = _ScriptedGrantSetupAction([]);
+        final coreAction = _StubLifecycleCoreAction();
+        final scoped = scopedWith(setupAction, coreAction: coreAction);
+        session = _session(1);
+        when(() => _applied(api)).thenAnswer((_) async => const []);
+        expect(await setupAction.setRunning(true, initialize: true), isTrue);
+        coreAction.onRestart = () => session = _session(2);
+        when(() => _applied(api)).thenThrow(StateError('rejected'));
+
+        expect(
+          await scoped.read(coreActionProvider.notifier).restartCore(),
+          isFalse,
+        );
+        expect(scoped.read(isStartProvider), isFalse);
+        expect(setupAction.coreRunningCalls.last, isFalse);
+      });
+
+      test('of two fresh sessions asked for while a restart runs, the later '
+          'ask decides whether a stop supersedes it', () async {
+        final setupAction = _ScriptedGrantSetupAction([
+          () async => AuthorizeCode.success,
+          () async => AuthorizeCode.success,
+        ]);
+        final coreAction = _StubLifecycleCoreAction();
+        final restartGate = coreAction.restartGate = Completer<void>();
+        final scoped = scopedWith(setupAction, coreAction: coreAction);
+        coreAction.onRestart = () => session = _session(revision);
+        when(() => _applied(api)).thenAnswer((_) async => const []);
+
+        final restart = scoped.read(coreActionProvider.notifier).restartCore();
+        await pumpEventQueue();
+        setTun(scoped, enable: true);
+        final first = setupAction.updateConfig();
+        await pumpEventQueue();
+        coreAction.haltedAt = ++revision;
+        scoped.read(authorizedTunEnableProvider.notifier).value =
+            TunAuthorizationState.none;
+        final second = setupAction.updateConfig();
+        await pumpEventQueue();
+        final secondAsk = revision;
+        restartGate.complete();
+        await Future.wait([first, second]);
+
+        expect(await restart, isTrue);
+        expect(coreAction.sinces, [0, secondAsk]);
       });
 
       test('a fresh session asked for before a stop is superseded by it, '
