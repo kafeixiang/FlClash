@@ -20,7 +20,13 @@ class _RunRequest {
 
   _RunRequest(this.kind, {required this.previousStartTime});
 
-  bool get running => kind != _RunKind.stop;
+  ServiceCommand get command => switch (kind) {
+    _RunKind.stop => ServiceCommand.stop,
+    _RunKind.restart => ServiceCommand.restart,
+    _ => ServiceCommand.start,
+  };
+
+  bool get running => command.running;
 
   bool get initialize => kind == _RunKind.initialize || kind == _RunKind.resume;
 
@@ -48,7 +54,9 @@ class SetupAction extends _$SetupAction {
   final _setupScheduler = SerialTaskScheduler();
   final _listenerScheduler = SerialTaskScheduler();
   _RunRequest? _latestRunRequest;
-  ({int revision, bool running})? _lastSent;
+  ({int revision, ServiceCommand command})? _lastSent;
+
+  ({int revision, Completer<bool> adopted})? _heldStop;
   Future<void>? _initialRun;
   var _resumeOnRestart = false;
   var _exiting = false;
@@ -166,6 +174,8 @@ class SetupAction extends _$SetupAction {
     }
     _resumeOnRestart = true;
     _latestRunRequest = null;
+    _heldStop?.adopted.complete(false);
+    _heldStop = null;
     _setLocalRunning(false);
     ref.read(runningVpnOptionsProvider.notifier).value = null;
   }
@@ -191,10 +201,6 @@ class SetupAction extends _$SetupAction {
     final request = _RunRequest(kind, previousStartTime: _runtime.startTime);
     _latestRunRequest = request;
     _resumeOnRestart = false;
-    if (kind == _RunKind.restart) {
-      _setLocalRunning(false);
-      _resetTraffic();
-    }
     _setLocalRunning(request.running);
     final task = request.running ? _start(request) : _stop(request);
     if (request.initialize || _initialRun != null && !ref.read(initProvider)) {
@@ -282,12 +288,11 @@ class SetupAction extends _$SetupAction {
       if (!_isCurrent(request) ||
           request.running && ref.read(suspendProvider) ||
           ref.read(safeModeProvider)) {
-        request.phase = _DispatchPhase.skipped;
+        _markDispatch(request, _DispatchPhase.skipped);
         return;
       }
       await _send(
-        request.running,
-        restart: request.kind == _RunKind.restart,
+        request.command,
         stillWanted: () => _isCurrent(request),
         dispatch: request,
       );
@@ -297,27 +302,31 @@ class SetupAction extends _$SetupAction {
   /// The one way a listener command goes out. [stillWanted] is asked again once the options are
   /// read, right before the send, because a newer request or an adopted stop may have come since.
   Future<void> _send(
-    bool running, {
-    bool restart = false,
+    ServiceCommand command, {
     required bool Function() stillWanted,
     _RunRequest? dispatch,
   }) async {
     final VpnOptions? vpnOptions;
     final Future<void> sending;
     try {
-      vpnOptions = running ? await ref.read(vpnOptionsProvider.future) : null;
+      vpnOptions = command.running
+          ? await ref.read(vpnOptionsProvider.future)
+          : null;
       if (!stillWanted()) {
-        dispatch?.phase = _DispatchPhase.skipped;
+        _markDispatch(dispatch, _DispatchPhase.skipped);
         return;
       }
-      sending = restart
-          ? _toCore((core) => core.restartListener(), running: true)
-          : setCoreRunning(running);
+      sending = sendServiceCommand(command, vpnOptions);
     } catch (_) {
-      dispatch?.phase = _DispatchPhase.failed;
+      _markDispatch(dispatch, _DispatchPhase.failed);
       rethrow;
     }
-    dispatch?.phase = _DispatchPhase.sent;
+    _markDispatch(dispatch, _DispatchPhase.sent);
+    if (command == ServiceCommand.restart) {
+      _setLocalRunning(false);
+      _setLocalRunning(true);
+      _resetTraffic();
+    }
     try {
       await sending;
     } catch (error) {
@@ -332,14 +341,37 @@ class SetupAction extends _$SetupAction {
     }
   }
 
-  /// The service stopped on its own for the command numbered [revision]. Only a run command
-  /// sent as the newest request's is taken; the stop is booked locally and sends nothing.
-  bool adoptServiceStop(int revision) {
+  /// The service stopped on its own for the command numbered [revision]. While the newest request
+  /// is still to be sent the report waits on it: sending supersedes the report, not sending takes it.
+  Future<bool> adoptServiceStop(int revision) {
+    if (_latestRunRequest?.phase != _DispatchPhase.pending) {
+      return Future.value(_adoptStop(revision));
+    }
+    _heldStop?.adopted.complete(false);
+    final held = (revision: revision, adopted: Completer<bool>());
+    _heldStop = held;
+    return held.adopted.future;
+  }
+
+  void _markDispatch(_RunRequest? request, _DispatchPhase phase) {
+    if (request == null) {
+      return;
+    }
+    request.phase = phase;
+    final held = _heldStop;
+    if (held == null || !_isCurrent(request)) {
+      return;
+    }
+    _heldStop = null;
+    held.adopted.complete(
+      phase != _DispatchPhase.sent && _adoptStop(held.revision),
+    );
+  }
+
+  /// Only a run command sent as the newest request's is taken; the stop is booked locally.
+  bool _adoptStop(int revision) {
     final sent = _lastSent;
-    if (sent == null ||
-        sent.revision != revision ||
-        !sent.running ||
-        _latestRunRequest?.phase == _DispatchPhase.pending) {
+    if (sent == null || sent.revision != revision || !sent.command.running) {
       return false;
     }
     _lastSent = null;
@@ -373,7 +405,10 @@ class SetupAction extends _$SetupAction {
           return;
         }
         try {
-          await _send(!suspended, stillWanted: stillWanted);
+          await _send(
+            suspended ? ServiceCommand.stop : ServiceCommand.start,
+            stillWanted: stillWanted,
+          );
         } catch (error) {
           if (!_isUnanswered(error)) {
             rethrow;
@@ -394,8 +429,9 @@ class SetupAction extends _$SetupAction {
     if (!_isCurrent(request)) {
       return;
     }
-    _runtime.restoreStartTime(request.previousStartTime);
-    _setLocalRunning(!request.running);
+    final previous = request.previousStartTime;
+    _runtime.restoreStartTime(previous);
+    _setLocalRunning(previous != null);
   }
 
   bool _isCurrent(_RunRequest request) => identical(_latestRunRequest, request);
@@ -406,19 +442,11 @@ class SetupAction extends _$SetupAction {
   }
 
   @protected
-  Future<void> setCoreRunning(bool running) => _toCore(
-    (core) => running ? core.startListener() : core.stopListener(),
-    running: running,
-  );
-
-  Future<void> _toCore(
-    Future<void> Function(CoreController core) send, {
-    required bool running,
-  }) {
+  Future<void> sendServiceCommand(ServiceCommand command, VpnOptions? options) {
     final core = _core;
-    final sending = send(core);
+    final sending = core.sendServiceCommand(command, options);
     if (core.serviceCommandRevision case final revision?) {
-      _lastSent = (revision: revision, running: running);
+      _lastSent = (revision: revision, command: command);
     }
     return sending;
   }

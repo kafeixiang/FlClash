@@ -9,6 +9,7 @@ import android.net.VpnService
 import android.os.Build
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import com.follow.clash.VpnConsentRequest
 import com.follow.clash.common.PendingCallback
 import com.follow.clash.packages.PackageResolver
 
@@ -18,18 +19,19 @@ internal class AppPermissionBridge(
     private val currentActivity: () -> Activity?,
     private val onMainThread: (() -> Unit) -> Unit,
 ) {
-    private val vpnConsent = VpnConsent(
-        needsConsent = { VpnService.prepare(application) != null },
-        launch = {
-            val intent = VpnService.prepare(application)
-            val activity = currentActivity()
-            if (intent != null && activity != null) {
+    private val vpnConsent = VpnConsent {
+        val intent = VpnService.prepare(application)
+        val activity = currentActivity()
+        when {
+            intent == null -> VpnPreparation.GRANTED
+            activity == null -> VpnPreparation.UNAVAILABLE
+            else -> {
                 @Suppress("DEPRECATION")
                 activity.startActivityForResult(intent, VPN_PERMISSION_REQUEST_CODE)
+                VpnPreparation.SHOWN
             }
-            intent != null && activity != null
-        },
-    )
+        }
+    }
 
     private val requestNotificationCallback = PendingCallback<Boolean>()
 
@@ -116,14 +118,8 @@ internal class AppPermissionBridge(
         )
     }
 
-    fun prepareVpn(needPrepare: Boolean, callback: (Boolean) -> Unit) = onMainThread {
-        vpnConsent.request(needPrepare, callback)
-    }
-
-    // Posted rather than run where the cancellation lands, so it stays ordered
-    // behind the prepareVpn that installed the callback it is cancelling.
-    fun cancelVpnPreparation(callback: (Boolean) -> Unit) = onMainThread {
-        vpnConsent.cancel(callback)
+    fun prepareVpn(request: VpnConsentRequest) = onMainThread {
+        vpnConsent.request(request)
     }
 
     fun cancelAll() {

@@ -43,7 +43,18 @@ val QuickAction.quickIntent: Intent
 val BroadcastAction.action: String
     get() = "${GlobalState.application.packageName}.intent.action.${this.name}"
 
-const val EXTRA_SERVICE_INSTANCE = "service_instance"
+private const val EXTRA_RUN_GENERATION = "run_generation"
+private const val EXTRA_RUN_SERIAL = "run_serial"
+
+fun Intent.putRunId(run: RunId): Intent =
+    putExtra(EXTRA_RUN_GENERATION, run.generation).putExtra(EXTRA_RUN_SERIAL, run.serial)
+
+fun Intent.runId(): RunId? =
+    if (hasExtra(EXTRA_RUN_GENERATION) && hasExtra(EXTRA_RUN_SERIAL)) {
+        RunId(getLongExtra(EXTRA_RUN_GENERATION, 0L), getLongExtra(EXTRA_RUN_SERIAL, 0L))
+    } else {
+        null
+    }
 
 fun BroadcastAction.sendBroadcast(extras: Intent.() -> Unit = {}) {
     val broadcastAction = action

@@ -8,17 +8,9 @@ import com.follow.clash.plugins.ServicePlugin
 import com.follow.clash.plugins.TilePlugin
 import com.follow.clash.service.ServiceConfig
 import com.follow.clash.service.models.NotificationParams
-import com.follow.clash.service.models.VpnOptions
 import io.flutter.embedding.engine.FlutterEngine
 import kotlinx.coroutines.CoroutineScope
-
-internal data class ServiceRuntime(
-    val vpn: Boolean,
-    val startedAtMillis: Long,
-    val satisfiedBy: RunRequest,
-) {
-    fun serves(options: VpnOptions): Boolean = vpn == options.enable
-}
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The machine owns the arbitration and the transitions; this is only the part that cannot run on a
@@ -26,9 +18,7 @@ internal data class ServiceRuntime(
  */
 internal interface ServiceStateHost {
     val scope: CoroutineScope
-    val runtime: ServiceRuntime?
-
-    val instance: Long?
+    val runner: ServiceRunner
     val homeDirPath: String
     val sdkInt: Int
 
@@ -51,17 +41,6 @@ internal interface ServiceStateHost {
     fun notifyStopped(failure: StartFailure? = null)
 
     suspend fun quickSetup(initParams: String, setupParams: String): Result<String>
-
-    /** [admits] is asked before the service starts and again at the commit. */
-    suspend fun startService(
-        options: VpnOptions,
-        request: RunRequest,
-        admits: () -> Boolean,
-    ): Boolean
-
-    suspend fun adopt(request: RunRequest): Boolean
-
-    suspend fun stopService()
 }
 
 internal fun interface TileGateway {
@@ -73,9 +52,19 @@ internal interface AppGateway {
 
     fun requestLocalNetworkPermission(callback: (Boolean) -> Unit)
 
-    fun prepareVpn(enable: Boolean, callback: (Boolean) -> Unit)
+    fun prepareVpn(request: VpnConsentRequest)
+}
 
-    fun cancelVpnPreparation(callback: (Boolean) -> Unit)
+/** One start's wait for VPN consent. It settles once; the main thread shows no dialog for it after. */
+internal class VpnConsentRequest(private val answer: (Boolean) -> Unit) {
+    private val settled = AtomicBoolean()
+
+    val isLive: Boolean
+        get() = !settled.get()
+
+    fun settle(granted: Boolean) {
+        if (settled.compareAndSet(false, true)) answer(granted)
+    }
 }
 
 internal object AndroidServiceStateHost : ServiceStateHost {
@@ -85,11 +74,8 @@ internal object AndroidServiceStateHost : ServiceStateHost {
     override val scope: CoroutineScope
         get() = GlobalState
 
-    override val runtime: ServiceRuntime?
-        get() = ServiceController.runtime
-
-    override val instance: Long?
-        get() = ServiceController.instance
+    override val runner: ServiceRunner
+        get() = ServiceController.runner
 
     override val homeDirPath: String
         get() = GlobalState.application.filesDir.path
@@ -133,11 +119,7 @@ internal object AndroidServiceStateHost : ServiceStateHost {
             override fun requestLocalNetworkPermission(callback: (Boolean) -> Unit) =
                 plugin.requestLocalNetworkPermission(callback)
 
-            override fun prepareVpn(enable: Boolean, callback: (Boolean) -> Unit) =
-                plugin.prepareVpn(enable, callback)
-
-            override fun cancelVpnPreparation(callback: (Boolean) -> Unit) =
-                plugin.cancelVpnPreparation(callback)
+            override fun prepareVpn(request: VpnConsentRequest) = plugin.prepareVpn(request)
         }
     }
 
@@ -147,14 +129,4 @@ internal object AndroidServiceStateHost : ServiceStateHost {
 
     override suspend fun quickSetup(initParams: String, setupParams: String): Result<String> =
         ServiceController.quickSetup(initParams, setupParams)
-
-    override suspend fun startService(
-        options: VpnOptions,
-        request: RunRequest,
-        admits: () -> Boolean,
-    ): Boolean = ServiceController.start(options, request, admits)
-
-    override suspend fun adopt(request: RunRequest): Boolean = ServiceController.adopt(request)
-
-    override suspend fun stopService() = ServiceController.stop()
 }

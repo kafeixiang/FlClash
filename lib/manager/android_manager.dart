@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
@@ -72,13 +74,20 @@ class _AndroidContainerState extends ConsumerState<AndroidManager>
 
   @override
   void onServiceStopped(int revision, [ServiceStartFailure? failure]) {
-    final adopted = ref
+    unawaited(_adoptServiceStop(revision, failure));
+    super.onServiceStopped(revision, failure);
+  }
+
+  Future<void> _adoptServiceStop(
+    int revision,
+    ServiceStartFailure? failure,
+  ) async {
+    final adopted = await ref
         .read(setupActionProvider.notifier)
         .adoptServiceStop(revision);
     if (adopted && failure != null) {
       dialogs.showBanner(failure.label, level: BannerLevel.error);
     }
-    super.onServiceStopped(revision, failure);
   }
 
   @override

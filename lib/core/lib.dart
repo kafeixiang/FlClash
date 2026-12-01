@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/service.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
@@ -204,21 +205,14 @@ class CoreLib extends CoreBackend {
 
   // The service opens and closes the Core's listeners itself and reports a run
   // that ends, so the Core is not asked to.
-  @override
-  Future<void> startListener() async {
-    if (!await _service!.start()) {
-      throw const CoreMethodException(
+  Future<void> sendServiceCommand(
+    ServiceCommand command,
+    VpnOptions? options,
+  ) async {
+    if (!await _service!.send(command, options)) {
+      throw CoreMethodException(
         code: 'service_refused',
-        message: 'The Android service did not start',
-      );
-    }
-  }
-
-  Future<void> restartListener() async {
-    if (!await _service!.restart()) {
-      throw const CoreMethodException(
-        code: 'service_refused',
-        message: 'The Android service did not restart',
+        message: 'The Android service refused to ${command.name}',
       );
     }
   }
@@ -227,14 +221,11 @@ class CoreLib extends CoreBackend {
   int get serviceCommandRevision => _service!.commandRevision;
 
   @override
-  Future<void> stopListener() async {
-    if (!await _service!.stop()) {
-      throw const CoreMethodException(
-        code: 'service_refused',
-        message: 'The Android service did not stop',
-      );
-    }
-  }
+  Future<void> startListener() =>
+      throw UnsupportedError('The Android service starts with its options');
+
+  @override
+  Future<void> stopListener() => sendServiceCommand(ServiceCommand.stop, null);
 }
 
 CoreLib? get coreLib => system.isAndroid ? CoreLib() : null;

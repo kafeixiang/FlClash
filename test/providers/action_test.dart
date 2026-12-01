@@ -5,6 +5,7 @@ import 'package:fl_clash/common/app_localizations.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/plugins/service.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
@@ -1184,7 +1185,11 @@ class _RaceSetupAction extends SetupAction {
   }
 
   @override
-  Future<bool> setCoreRunning(bool running) async {
+  Future<bool> sendServiceCommand(
+    ServiceCommand command,
+    VpnOptions? options,
+  ) async {
+    final running = command.running;
     transitions.add(running);
     return running
         ? await startCompleter?.future ?? true

@@ -7,9 +7,9 @@ import android.os.Handler
 import android.os.Looper
 import com.follow.clash.common.BroadcastAction
 import com.follow.clash.common.BroadcastLease
-import com.follow.clash.common.EXTRA_SERVICE_INSTANCE
 import com.follow.clash.common.GlobalState
 import com.follow.clash.common.action
+import com.follow.clash.common.runId
 import kotlinx.coroutines.launch
 
 class ServiceBroadcastReceiver : BroadcastReceiver() {
@@ -37,9 +37,7 @@ class ServiceBroadcastReceiver : BroadcastReceiver() {
         when (action) {
             BroadcastAction.VPN_START_REQUESTED.action -> ServiceState.handleStartAction()
 
-            BroadcastAction.VPN_REVOKED.action -> ServiceState.handleVpnRevokeAction(
-                intent.getLongExtra(EXTRA_SERVICE_INSTANCE, 0L),
-            )
+            BroadcastAction.VPN_REVOKED.action -> intent.runId()?.let { ServiceState.handleRevoke(it) }
         }
     }
 

@@ -14,6 +14,7 @@ import androidx.core.view.OnApplyWindowInsetsListener
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.follow.clash.SystemCaStore
+import com.follow.clash.VpnConsentRequest
 import com.follow.clash.common.Components
 import com.follow.clash.common.GlobalState
 import com.follow.clash.common.registerReceiverCompat
@@ -279,11 +280,7 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
     fun requestLocalNetworkPermission(callback: (Boolean) -> Unit) =
         permissions.requestLocalNetworkPermission(callback)
 
-    fun prepareVpn(needPrepare: Boolean, callback: (Boolean) -> Unit) =
-        permissions.prepareVpn(needPrepare, callback)
-
-    fun cancelVpnPreparation(callback: (Boolean) -> Unit) =
-        permissions.cancelVpnPreparation(callback)
+    internal fun prepareVpn(request: VpnConsentRequest) = permissions.prepareVpn(request)
 
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

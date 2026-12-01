@@ -35,7 +35,11 @@ class _ListenerHandoffFailureSetupAction extends SetupAction {
   final List<bool> coreRunningCalls = [];
 
   @override
-  Future<void> setCoreRunning(bool running) async {
+  Future<void> sendServiceCommand(
+    ServiceCommand command,
+    VpnOptions? options,
+  ) async {
+    final running = command.running;
     coreRunningCalls.add(running);
     if (running) {
       throw StateError('listener handoff failed');
@@ -47,7 +51,11 @@ class _MessageFailureSetupAction extends SetupAction {
   final List<bool> coreRunningCalls = [];
 
   @override
-  Future<void> setCoreRunning(bool running) async {
+  Future<void> sendServiceCommand(
+    ServiceCommand command,
+    VpnOptions? options,
+  ) async {
+    final running = command.running;
     coreRunningCalls.add(running);
   }
 }
@@ -109,9 +117,13 @@ class TestSetupAction extends SetupAction {
   }
 
   @override
-  Future<void> setCoreRunning(bool running) async {
+  Future<void> sendServiceCommand(
+    ServiceCommand command,
+    VpnOptions? options,
+  ) async {
+    final running = command.running;
     if (realCore) {
-      return super.setCoreRunning(running);
+      return super.sendServiceCommand(command, options);
     }
     coreRunningCalls.add(running);
     if (blockCoreCalls) {
@@ -173,7 +185,7 @@ class _AdoptingListener with ServiceListener {
 
   @override
   void onServiceStopped(int revision, [ServiceStartFailure? failure]) {
-    adoptions.add(setup.adoptServiceStop(revision));
+    unawaited(setup.adoptServiceStop(revision).then(adoptions.add));
   }
 }
 
@@ -883,7 +895,8 @@ void main() {
 
     List<String> methods() => commands.map((call) => call.method).toList();
 
-    int revisionOf(int index) => commands[index].arguments as int;
+    int revisionOf(int index) =>
+        (commands[index].arguments as Map)['revision'] as int;
 
     Future<void> reportStopped(int revision) => messenger.handlePlatformMessage(
       serviceChannel.name,
@@ -955,11 +968,15 @@ void main() {
     test('a restart is one service command', () async {
       final setup = container.read(setupActionProvider.notifier);
       await setup.setRunning(true);
+      final resets = action.trafficResets;
 
       await setup.restartVpn();
 
       expect(methods(), ['start', 'restart']);
       expect(revisionOf(1), greaterThan(revisionOf(0)));
+      final sent = (commands[1].arguments as Map)['options'] as String;
+      expect(VpnOptions.fromJson(json.decode(sent)), defaultVpnOptions);
+      expect(action.trafficResets, resets + 1);
       expect(container.read(isStartProvider), isTrue);
       expect(container.read(runningVpnOptionsProvider), defaultVpnOptions);
     });
@@ -1040,6 +1057,48 @@ void main() {
 
         expect(adoptions, [true]);
         expect(methods(), ['start']);
+      },
+    );
+
+    // Barrier: the report arrives while the next start waits on its options; then it fails.
+    test(
+      'a report held for an unsent start is taken when that start fails',
+      () async {
+        final setup = container.read(setupActionProvider.notifier);
+        await setup.setRunning(true);
+        holdOptions();
+
+        final starting = setup.setRunning(true);
+        await settle();
+        await reportStopped(revisionOf(0));
+        expect(adoptions, isEmpty);
+        optionsGate!.completeError(StateError('options unreadable'));
+        await expectLater(starting, throwsStateError);
+        await settle();
+
+        expect(adoptions, [true]);
+        expect(methods(), ['start']);
+        expect(container.read(isStartProvider), isFalse);
+      },
+    );
+
+    // Barrier: the restart fails before sending; the old run was never told anything.
+    test(
+      'a restart that fails before it is sent keeps the old run and its counters',
+      () async {
+        final setup = container.read(setupActionProvider.notifier);
+        await setup.setRunning(true);
+        final resets = action.trafficResets;
+        holdOptions();
+
+        final restarting = setup.restartVpn();
+        await settle();
+        optionsGate!.completeError(StateError('options unreadable'));
+        await expectLater(restarting, throwsStateError);
+
+        expect(methods(), ['start']);
+        expect(container.read(isStartProvider), isTrue);
+        expect(action.trafficResets, resets);
       },
     );
 

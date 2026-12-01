@@ -3,24 +3,25 @@ package com.follow.clash.service
 import android.app.Service
 import android.content.ComponentCallbacks2
 import com.follow.clash.common.BroadcastAction
-import com.follow.clash.common.EXTRA_SERVICE_INSTANCE
 import com.follow.clash.common.GlobalState
+import com.follow.clash.common.RunId
+import com.follow.clash.common.putRunId
 import com.follow.clash.common.sendBroadcast
 import com.follow.clash.core.Core
+import com.follow.clash.service.models.VpnOptions
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
+/** A bound service; the app's controller numbers each run and commits it through [commit]. */
 interface ManagedService {
-    /** Brings the service up as [instance], the run the app's controller is establishing. */
-    fun start(instance: Long)
+    fun start(run: RunId, options: VpnOptions)
+
+    /** Runs [block] only while [run] still holds the service; see [ManagedRuns]. */
+    fun <T> commit(run: RunId, block: () -> T): T?
+
+    fun isRunning(run: RunId): Boolean
 
     fun stop()
-
-    /**
-     * Runs [commit] only while [instance] still runs, under the lock its stop takes, so a revoke
-     * either lands before the commit and refuses it or after it and finds the run committed.
-     */
-    fun <T> commitWhileRunning(instance: Long, commit: () -> T): T?
 }
 
 internal fun Service.notifyVpnStartRequested() {
@@ -28,11 +29,9 @@ internal fun Service.notifyVpnStartRequested() {
     BroadcastAction.VPN_START_REQUESTED.sendBroadcast()
 }
 
-internal fun Service.notifyVpnRevoked(instance: Long) {
+internal fun Service.notifyVpnRevoked(run: RunId) {
     GlobalState.log("VPN permission revoked")
-    BroadcastAction.VPN_REVOKED.sendBroadcast {
-        putExtra(EXTRA_SERVICE_INSTANCE, instance)
-    }
+    BroadcastAction.VPN_REVOKED.sendBroadcast { putRunId(run) }
 }
 
 // Memory callbacks run on the main thread, and a Core call can wait there for a

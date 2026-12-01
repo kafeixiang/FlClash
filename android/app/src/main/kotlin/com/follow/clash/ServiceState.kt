@@ -1,6 +1,8 @@
 package com.follow.clash
 
+import com.follow.clash.common.RunId
 import com.follow.clash.models.SharedState
+import com.follow.clash.service.models.VpnOptions
 import io.flutter.embedding.engine.FlutterEngine
 import kotlinx.coroutines.Deferred
 
@@ -24,20 +26,22 @@ object ServiceState {
 
     suspend fun handleStopAction() = machine.handleStopAction()
 
-    suspend fun handleVpnRevokeAction(instance: Long) = machine.handleVpnRevokeAction(instance)
+    suspend fun handleRevoke(run: RunId) = machine.handleRevoke(run)
 
     suspend fun awaitRunTime(): Long = machine.awaitRunTime()
 
-    fun requestStart(): Deferred<Boolean> = machine.requestStart()
+    fun requestStart(options: VpnOptions): Deferred<Boolean> = machine.requestStart(options)
 
-    fun requestRestart(): Deferred<Boolean> = machine.requestRestart()
+    fun requestRestart(options: VpnOptions): Deferred<Boolean> = machine.requestRestart(options)
 
     fun requestStop(): Deferred<Boolean> = machine.requestStop()
 
     fun claimSharedState(): Long = machine.claimSharedState()
 
-    fun syncSharedState(revision: Long, state: SharedState?) =
-        machine.syncSharedState(revision, state)
+    fun applySharedState(revision: Long, state: SharedState) =
+        machine.applySharedState(revision, state)
+
+    fun rejectSharedState(revision: Long) = machine.rejectSharedState(revision)
 
     internal suspend fun handleServiceLost(token: RunRequest) = machine.handleServiceLost(token)
 }

@@ -11,6 +11,7 @@ import android.os.ParcelFileDescriptor
 import androidx.core.content.getSystemService
 import com.follow.clash.common.AccessControlMode
 import com.follow.clash.common.GlobalState
+import com.follow.clash.common.RunId
 import com.follow.clash.common.R as CommonR
 import com.follow.clash.core.Core
 import com.follow.clash.core.TunOptions
@@ -25,16 +26,14 @@ import java.net.InetSocketAddress
 import java.util.concurrent.ConcurrentHashMap
 import android.net.VpnService as SystemVpnService
 
-class VpnService : SystemVpnService(), ManagedService {
+class VpnService : SystemVpnService(), ManagedService, RunResources {
     private val modules = ServiceModules(this)
+    private val runs = ManagedRuns(this)
     private val binder = LocalBinder()
-    private val tunLock = Any()
-    private var tunRunning = false
-    private var runningInstance: Long? = null
 
     override fun onDestroy() {
         try {
-            cleanup()
+            runs.end()
         } finally {
             super.onDestroy()
         }
@@ -114,12 +113,15 @@ class VpnService : SystemVpnService(), ManagedService {
     }
 
     override fun onRevoke() {
-        val revoked = synchronized(tunLock) { runningInstance }
-        stop()
+        val revoked = try {
+            runs.end()
+        } finally {
+            stopSelf()
+        }
         revoked?.let(::notifyVpnRevoked)
     }
 
-    private fun handleStart(options: VpnOptions, instance: Long) {
+    override fun openTunnel(options: VpnOptions): Tunnel {
         val fd = with(Builder()) {
             addAddressAndRoutes(options)
             addDnsServers(options)
@@ -146,23 +148,13 @@ class VpnService : SystemVpnService(), ManagedService {
             establish()?.detachFd()
                 ?: error("VPN establishment was rejected by the system")
         }
-        synchronized(tunLock) {
-            if (runningInstance != instance) {
-                ParcelFileDescriptor.adoptFd(fd).close()
-                error("The VPN was stopped while it was being established")
-            }
-            tunRunning = true
-            try {
-                // A Core that fails to take the descriptor leaves the system
-                // routes pointing at an interface nothing reads, and it no
-                // longer keeps its own sockets out of them: every connection
-                // then hangs until it times out. Tear the VPN down instead of
-                // reporting a start that only looks successful.
+        return object : Tunnel {
+            override fun attach() {
                 Core.startTun(
                     fd = fd,
-                    protect = this::protect,
-                    resolveUid = this::resolveUid,
-                    resolvePackage = this::resolvePackage,
+                    protect = this@VpnService::protect,
+                    resolveUid = this@VpnService::resolveUid,
+                    resolvePackage = this@VpnService::resolvePackage,
                     options = TunOptions(
                         mtu = options.tunMtu,
                         address = options.tunAddress,
@@ -170,9 +162,12 @@ class VpnService : SystemVpnService(), ManagedService {
                         congestionController = options.congestionController,
                     ),
                 )
-            } catch (error: Exception) {
-                stopTunLocked()
-                throw error
+            }
+
+            override fun discard() = ParcelFileDescriptor.adoptFd(fd).close()
+
+            override fun detach() {
+                Core.stopTun()
             }
         }
     }
@@ -256,50 +251,23 @@ class VpnService : SystemVpnService(), ManagedService {
         }
     }
 
-    override fun start(instance: Long) {
-        synchronized(tunLock) { runningInstance = instance }
-        try {
-            modules.start()
-            handleStart(
-                requireNotNull(ServiceConfig.vpnOptions) { "VPN options are missing" },
-                instance,
-            )
-        } catch (error: Exception) {
-            stop()
-            throw error
-        }
-    }
+    override fun start(run: RunId, options: VpnOptions) = runs.start(run, options)
 
-    override fun <T> commitWhileRunning(instance: Long, commit: () -> T): T? =
-        synchronized(tunLock) { if (runningInstance == instance) commit() else null }
+    override fun <T> commit(run: RunId, block: () -> T): T? = runs.commit(run, block)
+
+    override fun isRunning(run: RunId): Boolean = runs.isRunning(run)
 
     override fun stop() {
-        synchronized(tunLock) { runningInstance = null }
         try {
-            cleanup()
+            runs.end()
         } finally {
             stopSelf()
         }
     }
 
-    private fun cleanup() {
-        try {
-            modules.stop()
-        } finally {
-            stopTun()
-        }
-    }
+    override fun startModules() = modules.start()
 
-    private fun stopTun() = synchronized(tunLock) {
-        stopTunLocked()
-    }
-
-    private fun stopTunLocked() {
-        if (tunRunning) {
-            Core.stopTun()
-            tunRunning = false
-        }
-    }
+    override fun stopModules() = modules.stop()
 
     companion object {
         // mihomo's own TUN default: 198.18.0.0/15 is benchmarking space no LAN

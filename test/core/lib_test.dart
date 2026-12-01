@@ -85,15 +85,9 @@ class _FakeService implements Service {
   }
 
   @override
-  Future<bool> start() async {
-    _record('start');
-    return startResult;
-  }
-
-  @override
-  Future<bool> stop() async {
-    _record('stop');
-    return stopResult;
+  Future<bool> send(ServiceCommand command, VpnOptions? options) async {
+    _record(command.name);
+    return command == ServiceCommand.stop ? stopResult : startResult;
   }
 
   @override
@@ -395,16 +389,17 @@ void main() {
   });
 
   group('listeners', () {
-    test('a listener start is answered by the service', () async {
+    test('a run command is answered by the service', () async {
       await lib.start();
       service.calls.clear();
 
-      await lib.startListener();
-      expect(service.calls, ['start']);
+      await lib.sendServiceCommand(ServiceCommand.start, null);
+      await lib.sendServiceCommand(ServiceCommand.restart, null);
+      expect(service.calls, ['start', 'restart']);
 
       service.startResult = false;
       await expectLater(
-        lib.startListener(),
+        lib.sendServiceCommand(ServiceCommand.start, null),
         throwsA(
           isA<CoreMethodException>().having(
             (error) => error.code,
@@ -438,7 +433,7 @@ void main() {
     test('neither asks the Core', () async {
       await lib.start();
 
-      await lib.startListener();
+      await lib.sendServiceCommand(ServiceCommand.start, null);
       await lib.stopListener();
 
       verifyZeroInteractions(api);

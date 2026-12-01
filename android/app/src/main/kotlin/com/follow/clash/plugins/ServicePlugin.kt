@@ -9,6 +9,7 @@ import com.follow.clash.core.Core
 import com.follow.clash.core.NativeCore
 import com.follow.clash.models.SharedState
 import com.follow.clash.service.NetworkObserver
+import com.follow.clash.service.models.VpnOptions
 import com.google.gson.Gson
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.BinaryMessenger
@@ -69,8 +70,8 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             "shutdown" -> shutdown(result)
             "getRunTime" -> getRunTime(result)
             "syncState" -> syncState(call, result)
-            "start" -> start(call, result)
-            "restart" -> restart(call, result)
+            "start" -> run(call, result, ServiceState::requestStart)
+            "restart" -> run(call, result, ServiceState::requestRestart)
             "stop" -> stop(call, result)
             else -> result.notImplemented()
         }
@@ -140,25 +141,36 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             val state = runCatching {
                 gson.fromJson(data, SharedState::class.java)
             }.getOrNull()
-            ServiceState.syncSharedState(revision, state)
-            result.success(if (state == null) "Invalid shared state" else "")
+            if (state == null) {
+                ServiceState.rejectSharedState(revision)
+                result.success("Invalid shared state")
+            } else {
+                ServiceState.applySharedState(revision, state)
+                result.success("")
+            }
         }
     }
 
-    private fun start(call: MethodCall, result: MethodChannel.Result) {
-        commandRevision = call.arguments as? Int ?: commandRevision
-        ServiceState.requestStart()
-        result.success(true)
-    }
-
-    private fun restart(call: MethodCall, result: MethodChannel.Result) {
-        commandRevision = call.arguments as? Int ?: commandRevision
-        ServiceState.requestRestart()
+    // The options are parsed where the command arrives, so its request is claimed in call order.
+    private fun run(
+        call: MethodCall,
+        result: MethodChannel.Result,
+        request: (VpnOptions) -> Unit,
+    ) {
+        commandRevision = call.argument<Int>("revision") ?: commandRevision
+        val options = runCatching {
+            gson.fromJson(call.argument<String>("options"), VpnOptions::class.java)
+        }.getOrNull()
+        if (options == null) {
+            result.success(false)
+            return
+        }
+        request(options)
         result.success(true)
     }
 
     private fun stop(call: MethodCall, result: MethodChannel.Result) {
-        commandRevision = call.arguments as? Int ?: commandRevision
+        commandRevision = call.argument<Int>("revision") ?: commandRevision
         ServiceState.requestStop()
         result.success(true)
     }

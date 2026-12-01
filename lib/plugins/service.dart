@@ -11,6 +11,15 @@ import 'package:fl_clash/models/models.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+/// One command to the Android service; a run command carries the options it is established with.
+enum ServiceCommand {
+  start,
+  restart,
+  stop;
+
+  bool get running => this != stop;
+}
+
 abstract mixin class ServiceListener {
   /// [revision] is the command the stop answers; whether it still matters is the listener's call.
   void onServiceStopped(int revision, [ServiceStartFailure? failure]) {}
@@ -94,15 +103,12 @@ class Service {
     }
   }
 
-  Future<bool> start() => _command('start');
-
-  /// One command: the service stops and starts under a single intent.
-  Future<bool> restart() => _command('restart');
-
-  Future<bool> stop() => _command('stop');
-
-  Future<bool> _command(String method) async {
-    return await methodChannel.invokeMethod<bool>(method, ++_commandRevision) ??
+  /// A restart stops and starts the service under a single intent.
+  Future<bool> send(ServiceCommand command, VpnOptions? options) async {
+    return await methodChannel.invokeMethod<bool>(command.name, {
+          'revision': ++_commandRevision,
+          if (options != null) 'options': json.encode(options),
+        }) ??
         false;
   }
 

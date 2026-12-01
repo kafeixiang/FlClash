@@ -114,7 +114,8 @@ sets the record on a start and clears it on a stop, on-demand SSID suspension in
 `VpnManager` shows the notifier whenever a change leaves `VpnOptions.effective` different from the recorded options.
 Repeated changes refresh the same notifier instead of stacking new ones. Changing a setting back to the running value
 asks for nothing. The tap runs `SetupAction.restartVpn`, only while a run is up: one `restart` command, which the
-service carries out as a stop and a start under a single request. The run time and traffic counters start over.
+service carries out as a stop and a start under a single request. The run time and traffic counters start over when
+that command goes out.
 
 | `VpnOptions` field     | Taken from                                                    | The service reads it                   |
 |------------------------|---------------------------------------------------------------|----------------------------------------|

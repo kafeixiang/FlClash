@@ -31,7 +31,7 @@ class _RecordingSetupAction extends SetupAction {
   }
 
   @override
-  bool adoptServiceStop(int revision) {
+  Future<bool> adoptServiceStop(int revision) async {
     adopts.add(revision);
     return adopting;
   }

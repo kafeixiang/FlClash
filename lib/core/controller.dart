@@ -6,6 +6,7 @@ import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/app.dart';
+import 'package:fl_clash/plugins/service.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart';
@@ -64,10 +65,19 @@ extension type CoreController._(CoreBackend _backend) implements CoreBackend {
     }
   }
 
-  /// Only the Android service restarts its listener as one command; no other backend has one.
-  Future<void> restartListener() => switch (_backend) {
-    final CoreLib lib => lib.restartListener(),
-    _ => throw UnsupportedError('Only the Android service restarts'),
+  /// Only the Android service takes the run's options and restarts as one command.
+  Future<void> sendServiceCommand(
+    ServiceCommand command,
+    VpnOptions? options,
+  ) => switch (_backend) {
+    final CoreLib lib => lib.sendServiceCommand(command, options),
+    _ => switch (command) {
+      ServiceCommand.start => startListener(),
+      ServiceCommand.stop => stopListener(),
+      ServiceCommand.restart => throw UnsupportedError(
+        'Only the Android service restarts',
+      ),
+    },
   };
 
   /// The newest Android service command, which a stop report names; null elsewhere.

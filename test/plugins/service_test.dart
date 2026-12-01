@@ -115,16 +115,40 @@ void main() {
     test('start and stop report the platform result', () async {
       mockChannel((call) async => call.method == 'start');
 
-      expect(await Service().start(), isTrue);
-      expect(await Service().stop(), isFalse);
+      expect(await Service().send(ServiceCommand.start, null), isTrue);
+      expect(await Service().send(ServiceCommand.stop, null), isFalse);
       expect(calls.map((call) => call.method), ['start', 'stop']);
+    });
+
+    test('a run command carries the options it establishes', () async {
+      mockChannel((_) async => true);
+      const options = VpnOptions(
+        enable: false,
+        port: 7890,
+        ipv6: false,
+        dnsHijacking: false,
+        accessControlProps: AccessControlProps(),
+        allowBypass: false,
+        systemProxy: false,
+        bypassDomain: [],
+      );
+
+      await Service().send(ServiceCommand.restart, options);
+      await Service().send(ServiceCommand.stop, null);
+
+      final run = calls.first.arguments as Map;
+      expect(
+        VpnOptions.fromJson(json.decode(run['options'] as String)),
+        options,
+      );
+      expect((calls.last.arguments as Map).containsKey('options'), isFalse);
     });
 
     test('an absent start or stop result is treated as failure', () async {
       mockChannel((_) async => null);
 
-      expect(await Service().start(), isFalse);
-      expect(await Service().stop(), isFalse);
+      expect(await Service().send(ServiceCommand.start, null), isFalse);
+      expect(await Service().send(ServiceCommand.stop, null), isFalse);
     });
 
     test('an absent shutdown result is treated as success', () async {
@@ -190,7 +214,7 @@ void main() {
           );
     }
 
-    int lastRevision() => calls.last.arguments as int;
+    int lastRevision() => (calls.last.arguments as Map)['revision'] as int;
 
     setUp(() {
       mockChannel((_) async => true);
@@ -201,9 +225,9 @@ void main() {
     tearDown(() => Service().removeListener(listener));
 
     test('every command carries a revision newer than the last', () async {
-      await Service().start();
+      await Service().send(ServiceCommand.start, null);
       final first = lastRevision();
-      await Service().stop();
+      await Service().send(ServiceCommand.stop, null);
 
       expect(lastRevision(), greaterThan(first));
     });
@@ -211,7 +235,7 @@ void main() {
     test(
       'a report for the newest command reaches the listeners with its number',
       () async {
-        await Service().start();
+        await Service().send(ServiceCommand.start, null);
 
         await reportStopped(lastRevision());
 
@@ -220,7 +244,7 @@ void main() {
     );
 
     test('a start the service gave up names why', () async {
-      await Service().start();
+      await Service().send(ServiceCommand.start, null);
 
       await reportStopped(lastRevision(), failure: 'vpn_permission');
 
@@ -230,9 +254,9 @@ void main() {
     test(
       'a restart carries a newer revision and its report is heard',
       () async {
-        await Service().start();
+        await Service().send(ServiceCommand.start, null);
         final first = lastRevision();
-        await Service().restart();
+        await Service().send(ServiceCommand.restart, null);
 
         expect(calls.last.method, 'restart');
         expect(lastRevision(), greaterThan(first));
@@ -244,10 +268,10 @@ void main() {
     );
 
     test('a report older than the newest command is dropped', () async {
-      await Service().start();
+      await Service().send(ServiceCommand.start, null);
       final stale = lastRevision();
-      await Service().stop();
-      await Service().start();
+      await Service().send(ServiceCommand.stop, null);
+      await Service().send(ServiceCommand.start, null);
 
       await reportStopped(stale);
 
@@ -255,7 +279,7 @@ void main() {
     });
 
     test('a report without a number is dropped', () async {
-      await Service().start();
+      await Service().send(ServiceCommand.start, null);
 
       await reportStopped(null);
 
@@ -268,7 +292,7 @@ void main() {
       Service().addListener(throwing);
       Service().addListener(listener);
       addTearDown(() => Service().removeListener(throwing));
-      await Service().start();
+      await Service().send(ServiceCommand.start, null);
 
       await reportStopped(lastRevision());
 
@@ -406,13 +430,15 @@ void main() {
         Service().removeListener(first);
         Service().removeListener(second);
       });
-      await Service().start();
+      await Service().send(ServiceCommand.start, null);
 
       await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .handlePlatformMessage(
             channelName,
             codec.encodeMethodCall(
-              MethodCall('stopped', {'revision': calls.last.arguments}),
+              MethodCall('stopped', {
+                'revision': (calls.last.arguments as Map)['revision'],
+              }),
             ),
             null,
           );
@@ -430,14 +456,16 @@ void main() {
         Service().removeListener(mutating);
         Service().removeListener(second);
       });
-      await Service().start();
+      await Service().send(ServiceCommand.start, null);
 
       await expectLater(
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .handlePlatformMessage(
               channelName,
               codec.encodeMethodCall(
-                MethodCall('stopped', {'revision': calls.last.arguments}),
+                MethodCall('stopped', {
+                  'revision': (calls.last.arguments as Map)['revision'],
+                }),
               ),
               null,
             ),
@@ -452,13 +480,15 @@ void main() {
       expect(Service().hasListeners, isTrue);
       Service().removeListener(listener);
       expect(Service().hasListeners, isFalse);
-      await Service().start();
+      await Service().send(ServiceCommand.start, null);
 
       await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .handlePlatformMessage(
             channelName,
             codec.encodeMethodCall(
-              MethodCall('stopped', {'revision': calls.last.arguments}),
+              MethodCall('stopped', {
+                'revision': (calls.last.arguments as Map)['revision'],
+              }),
             ),
             null,
           );
