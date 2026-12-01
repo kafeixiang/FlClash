@@ -25,15 +25,28 @@ class _VpnContainerState extends ConsumerState<VpnManager> {
     ref.listenManual(
       vpnOptionsProvider.select((state) => state.value?.effective),
       (prev, next) {
-        final running = ref.read(runningVpnOptionsProvider)?.effective;
-        if (next != null &&
-            prev != next &&
-            running != null &&
-            running != next) {
-          _showRestartTip();
+        if (prev != next) {
+          _checkRestartTip(
+            next,
+            ref.read(runningVpnOptionsProvider)?.effective,
+          );
         }
       },
     );
+    ref.listenManual(
+      runningVpnOptionsProvider.select((state) => state?.effective),
+      (prev, next) {
+        if (prev != next) {
+          _checkRestartTip(ref.read(vpnOptionsProvider).value?.effective, next);
+        }
+      },
+    );
+  }
+
+  void _checkRestartTip(VpnOptions? requested, VpnOptions? running) {
+    if (requested != null && running != null && running != requested) {
+      _showRestartTip();
+    }
   }
 
   void _showRestartTip() {
