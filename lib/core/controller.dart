@@ -66,13 +66,13 @@ extension type CoreController._(CoreBackend _backend) implements CoreBackend {
   }
 
   /// Only the Android service takes the run's options and restarts as one command.
-  Future<VpnOptions?> sendServiceCommand(ServiceCommand command) async {
+  Future<ServiceRun?> sendServiceCommand(ServiceCommand command) async {
     switch ((_backend, command)) {
       case (final CoreLib lib, _):
         return lib.sendServiceCommand(command);
       case (final ListenerBackend listener, StartService(:final options)):
         await listener.startListener();
-        return options;
+        return (options: options, startedAt: DateTime.now());
       case (final ListenerBackend listener, StopService()):
         await listener.stopListener();
         return null;

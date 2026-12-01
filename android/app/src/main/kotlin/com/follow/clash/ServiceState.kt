@@ -31,9 +31,9 @@ object ServiceState {
 
     suspend fun awaitRunTime(): Long = machine.awaitRunTime()
 
-    fun requestStart(options: VpnOptions): Deferred<VpnOptions?> = machine.requestStart(options)
+    fun requestStart(options: VpnOptions): Deferred<RunObservation?> = machine.requestStart(options)
 
-    fun requestRestart(options: VpnOptions): Deferred<VpnOptions?> = machine.requestRestart(options)
+    fun requestRestart(options: VpnOptions): Deferred<RunObservation?> = machine.requestRestart(options)
 
     fun requestStop(): Deferred<Boolean> = machine.requestStop()
 

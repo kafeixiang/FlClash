@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/service.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
@@ -204,7 +203,7 @@ class CoreLib extends CoreBackend {
 
   // The service opens and closes the Core's listeners itself and reports a run
   // that ends, so the Core is not asked to.
-  Future<VpnOptions?> sendServiceCommand(ServiceCommand command) =>
+  Future<ServiceRun?> sendServiceCommand(ServiceCommand command) =>
       _service!.send(command);
 
   /// The number of the newest service command, so its stop report can be told apart.

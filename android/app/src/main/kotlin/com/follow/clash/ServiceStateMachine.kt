@@ -160,28 +160,28 @@ internal class ServiceStateMachine(
         }
     }
 
-    /** Settles to the options the run adopted for this command actually uses, or null. */
-    fun requestStart(options: VpnOptions): Deferred<VpnOptions?> {
+    /** Settles to the run adopted for this command, or null. */
+    fun requestStart(options: VpnOptions): Deferred<RunObservation?> {
         startedAs(options)?.let { return CompletableDeferred(it) }
         return launchStarted(createRequest(running = true), options, StartKind.START)
     }
 
-    fun requestRestart(options: VpnOptions): Deferred<VpnOptions?> =
+    fun requestRestart(options: VpnOptions): Deferred<RunObservation?> =
         launchStarted(createRequest(running = true), options, StartKind.RESTART)
 
     private fun launchStarted(
         request: RunRequest,
         options: VpnOptions,
         kind: StartKind,
-    ): Deferred<VpnOptions?> {
+    ): Deferred<RunObservation?> {
         val outcome = launchStart(request, options, kind)
         return host.scope.async {
             if (outcome.await() == StartOutcome.STARTED) adoptedBy(request) else null
         }
     }
 
-    private fun adoptedBy(request: RunRequest): VpnOptions? = ledger.settle {
-        runner.runtime?.takeIf { it.satisfiedBy === request && it.ticket.isOpen }?.options
+    private fun adoptedBy(request: RunRequest): RunObservation? = ledger.settle {
+        runner.runtime?.takeIf { it.satisfiedBy === request && it.ticket.isOpen }?.observation
     }
 
     fun requestStop(): Deferred<Boolean> {
@@ -229,13 +229,13 @@ internal class ServiceStateMachine(
         }
 
     // No new request for a settled run: one refused at a prompt would take the service down.
-    private fun startedAs(options: VpnOptions): VpnOptions? = ledger.settle {
+    private fun startedAs(options: VpnOptions): RunObservation? = ledger.settle {
         val current = arbiter.current()
         val settled = current.running && runner.runtime?.satisfiedBy === current
         if (settled) runner.adopt(current, options) else null
     }
 
-    private fun adopt(request: RunRequest, options: VpnOptions): VpnOptions? = ledger.settle {
+    private fun adopt(request: RunRequest, options: VpnOptions): RunObservation? = ledger.settle {
         if (isCurrent(request)) runner.adopt(request, options) else null
     }
 
@@ -456,7 +456,7 @@ internal class ServiceStateMachine(
 
     private fun createRequest(running: Boolean): RunRequest {
         val (request, withdrawn) = ledger.settle {
-            if (!running) runner.closeAdmission()
+            runner.closeAdmission()
             val withdrawn = pendingConsent?.takeIf { it.withdraw() }
             pendingConsent = null
             arbiter.request(running).also { publish() } to withdrawn

@@ -67,7 +67,7 @@ class _FakeService implements Service {
   String syncError = '';
   Exception? syncException;
   bool shutdownResult = true;
-  VpnOptions? adopted = _options;
+  ServiceRun? adopted = (options: _options, startedAt: DateTime(2026));
 
   Completer<void>? initGate;
 
@@ -94,7 +94,7 @@ class _FakeService implements Service {
   }
 
   @override
-  Future<VpnOptions?> send(ServiceCommand command) async {
+  Future<ServiceRun?> send(ServiceCommand command) async {
     _record(command.method);
     return command is RunServiceCommand ? adopted : null;
   }
@@ -404,7 +404,7 @@ void main() {
 
       expect(
         await lib.sendServiceCommand(const StartService(_options)),
-        _options,
+        service.adopted,
       );
       await lib.sendServiceCommand(const RestartService(_options));
       expect(await lib.sendServiceCommand(const StopService()), isNull);

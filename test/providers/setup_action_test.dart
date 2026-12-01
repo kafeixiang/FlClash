@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clock/clock.dart' show clock;
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/api/channels/method_channel_channel.dart';
 import 'package:fl_clash/core/core.dart';
@@ -33,8 +34,11 @@ import '../helpers/test_profiles.dart';
 // failure tests need appPath to resolve to a real, writable directory.
 extension on ServiceCommand {
   /// What a platform that takes every command answers: a run runs on the options it carried.
-  VpnOptions? get adopted => switch (this) {
-    RunServiceCommand(:final options) => options,
+  ServiceRun? get adopted => switch (this) {
+    RunServiceCommand(:final options) => (
+      options: options,
+      startedAt: clock.now(),
+    ),
     StopService() => null,
   };
 }
@@ -43,7 +47,7 @@ class _ListenerHandoffFailureSetupAction extends SetupAction {
   final List<bool> coreRunningCalls = [];
 
   @override
-  Future<VpnOptions?> sendServiceCommand(ServiceCommand command) async {
+  Future<ServiceRun?> sendServiceCommand(ServiceCommand command) async {
     final running = command is RunServiceCommand;
     coreRunningCalls.add(running);
     if (running) {
@@ -57,7 +61,7 @@ class _MessageFailureSetupAction extends SetupAction {
   final List<bool> coreRunningCalls = [];
 
   @override
-  Future<VpnOptions?> sendServiceCommand(ServiceCommand command) async {
+  Future<ServiceRun?> sendServiceCommand(ServiceCommand command) async {
     coreRunningCalls.add(command is RunServiceCommand);
     return command.adopted;
   }
@@ -120,7 +124,7 @@ class TestSetupAction extends SetupAction {
   }
 
   @override
-  Future<VpnOptions?> sendServiceCommand(ServiceCommand command) async {
+  Future<ServiceRun?> sendServiceCommand(ServiceCommand command) async {
     final running = command is RunServiceCommand;
     if (realCore) {
       return super.sendServiceCommand(command);
@@ -902,6 +906,11 @@ void main() {
     late Completer<VpnOptions>? optionsGate;
     // The service runs on what a run carried unless a test answers otherwise.
     late Object? Function(MethodCall call) adoptedReply;
+    late DateTime replyStartedAt;
+    String runReply(Object? options) => json.encode({
+      'options': json.decode(options as String),
+      'startedAt': replyStartedAt.millisecondsSinceEpoch,
+    });
     // Holds every run reply, as a consent dialog would; a stop is never held.
     late Completer<void>? replyGate;
 
@@ -934,7 +943,11 @@ void main() {
       adoptions = [];
       adoptedFailures = [];
       optionsGate = null;
-      adoptedReply = (call) => (call.arguments as Map)['options'];
+      replyStartedAt = DateTime.now();
+      adoptedReply = (call) => switch ((call.arguments as Map)['options']) {
+        null => null,
+        final options => runReply(options),
+      };
       replyGate = null;
       messenger.setMockMethodCallHandler(serviceChannel, (call) async {
         if (const {'start', 'stop', 'restart'}.contains(call.method)) {
@@ -1213,7 +1226,7 @@ void main() {
       () async {
         final setup = container.read(setupActionProvider.notifier);
         final actual = defaultVpnOptions.copyWith(port: 7999);
-        adoptedReply = (_) => json.encode(actual);
+        adoptedReply = (_) => runReply(json.encode(actual));
         replyGate = Completer<void>();
         final first = setup.setRunning(true);
         await settle();
@@ -1282,7 +1295,7 @@ void main() {
       () async {
         final setup = container.read(setupActionProvider.notifier);
         final actual = defaultVpnOptions.copyWith(port: 7999);
-        adoptedReply = (_) => json.encode(actual);
+        adoptedReply = (_) => runReply(json.encode(actual));
         replyGate = Completer<void>();
         final first = setup.setRunning(true);
         await settle();
@@ -1302,9 +1315,50 @@ void main() {
       },
     );
 
+    // Barrier: the stop is superseded before it is sent, and the service answers the start from the run it has.
+    test(
+      'a start the service answers from its running instance shows that instance time',
+      () async {
+        final setup = container.read(setupActionProvider.notifier);
+        replyStartedAt = DateTime.now().subtract(const Duration(hours: 1));
+        await setup.setRunning(true);
+        final stopping = setup.setRunning(false);
+        await setup.setRunning(true);
+        await stopping;
+        expect(methods(), ['start', 'start']);
+        holdOptions();
+        final failing = setup.setRunning(true);
+        await settle();
+        final failed = expectLater(failing, throwsStateError);
+        optionsGate!.completeError(StateError('options unreadable'));
+        await failed;
+
+        expect(container.read(isStartProvider), isTrue);
+        expect(
+          container.read(runTimeProvider),
+          greaterThan(const Duration(minutes: 59).inMilliseconds),
+        );
+      },
+    );
+
+    test('a reply that lands after the Core was lost books nothing', () async {
+      final setup = container.read(setupActionProvider.notifier);
+      replyGate = Completer<void>();
+      final starting = setup.setRunning(true);
+      await settle();
+      expect(methods(), ['start']);
+
+      setup.onCoreLost();
+      replyGate!.complete();
+      await starting;
+
+      expect(container.read(runningVpnOptionsProvider), isNull);
+      expect(container.read(isStartProvider), isFalse);
+    });
+
     test('the running options are the ones the service answers with', () async {
       final actual = defaultVpnOptions.copyWith(port: 7999);
-      adoptedReply = (_) => json.encode(actual);
+      adoptedReply = (_) => runReply(json.encode(actual));
 
       await container.read(setupActionProvider.notifier).setRunning(true);
 

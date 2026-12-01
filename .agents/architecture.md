@@ -337,9 +337,10 @@ Android deliberately keeps Flutter requests optimistic and the native layer auth
   a stop request, a revoke, a lost binding or a newer run closes it, and nothing reopens it. Minting an intent,
   closing a ticket, handing the run its tunnel, committing `runtime`, adopting it (only for a request that is still
   the newest) and writing the published state all happen under that lock, and nothing long runs inside it, so none
-  of them can land between another's check and write. A stop request closes the ticket of a run still being
-  established without waiting for the transition that establishes it; a start that lands meanwhile leaves it open and
-  adopts the run once it stands. The tile collects the state on `Dispatchers.Main`, never inline, so its
+  of them can land between another's check and write. Every new request closes the ticket of a run still being
+  established, without waiting for the transition that establishes it, so a newer start brings up its own run and
+  only adopts one already committed. A binding being replaced loses its say over the new start's ticket before it is
+  torn down, so its loss during the teardown cannot refuse that start. The tile collects the state on `Dispatchers.Main`, never inline, so its
   `updateTile` call runs after the lock is left.
 - Both services keep their run in `ManagedRuns`. `end()` (a stop, a revoke, `onDestroy`) closes the run's ticket at
   once, without waiting for a start in flight, and then releases only what that run took: its modules and the tunnel
@@ -362,8 +363,8 @@ Android deliberately keeps Flutter requests optimistic and the native layer auth
   restart (`requestRestart`, `StartKind.RESTART`) is one request: it stops and starts inside a single transition.
 - Flutter's `start` and `restart` commands carry the `VpnOptions` a new run is established with. A start on a run of
   the same mode reuses it without restarting, through the one test (`ServiceRunner.adopt`) both the repeat and the
-  adoption take. The reply waits for the run to settle and carries the options it actually runs on, or null when it
-  did not start; `SetupAction` records the reply, never what it sent, so `VpnManager` sees a reused run that differs.
+  adoption take. The reply waits for the run to settle and carries the options it actually runs on and since when it
+  runs, or null when it did not start; `SetupAction` records the reply, never what it sent, so `VpnManager` sees a reused run that differs.
 - `SharedState` syncs are numbered where they arrive on the platform thread (`claimSharedState`, process-wide) and
   either applied or rejected when they fail to parse. Each field group keeps the newest sync that carried it: a sync
   without `setupParams` is a patch that only carries the general fields, and the engine's first sync is full. A start
@@ -397,16 +398,15 @@ Quick Settings, notification, revoke, and Always-on VPN paths converge on the sa
   the tile, the notification action and a revoke work even when Flutter's own idea of the state is wrong.
 - Whenever the run ends without Flutter having asked for it (a start that failed, a native stop, a revoke, a lost
   service), `ServicePlugin` sends `stopped` with the revision of the last `start`/`restart`/`stop` command it received.
-  `Service` in `lib/plugins/service.dart` drops a report older than its newest command and hands the rest on with
-  their number. `AndroidManager` passes it to `SetupAction.adoptServiceStop`, the one place that decides: only the
+  `Service` in `lib/plugins/service.dart` hands every numbered report on with its number. `AndroidManager` passes it to `SetupAction.adoptServiceStop`, the one place that decides: only the
   last run command `SetupAction` sent owns a report, and only its first one; the stop is booked locally without
-  sending anything. The channel passes every numbered report on. A report that arrives while the newest request's command is still to be sent waits for it:
+  sending anything. A report that arrives while the newest request's command is still to be sent waits for it:
   sending any command supersedes the report, and failing or skipping before the send takes it. A request that fails
   before its command goes out falls back to the last run the service confirmed, so a restart that never reached the
   service leaves the old run displayed; a restart restarts the run time and traffic counters only once the service
-  confirms it. A reply is booked as the platform's state (confirmed run time, running options, restarted counters)
-  while its command is still the last one sent, whatever the newest request wants; only what is shown follows that
-  request. A stop command (on-demand suspension stops the service while `isStartProvider` stays true) is never
+  confirms it. A reply is booked as the platform's state (the run's own start time, running options, restarted
+  counters) while its command, by revision, is still the last one sent and the Core session that sent it is still
+  there, whatever the newest request wants; only what is shown follows that request. A stop command (on-demand suspension stops the service while `isStartProvider` stays true) is never
   adopted. Every listener command leaves through
   `SetupAction._send`, which reads the VPN options for a start and then asks again whether the command is still
   wanted, so a request superseded or a stop adopted meanwhile sends nothing. The listener queue covers only that

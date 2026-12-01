@@ -80,7 +80,9 @@ void main() {
         when(mocks.backend.stopListener).thenAnswer((_) async {});
 
         expect(
-          await controller.sendServiceCommand(const StartService(_vpnOptions)),
+          (await controller.sendServiceCommand(
+            const StartService(_vpnOptions),
+          ))?.options,
           _vpnOptions,
         );
         expect(

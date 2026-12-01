@@ -292,6 +292,7 @@ private class FakeHost(
     val service = FakeService()
     val system = FakeSystem(service)
     val arbiter = HookedArbiter()
+    var now = STARTED_AT
     val runStates = HookedRunState()
     val machine by lazy { ServiceStateMachine(this, arbiter, runStates) }
 
@@ -301,7 +302,7 @@ private class FakeHost(
         log = { logs += it },
         onLost = { machine.handleServiceLost(it) },
         generation = generation,
-        clock = { STARTED_AT },
+        clock = { now },
     )
     override val homeDirPath = "/data/user/0/com.follow.clash/files"
     override val sdkInt = 34
@@ -380,7 +381,7 @@ private fun ServiceStateMachine.sync(state: SharedState) {
     applySharedState(claimSharedState(), state)
 }
 
-private fun Deferred<VpnOptions?>.started(): Deferred<Boolean> =
+private fun Deferred<RunObservation?>.started(): Deferred<Boolean> =
     CompletableDeferred<Boolean>().also { started ->
         invokeOnCompletion { cause -> started.complete(cause == null && getCompleted() != null) }
     }
@@ -1040,23 +1041,24 @@ class ServiceStateMachineTest {
     }
 
     @Test
-    fun `a start that overtakes another inside the binding window adopts the running service`() =
+    fun `a start that overtakes another inside the binding window brings up its own run`() =
         runTest {
             val host = FakeHost(backgroundScope)
             val machine = host.machine
             machine.sync(configuredState())
+            var second: Deferred<RunObservation?>? = null
             host.service.beforeStart = {
                 host.service.beforeStart = null
-                machine.startAsFlutter()
+                second = machine.requestStart(vpnOptions().copy(mtu = 1400))
             }
 
-            machine.startAsFlutter().await()
+            assertNull(machine.requestStart(vpnOptions().copy(mtu = 1500)).await())
+            assertEquals(1400, requireNotNull(second).await()?.options?.mtu)
             testScheduler.runCurrent()
 
-            assertEquals(1, host.startCalls)
-            assertEquals(0, host.stopCalls)
+            assertEquals(RunId(1L, 2L), host.runtime?.run)
+            with(host.service) { assertEquals(listOf(1, 1, 0), listOf(attached, discarded, detached)) }
             assertEquals(RunState.STARTED, machine.runState.value)
-            assertTrue(machine.isRunRequested)
         }
 
     @Test
@@ -1083,24 +1085,44 @@ class ServiceStateMachineTest {
 
     /** Barrier: the first start has its ticket and waits for its binding when the second lands. */
     @Test
-    fun `a start that lands while another waits for its binding adopts that run`() = runTest {
+    fun `a start that lands while another waits for its binding takes over from it`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = host.machine
         machine.sync(configuredState())
-        var second: Deferred<Boolean>? = null
+        var second: Deferred<RunObservation?>? = null
         host.system.beforeConnect = {
             host.system.beforeConnect = null
-            second = machine.startAsFlutter()
+            second = machine.requestStart(vpnOptions().copy(mtu = 1400))
         }
 
-        machine.startAsFlutter().await()
-        assertTrue(requireNotNull(second).await())
+        assertNull(machine.requestStart(vpnOptions().copy(mtu = 1500)).await())
+        assertEquals(1400, requireNotNull(second).await()?.options?.mtu)
         testScheduler.runCurrent()
 
-        assertEquals(RunId(1L, 1L), host.runtime?.run)
-        assertEquals(1, host.system.binds)
-        assertEquals(0, host.stopCalls)
+        assertEquals(RunId(1L, 2L), host.runtime?.run)
+        assertEquals(1400, host.service.lastOptions?.mtu)
+        with(host.service) { assertEquals(listOf(1, 0, 0), listOf(attached, discarded, detached)) }
+        assertEquals(0, host.stoppedNotifications)
+    }
+
+    /** Barrier: the proxy run's binding is lost while a VPN start tears it down. */
+    @Test
+    fun `a binding lost while a start replaces it leaves that start its ticket`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = host.machine
+        machine.sync(configuredState())
+        assertTrue(machine.requestStart(vpnOptions(enable = false)).started().await())
+        host.service.beforeStop = {
+            host.service.beforeStop = null
+            host.system.lose()
+        }
+
+        assertTrue(machine.requestStart(vpnOptions(enable = true)).started().await())
+        testScheduler.runCurrent()
+
+        assertEquals(RunId(1L, 2L), host.runtime?.run)
         assertEquals(RunState.STARTED, machine.runState.value)
+        assertEquals(0, host.stoppedNotifications)
     }
 
     /** Barrier: inside the transition, past the start's own check, a stop and a newer start land. */
@@ -1806,9 +1828,11 @@ class ServiceStateMachineTest {
             machine.sync(configuredState())
             machine.requestStart(vpnOptions().copy(mtu = 1500)).await()
 
+            host.now = STARTED_AT + 60_000
             val adopted = machine.requestStart(vpnOptions().copy(mtu = 1400)).await()
 
-            assertEquals(1500, adopted?.mtu)
+            assertEquals(1500, adopted?.options?.mtu)
+            assertEquals(STARTED_AT, adopted?.startedAt)
             assertEquals(1, host.startCalls)
         }
 
@@ -1819,9 +1843,11 @@ class ServiceStateMachineTest {
         machine.sync(configuredState())
         machine.requestStart(vpnOptions().copy(mtu = 1500)).await()
 
+        host.now = STARTED_AT + 60_000
         val adopted = machine.requestRestart(vpnOptions().copy(mtu = 1400)).await()
 
-        assertEquals(1400, adopted?.mtu)
+        assertEquals(1400, adopted?.options?.mtu)
+        assertEquals(STARTED_AT + 60_000, adopted?.startedAt)
         assertEquals(1400, host.runtime?.options?.mtu)
     }
 

@@ -2,6 +2,7 @@ package com.follow.clash.plugins
 
 import com.follow.clash.ServiceController
 import com.follow.clash.ServiceState
+import com.follow.clash.RunObservation
 import com.follow.clash.StartFailure
 import com.follow.clash.common.Components
 import com.follow.clash.common.GlobalState
@@ -156,7 +157,7 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private fun run(
         call: MethodCall,
         result: MethodChannel.Result,
-        request: (VpnOptions) -> Deferred<VpnOptions?>,
+        request: (VpnOptions) -> Deferred<RunObservation?>,
     ) {
         val options = runCatching {
             gson.fromJson(call.argument<String>("options"), VpnOptions::class.java)

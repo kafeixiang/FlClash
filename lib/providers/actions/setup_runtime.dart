@@ -34,6 +34,7 @@ class SetupRuntimeTicker {
 
   void restoreStartTime(DateTime? value) {
     _startTime = value;
+    _movedAt = null;
   }
 
   void setRunning(bool running, {required TrafficFeed Function() feed}) {
@@ -98,6 +99,7 @@ class SetupRuntimeTicker {
       return;
     }
     _movedAt = now;
-    writeRunTime(_nextRunTime(readRunTime(), now.difference(started)));
+    final shown = movedAt == null ? null : readRunTime();
+    writeRunTime(_nextRunTime(shown, now.difference(started)));
   }
 }

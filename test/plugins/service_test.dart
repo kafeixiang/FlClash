@@ -127,11 +127,20 @@ void main() {
       'a run answers with the options the service actually runs on',
       () async {
         final actual = _options.copyWith(port: 7891);
+        final startedAt = DateTime(2026, 1, 1, 10);
         mockChannel(
-          (call) async => call.method == 'start' ? json.encode(actual) : null,
+          (call) async => call.method == 'start'
+              ? json.encode({
+                  'options': actual,
+                  'startedAt': startedAt.millisecondsSinceEpoch,
+                })
+              : null,
         );
 
-        expect(await Service().send(const StartService(_options)), actual);
+        expect(await Service().send(const StartService(_options)), (
+          options: actual,
+          startedAt: startedAt,
+        ));
         expect(await Service().send(const StopService()), isNull);
         expect(calls.map((call) => call.method), ['start', 'stop']);
       },

@@ -21,6 +21,8 @@ internal enum class ServiceMode {
     }
 }
 
+data class RunObservation(val options: VpnOptions, val startedAt: Long)
+
 internal data class ServiceRuntime(
     val ticket: RunTicket,
     val options: VpnOptions,
@@ -29,6 +31,9 @@ internal data class ServiceRuntime(
 ) {
     val run: RunId
         get() = ticket.id
+
+    val observation: RunObservation
+        get() = RunObservation(options, startedAtMillis)
 
     fun serves(options: VpnOptions): Boolean =
         ticket.isOpen && ServiceMode.of(this.options) == ServiceMode.of(options)
@@ -85,12 +90,16 @@ internal class ServiceRunner(
         admits: () -> Boolean,
     ): Boolean = lock.withLock {
         val mode = ServiceMode.of(options)
-        val ticket = ledger.settle {
-            ledger.ticket(RunId(generation, ++serial)).takeIf { admits() }?.also { admitted = it }
-        } ?: return@withLock false
-        val owner = bound?.takeUnless { it.lost || it.mode != mode }
-            ?: bindFor(mode)
-            ?: return@withLock false
+        val reusable = bound?.takeUnless { it.lost || it.mode != mode }
+        // A binding being replaced loses its say over the new ticket before it is torn down.
+        val (ticket, retired) = ledger.settle {
+            val ticket = ledger.ticket(RunId(generation, ++serial)).takeIf { admits() }
+                ?: return@withLock false
+            val retired = bound.takeIf { reusable == null }?.also { bound = null }
+            admitted = ticket
+            ticket to retired
+        }
+        val owner = reusable ?: bindFor(mode, retired) ?: return@withLock false
         val startedAt = runtime?.startedAtMillis ?: clock()
         runCatching {
             val service = requireNotNull(owner.binding).service()
@@ -110,9 +119,8 @@ internal class ServiceRunner(
         }.isSuccess
     }
 
-    /** The options of the run up now once it stands for [request], or null when it cannot. */
-    fun adopt(request: RunRequest, options: VpnOptions): VpnOptions? = ledger.settle {
-        runtime?.takeIf { it.serves(options) }?.also { runtime = it.copy(satisfiedBy = request) }?.options
+    fun adopt(request: RunRequest, options: VpnOptions): RunObservation? = ledger.settle {
+        runtime?.takeIf { it.serves(options) }?.also { runtime = it.copy(satisfiedBy = request) }?.observation
     }
 
     fun closeAdmission() = ledger.settle {
@@ -127,13 +135,13 @@ internal class ServiceRunner(
     }
 
     suspend fun stop() = lock.withLock {
-        tearDown()
+        tearDown(ledger.settle { bound.also { bound = null } })
         release()
     }
 
-    private suspend fun bindFor(mode: ServiceMode): Bound? {
-        if (bound != null) {
-            tearDown()
+    private suspend fun bindFor(mode: ServiceMode, retired: Bound?): Bound? {
+        if (retired != null) {
+            tearDown(retired)
         }
         val next = Bound(mode)
         ledger.settle { bound = next }
@@ -168,12 +176,12 @@ internal class ServiceRunner(
     // A service the system started itself — always-on VPN, or the sticky restart
     // after the process was killed — outlives every binding this process holds, so
     // unbinding alone leaves the tunnel up while the app reports it stopped.
-    private suspend fun tearDown() {
-        bound?.binding?.let { binding ->
+    private suspend fun tearDown(target: Bound?) {
+        target?.binding?.let { binding ->
             runCatching { binding.service().stop() }
                 .onFailure { log("Unable to stop background service: $it") }
+            binding.unbind()
         }
-        clearBinding()
         system.stopServices()
     }
 

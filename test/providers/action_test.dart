@@ -1185,12 +1185,12 @@ class _RaceSetupAction extends SetupAction {
   }
 
   @override
-  Future<VpnOptions?> sendServiceCommand(ServiceCommand command) async {
+  Future<ServiceRun?> sendServiceCommand(ServiceCommand command) async {
     switch (command) {
       case RunServiceCommand(:final options):
         transitions.add(true);
         await startCompleter?.future;
-        return options;
+        return (options: options, startedAt: DateTime.now());
       case StopService():
         transitions.add(false);
         await stopCompleter?.future;

@@ -170,6 +170,7 @@ class SetupAction extends _$SetupAction {
     }
     _resumeOnRestart = true;
     _latestRunRequest = null;
+    _lastSent = null;
     _confirmedStart = null;
     _heldStop?.complete(false);
     _heldStop = null;
@@ -304,7 +305,7 @@ class SetupAction extends _$SetupAction {
         return null;
       }
       final ServiceCommand command;
-      final Future<VpnOptions?> reply;
+      final Future<ServiceRun?> reply;
       try {
         command = switch (kind) {
           _RunKind.stop => const StopService(),
@@ -323,12 +324,11 @@ class SetupAction extends _$SetupAction {
         rethrow;
       }
       _markDispatch(dispatch, _DispatchPhase.sent);
-      final sent = _lastSent;
+      final sent = _lastSent?.revision;
       final settling = _settle(
         command,
         reply,
         sent: sent,
-        shownStart: _runtime.startTime,
         stillWanted: stillWanted,
         dispatch: dispatch,
       );
@@ -344,42 +344,33 @@ class SetupAction extends _$SetupAction {
   /// Books the reply while [sent] is the last command sent; [stillWanted] only shapes what is shown.
   Future<void> _settle(
     ServiceCommand command,
-    Future<VpnOptions?> reply, {
-    required ({int revision, ServiceCommand command})? sent,
-    required DateTime? shownStart,
+    Future<ServiceRun?> reply, {
+    required int? sent,
     required bool Function() stillWanted,
     _RunRequest? dispatch,
   }) async {
-    final VpnOptions? adopted;
+    final ServiceRun? run;
     try {
-      adopted = await reply;
+      run = await reply;
     } catch (error) {
       dispatch?.phase = _DispatchPhase.failed;
-      if (_isUnanswered(error)) {
+      if (_isUnanswered(error) && _lastSent?.revision == sent) {
         ref.read(runningVpnOptionsProvider.notifier).value = null;
       }
       rethrow;
     }
     // A run that did not start answers through its stop report.
-    if (!identical(_lastSent, sent) ||
-        command is RunServiceCommand && adopted == null) {
+    if (_lastSent?.revision != sent ||
+        command is RunServiceCommand && run == null) {
       return;
     }
     if (command is RestartService) {
       _resetTraffic();
-      if (stillWanted()) {
-        _setLocalRunning(false);
-        _setLocalRunning(true);
-      }
     }
-    _confirmedStart = switch (command) {
-      StopService() => null,
-      RestartService() when stillWanted() => _runtime.startTime,
-      RestartService() => clock.now(),
-      StartService() => shownStart ?? clock.now(),
-    };
-    ref.read(runningVpnOptionsProvider.notifier).value = adopted;
-    if (_latestRunRequest?.phase == _DispatchPhase.failed) {
+    _confirmedStart = run?.startedAt;
+    ref.read(runningVpnOptionsProvider.notifier).value = run?.options;
+    if (run != null &&
+        (stillWanted() || _latestRunRequest?.phase == _DispatchPhase.failed)) {
       _showConfirmed();
     }
   }
@@ -479,7 +470,7 @@ class SetupAction extends _$SetupAction {
   }
 
   @protected
-  Future<VpnOptions?> sendServiceCommand(ServiceCommand command) {
+  Future<ServiceRun?> sendServiceCommand(ServiceCommand command) {
     final core = _core;
     final sending = core.sendServiceCommand(command);
     if (core.serviceCommandRevision case final revision?) {

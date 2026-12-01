@@ -11,6 +11,9 @@ import 'package:fl_clash/models/models.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+/// The run a run command settled to: the options it uses, and since when it runs.
+typedef ServiceRun = ({VpnOptions options, DateTime startedAt});
+
 /// One command to the Android service; a run command carries the options it is established with.
 sealed class ServiceCommand {
   const ServiceCommand(this.method);
@@ -118,14 +121,21 @@ class Service {
     }
   }
 
-  /// A run settles to the options the service actually runs on, null when it did not start.
-  Future<VpnOptions?> send(ServiceCommand command) async {
+  /// A run settles to the run the service adopted for it, null when it did not start.
+  Future<ServiceRun?> send(ServiceCommand command) async {
     final adopted = await methodChannel.invokeMethod<String>(command.method, {
       'revision': ++_commandRevision,
       if (command case RunServiceCommand(:final options))
         'options': json.encode(options),
     });
-    return adopted == null ? null : VpnOptions.fromJson(json.decode(adopted));
+    if (adopted == null) {
+      return null;
+    }
+    final run = json.decode(adopted) as Map<String, Object?>;
+    return (
+      options: VpnOptions.fromJson(run['options'] as Map<String, Object?>),
+      startedAt: DateTime.fromMillisecondsSinceEpoch(run['startedAt'] as int),
+    );
   }
 
   Future<String> init() async {
