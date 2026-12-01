@@ -15,7 +15,17 @@ class ConditionFilterRow<T extends Object, S extends Enum>
     extends StatelessWidget {
   final ConditionFilterController<T, S> controller;
 
-  const ConditionFilterRow({super.key, required this.controller});
+  final bool statusTabs;
+
+  /// Off for a list that a status and its search narrow enough.
+  final bool addsConditions;
+
+  const ConditionFilterRow({
+    super.key,
+    required this.controller,
+    this.statusTabs = false,
+    this.addsConditions = true,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -31,23 +41,28 @@ class ConditionFilterRow<T extends Object, S extends Enum>
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               spacing: 8,
               children: [
-                Flexible(child: _StatusMenuButton(controller: controller)),
-                TonalButtonTheme(
-                  size: TonalButtonSize.section,
-                  child: AppBarActionButton(
-                    data: IconButtonData(
-                      glyph: AppGlyphs.add,
-                      tooltip: context.appLocalizations.addCondition,
-                      onPressed: () => showConditionDialog<T>(
-                        context,
-                        controller: controller,
+                Flexible(
+                  child: statusTabs
+                      ? _StatusTabs(controller: controller)
+                      : _StatusMenuButton(controller: controller),
+                ),
+                if (addsConditions)
+                  TonalButtonTheme(
+                    size: TonalButtonSize.section,
+                    child: AppBarActionButton(
+                      data: IconButtonData(
+                        glyph: AppGlyphs.add,
+                        tooltip: context.appLocalizations.addCondition,
+                        onPressed: () => showConditionDialog<T>(
+                          context,
+                          controller: controller,
+                        ),
                       ),
                     ),
                   ),
-                ),
               ],
             ),
-            if (ConditionBlock.showsFor(controller))
+            if (addsConditions && ConditionBlock.showsFor(controller))
               ConditionBlock<T>(controller: controller),
           ],
         ),
@@ -119,6 +134,38 @@ class _StatusMenuButton<T extends Object, S extends Enum>
                 onPressed: () => controller.status = status,
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusTabs<T extends Object, S extends Enum> extends StatelessWidget {
+  static const _tabWidth = 104.0;
+
+  final ConditionFilterController<T, S> controller;
+
+  const _StatusTabs({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: controller.statuses.length * _tabWidth,
+      ),
+      child: ListenableBuilder(
+        listenable: controller.counted,
+        builder: (context, _) => ConnectedButtonBar<S>(
+          segments: [
+            for (final status in controller.statuses)
+              (
+                status,
+                '${controller.labelOf(status)} '
+                    '${_grouped.format(controller.countOf(status))}',
+              ),
+          ],
+          value: controller.status,
+          onChanged: (status) => controller.status = status,
         ),
       ),
     );
