@@ -74,8 +74,7 @@ final class IpcCoreTransport implements DesktopCoreTransport {
 
   final IpcServerBinder _bind;
   final Duration _handshakeTimeout;
-  final StreamController<DesktopTransportEvent> _events =
-      StreamController<DesktopTransportEvent>.broadcast();
+  final StreamController<DesktopTransportEvent> _events;
   final StreamController<Uint8List> _frames =
       StreamController<Uint8List>.broadcast();
 
@@ -97,8 +96,10 @@ final class IpcCoreTransport implements DesktopCoreTransport {
     required this.address,
     IpcServerBinder? bind,
     Duration handshakeTimeout = const Duration(seconds: 5),
+    StreamController<DesktopTransportEvent>? events,
   }) : _bind = bind ?? _bindIpcServer,
-       _handshakeTimeout = handshakeTimeout;
+       _handshakeTimeout = handshakeTimeout,
+       _events = events ?? StreamController<DesktopTransportEvent>.broadcast();
 
   static Future<IpcServer> _bindIpcServer(String address) {
     return IpcServer.bind(address: address);
@@ -339,18 +340,39 @@ final class IpcCoreTransport implements DesktopCoreTransport {
     if (_state == DesktopTransportState.closed) {
       return Future.error(StateError('IPC transport is closed'));
     }
-    return events
-        .firstWhere(
-          (event) => event is TransportConnected || event is TransportFailed,
-        )
-        .then<TransportConnected>((event) {
-          if (event case TransportConnected()) {
-            return event;
-          }
-          final failure = event as TransportFailed;
-          Error.throwWithStackTrace(failure.error, failure.stackTrace);
-        })
-        .timeout(timeout);
+    final waiter = Completer<TransportConnected>();
+    late final StreamSubscription<DesktopTransportEvent> subscription;
+    late final Timer timer;
+    void settle(void Function() complete) {
+      if (waiter.isCompleted) {
+        return;
+      }
+      timer.cancel();
+      subscription.cancel().ignore();
+      complete();
+    }
+
+    subscription = events.listen(
+      (event) => switch (event) {
+        TransportConnected() => settle(() => waiter.complete(event)),
+        TransportFailed(:final error, :final stackTrace) => settle(
+          () => waiter.completeError(error, stackTrace),
+        ),
+        TransportReady() || TransportDisconnected() => null,
+      },
+      onDone: () => settle(
+        () => waiter.completeError(StateError('IPC transport is closed')),
+      ),
+    );
+    timer = Timer(
+      timeout,
+      () => settle(
+        () => waiter.completeError(
+          TimeoutException('No Core connected in time', timeout),
+        ),
+      ),
+    );
+    return waiter.future;
   }
 
   @override

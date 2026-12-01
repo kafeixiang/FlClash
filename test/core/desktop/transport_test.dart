@@ -162,6 +162,39 @@ void main() {
       expect(boundAddresses, hasLength(1));
     });
 
+    test('a connection wait that times out stops listening', () async {
+      final events = StreamController<DesktopTransportEvent>.broadcast();
+      addTearDown(events.close);
+      final counted = IpcCoreTransport(
+        address: 'test-address',
+        bind: (_) async => server,
+        events: events,
+      );
+      addTearDown(counted.close);
+      await counted.open();
+
+      for (var attempt = 0; attempt < 3; attempt++) {
+        await expectLater(
+          counted.waitUntilConnected(const Duration(milliseconds: 1)),
+          throwsA(isA<TimeoutException>()),
+        );
+      }
+
+      expect(events.hasListener, isFalse);
+    });
+
+    test('a connection wait ends with the transport', () async {
+      await transport.open();
+
+      final waiting = expectLater(
+        transport.waitUntilConnected(const Duration(seconds: 5)),
+        throwsA(isA<StateError>()),
+      );
+      await transport.close();
+
+      await waiting;
+    });
+
     test('waitUntilConnected waits for a connected event', () async {
       await transport.open();
 
