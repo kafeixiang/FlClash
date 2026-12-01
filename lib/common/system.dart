@@ -132,18 +132,21 @@ class System {
   bool get hasHelperService =>
       isWindows || (isLinux && !isAppImage && _hasSystemd);
 
-  /// Whether the Helper's service is registered, which says nothing of whether
-  /// it runs; a registration this account cannot read counts as none.
+  /// `SERVICE_DISABLED`, the service start type no start request can override.
+  static const _serviceDisabled = 4;
+
+  /// Says nothing of whether it runs; a registration this account cannot
+  /// read counts as none.
   bool get helperServiceInstalled {
     if (Platform.isLinux) {
       return File(helperUnitPath).existsSync();
     }
     if (Platform.isWindows) {
-      return rust_api.readLocalMachineDword(
-            key: helperServiceKey,
-            value: 'Start',
-          ) !=
-          null;
+      final start = rust_api.readLocalMachineDword(
+        key: helperServiceKey,
+        value: 'Start',
+      );
+      return start != null && start != _serviceDisabled;
     }
     return false;
   }
