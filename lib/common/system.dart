@@ -132,6 +132,22 @@ class System {
   bool get hasHelperService =>
       isWindows || (isLinux && !isAppImage && _hasSystemd);
 
+  /// Whether the Helper's service is registered, which says nothing of whether
+  /// it runs; a registration this account cannot read counts as none.
+  bool get helperServiceInstalled {
+    if (Platform.isLinux) {
+      return File(helperUnitPath).existsSync();
+    }
+    if (Platform.isWindows) {
+      return rust_api.readLocalMachineDword(
+            key: helperServiceKey,
+            value: 'Start',
+          ) !=
+          null;
+    }
+    return false;
+  }
+
   Future<bool> checkIsAdmin() async {
     if (hasHelperService) {
       return await helperClient.readiness() == HelperReadiness.ready;
@@ -526,7 +542,7 @@ class Linux {
   }
 
   Future<bool> _isHelperStillStarting() async {
-    if (!File(helperUnitPath).existsSync() ||
+    if (!system.helperServiceInstalled ||
         FileSystemEntity.typeSync(helperSocketPath) !=
             FileSystemEntityType.notFound) {
       return false;

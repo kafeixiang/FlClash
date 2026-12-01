@@ -39,8 +39,9 @@ const packageName = 'com.follow.clash';
 final unixSocketPath = _privateSocketPath();
 final windowsPipeName = '\\\\.\\pipe\\FlClashCore_${_randomId()}';
 const helperPort = 47890;
-const helperPortKey =
-    'SYSTEM\\CurrentControlSet\\Services\\$helperServiceName\\Runtime';
+const helperServiceKey =
+    'SYSTEM\\CurrentControlSet\\Services\\$helperServiceName';
+const helperPortKey = '$helperServiceKey\\Runtime';
 const helperPortValue = 'Port';
 const helperSocketPath = '/run/$_appSlug/helper.sock';
 const helperUnitPath = '/etc/systemd/system/$_appSlug-helper.service';
