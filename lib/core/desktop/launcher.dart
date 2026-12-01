@@ -192,18 +192,28 @@ final class HelperLauncherResolver implements DesktopCoreLauncherResolver {
   final CoreProcessLauncher helperLauncher;
   final HelperReadinessProbe helperReady;
 
+  /// Whether this launch is for a TUN only the Helper can open.
+  final bool Function() helperRequired;
+
+  /// Waits, within its own deadline, for a Helper that is still starting.
+  final Future<bool> Function() awaitHelper;
+
   const HelperLauncherResolver({
     required this.hasHelper,
     required this.directLauncher,
     required this.helperLauncher,
     required this.helperReady,
+    required this.helperRequired,
+    required this.awaitHelper,
   });
 
   @override
   Future<CoreProcessLauncher> resolve() async {
     if (!hasHelper) return directLauncher;
-    final readiness = await helperReady();
-    if (readiness == HelperReadiness.ready) {
+    final ready = helperRequired()
+        ? await awaitHelper()
+        : await helperReady() == HelperReadiness.ready;
+    if (ready) {
       return FallbackCoreLauncher(
         primary: helperLauncher,
         fallback: directLauncher,

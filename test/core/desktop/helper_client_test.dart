@@ -595,6 +595,8 @@ void main() {
       directLauncher: direct,
       helperLauncher: helper,
       helperReady: () async => helperReadiness,
+      helperRequired: () => false,
+      awaitHelper: () => fail('a launch without TUN must not wait'),
     );
 
     final resolved = await resolver.resolve();
@@ -620,10 +622,35 @@ void main() {
         readyCalls++;
         return HelperReadiness.ready;
       },
+      helperRequired: () => true,
+      awaitHelper: () async {
+        readyCalls++;
+        return true;
+      },
     );
 
     expect(await resolver.resolve(), same(direct));
     expect(readyCalls, 0);
+  });
+
+  test('a launch that needs the Helper waits for it to come up', () async {
+    final direct = FakeLauncher(owner: CoreProcessOwner.direct, pid: 1);
+    final helper = FakeLauncher(owner: CoreProcessOwner.helper, pid: 2);
+    var waits = 0;
+    final resolver = HelperLauncherResolver(
+      hasHelper: true,
+      directLauncher: direct,
+      helperLauncher: helper,
+      helperReady: () async => HelperReadiness.notReady,
+      helperRequired: () => true,
+      awaitHelper: () async => ++waits > 1,
+    );
+
+    expect(await resolver.resolve(), same(direct));
+    final resolved = await resolver.resolve();
+
+    expect(waits, 2);
+    expect((resolved as FallbackCoreLauncher).primary, same(helper));
   });
 
   group('FallbackCoreLauncher', () {

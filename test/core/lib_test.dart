@@ -371,6 +371,26 @@ void main() {
     expect(service.frames.generation, isNot(first));
   });
 
+  test('a restart asked for before a stop does not start again, while '
+      'one asked for before another restart does', () async {
+    await lib.start();
+    final asked = lib.lifecycleRevision;
+
+    await lib.restart(since: asked);
+    expect(
+      (await lib.restart(since: asked)).outcome,
+      CoreLifecycleOutcome.applied,
+    );
+
+    await lib.stop();
+    service.calls.clear();
+    expect(
+      (await lib.restart(since: asked)).outcome,
+      CoreLifecycleOutcome.superseded,
+    );
+    expect(service.calls, isEmpty);
+  });
+
   group('close', () {
     test('is terminal and rejects later lifecycle intents', () async {
       await lib.start();

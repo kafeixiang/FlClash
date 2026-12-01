@@ -160,6 +160,32 @@ void main() {
       expect(client.pendingCount, 0);
     });
 
+    test('a call for a connection that was replaced fails unsent', () async {
+      await connect();
+      channel.disconnect();
+      channel.connect();
+
+      final result = client.call<Object?>(
+        'config.patch',
+        decode: (result) => result,
+        generation: 1,
+      );
+      await settle();
+      channel.answerHello();
+
+      await expectLater(
+        result,
+        throwsA(
+          isA<CoreMethodException>().having(
+            (error) => error.code,
+            'code',
+            'session_superseded',
+          ),
+        ),
+      );
+      expect(channel.sent.where((m) => m['method'] == 'config.patch'), isEmpty);
+    });
+
     test('fails calls in flight when the session is lost', () async {
       final result = await callStatus();
       channel.disconnect();

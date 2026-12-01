@@ -37,6 +37,8 @@ class CoreService extends CoreBackend implements ListenerBackend {
     final address = system.isWindows ? windowsPipeName : unixSocketPath;
     final directLauncher = DirectCoreLauncher();
 
+    late final CoreClient client;
+    late final CoreService service;
     final lifecycle = DesktopCoreLifecycle(
       transport: IpcCoreTransport(address: address),
       launcherResolver: HelperLauncherResolver(
@@ -44,14 +46,17 @@ class CoreService extends CoreBackend implements ListenerBackend {
         directLauncher: directLauncher,
         helperLauncher: HelperLauncher(helperClient),
         helperReady: () => helperClient.readiness(),
+        helperRequired: () => service.needsHelper(),
+        awaitHelper: waitForHelperService,
       ),
+      greet: () => client.ready(),
       verifyPeerPid: system.isWindows,
     );
-    final client = CoreClient(
+    client = CoreClient(
       SocketFrameChannel(lifecycle.transport),
       debug: kDebugMode,
     );
-    return CoreService._(
+    return service = CoreService._(
       lifecycle: lifecycle,
       client: client,
       api: RpcCoreApi(client),
@@ -81,7 +86,14 @@ class CoreService extends CoreBackend implements ListenerBackend {
   Future<CoreLifecycleResult> start() => _lifecycle.start();
 
   @override
-  Future<CoreLifecycleResult> restart() => _lifecycle.restart();
+  int get lifecycleRevision => _lifecycle.revision;
+
+  @override
+  DesktopCoreSession? get session => _lifecycle.session;
+
+  @override
+  Future<CoreLifecycleResult> restart({int? since}) =>
+      _lifecycle.restart(since: since);
 
   @override
   Future<CoreLifecycleResult> stop() => _lifecycle.stop();

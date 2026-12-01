@@ -358,6 +358,7 @@ void main() {
     test('applies the profile after restarting a stopped core', () async {
       final container = ProviderContainer(
         overrides: [
+          coreHandlerProvider.overrideWithValue(coreMocks().controller),
           coreActionProvider.overrideWith(_TestCoreAction.new),
           setupActionProvider.overrideWith(_TestSetupAction.new),
         ],
@@ -380,6 +381,7 @@ void main() {
       () async {
         final container = ProviderContainer(
           overrides: [
+            coreHandlerProvider.overrideWithValue(coreMocks().controller),
             coreActionProvider.overrideWith(_TestCoreAction.new),
             setupActionProvider.overrideWith(_TestSetupAction.new),
           ],
@@ -404,6 +406,7 @@ void main() {
       () async {
         final container = ProviderContainer(
           overrides: [
+            coreHandlerProvider.overrideWithValue(coreMocks().controller),
             coreActionProvider.overrideWith(_TestCoreAction.new),
             setupActionProvider.overrideWith(_TestSetupAction.new),
           ],
@@ -426,6 +429,7 @@ void main() {
     test('a restart resumes a run a lost Core session ended', () async {
       final container = ProviderContainer(
         overrides: [
+          coreHandlerProvider.overrideWithValue(coreMocks().controller),
           coreActionProvider.overrideWith(_TestCoreAction.new),
           setupActionProvider.overrideWith(_TestSetupAction.new),
         ],
@@ -448,6 +452,7 @@ void main() {
       () async {
         final container = ProviderContainer(
           overrides: [
+            coreHandlerProvider.overrideWithValue(coreMocks().controller),
             coreActionProvider.overrideWith(_TestCoreAction.new),
             setupActionProvider.overrideWith(_TestSetupAction.new),
             commonActionProvider.overrideWith(_RaceCommonAction.new),
@@ -475,6 +480,7 @@ void main() {
       () async {
         final container = ProviderContainer(
           overrides: [
+            coreHandlerProvider.overrideWithValue(coreMocks().controller),
             coreActionProvider.overrideWith(_TestCoreAction.new),
             setupActionProvider.overrideWith(_TestSetupAction.new),
           ],
@@ -502,6 +508,7 @@ void main() {
     test('reapplies the latest request without restarting twice', () async {
       final container = ProviderContainer(
         overrides: [
+          coreHandlerProvider.overrideWithValue(coreMocks().controller),
           coreActionProvider.overrideWith(_TestCoreAction.new),
           setupActionProvider.overrideWith(_TestSetupAction.new),
         ],
@@ -534,6 +541,7 @@ void main() {
     test('surfaces a failed restart to its caller as a rejection', () async {
       final container = ProviderContainer(
         overrides: [
+          coreHandlerProvider.overrideWithValue(coreMocks().controller),
           coreActionProvider.overrideWith(_TestCoreAction.new),
           setupActionProvider.overrideWith(_TestSetupAction.new),
         ],
@@ -601,6 +609,7 @@ void main() {
       () async {
         final container = ProviderContainer(
           overrides: [
+            coreHandlerProvider.overrideWithValue(coreMocks().controller),
             coreActionProvider.overrideWith(_TestCoreAction.new),
             setupActionProvider.overrideWith(_TestSetupAction.new),
           ],
@@ -631,6 +640,7 @@ void main() {
     test('restartCore treats a coalesced outcome as applied', () async {
       final container = ProviderContainer(
         overrides: [
+          coreHandlerProvider.overrideWithValue(coreMocks().controller),
           coreActionProvider.overrideWith(_TestCoreAction.new),
           setupActionProvider.overrideWith(_TestSetupAction.new),
         ],
@@ -852,6 +862,7 @@ void main() {
         late _RestartRecordingCoreAction coreAction;
         final container = ProviderContainer(
           overrides: [
+            coreHandlerProvider.overrideWithValue(coreMocks().controller),
             setupActionProvider.overrideWith(() {
               setupAction = _AuthorizationSetupAction([AuthorizeCode.success]);
               return setupAction;
@@ -887,6 +898,7 @@ void main() {
         late _RestartRecordingCoreAction coreAction;
         final container = ProviderContainer(
           overrides: [
+            coreHandlerProvider.overrideWithValue(coreMocks().controller),
             currentProfileProvider.overrideWithValue(null),
             setupActionProvider.overrideWith(() {
               setupAction = _AuthorizationSetupAction([AuthorizeCode.success]);
@@ -917,6 +929,7 @@ void main() {
       late _HandoffSetupAction setupAction;
       final container = ProviderContainer(
         overrides: [
+          coreHandlerProvider.overrideWithValue(coreMocks().controller),
           coreActionProvider.overrideWith(_TestCoreAction.new),
           setupActionProvider.overrideWith(() {
             setupAction = _HandoffSetupAction([AuthorizeCode.success]);
@@ -949,6 +962,7 @@ void main() {
       late _AuthorizationSetupAction setupAction;
       final container = ProviderContainer(
         overrides: [
+          coreHandlerProvider.overrideWithValue(coreMocks().controller),
           currentProfileProvider.overrideWithValue(null),
           setupActionProvider.overrideWith(() {
             setupAction = _AuthorizationSetupAction([AuthorizeCode.success]);
@@ -1053,7 +1067,7 @@ class _TestCoreAction extends CoreAction {
   }
 
   @override
-  Future<CoreLifecycleResult> restartLifecycle() {
+  Future<CoreLifecycleResult> restartLifecycle({int? since}) {
     lifecycleRestartCount++;
     return restartCompleter?.future ?? Future.value(_restartResult);
   }
@@ -1127,9 +1141,9 @@ class _RestartRecordingCoreAction extends CoreAction {
   }
 }
 
-class _FailingRestartCoreAction extends CoreAction {
+class _FailingRestartCoreAction extends _TestCoreAction {
   @override
-  Future<bool> restartCore() async {
+  Future<CoreLifecycleResult> restartLifecycle({int? since}) async {
     throw _restartFailure;
   }
 }

@@ -4,11 +4,14 @@ part of '../action.dart';
 class CoreAction extends _$CoreAction {
   CoreController get _core => ref.read(coreHandlerProvider);
 
-  int _requestedRestartRevision = 0;
-  Future<bool>? _restartOperation;
+  _RestartRequest? _restart;
 
   @override
   void build() {}
+
+  void _askHelperDemand() {
+    _core.needsHelper = ref.read(setupActionProvider.notifier)._tunNeedsHelper;
+  }
 
   Future<void> initCore() async {
     final isInit =
@@ -38,6 +41,7 @@ class CoreAction extends _$CoreAction {
 
   Future<void> startCore() async {
     ref.read(coreStatusProvider.notifier).value = CoreStatus.connecting;
+    _askHelperDemand();
     try {
       final result = await startLifecycle();
       await _applyLifecycleResult(result);
@@ -64,8 +68,8 @@ class CoreAction extends _$CoreAction {
   }
 
   @protected
-  Future<CoreLifecycleResult> restartLifecycle() {
-    return _core.restart();
+  Future<CoreLifecycleResult> restartLifecycle({int? since}) {
+    return _core.restart(since: since);
   }
 
   // Nothing in lib/ calls CoreController.stop(); only close() (app exit)
@@ -78,6 +82,7 @@ class CoreAction extends _$CoreAction {
     if (result.outcome == CoreLifecycleOutcome.superseded) {
       return false;
     }
+    ref.read(setupActionProvider.notifier)._refuseUnprivilegedTun();
     if (statusFirst) {
       ref.read(coreStatusProvider.notifier).value = CoreStatus.connected;
       await initCore();
@@ -121,53 +126,88 @@ class CoreAction extends _$CoreAction {
     await _core.api.debugCrash();
   }
 
+  /// Completes with the final outcome of the restart this call joined.
   Future<bool> restartCore() {
-    _requestedRestartRevision++;
-    final activeOperation = _restartOperation;
-    if (activeOperation != null) {
-      return activeOperation;
+    final since = _core.lifecycleRevision;
+    final running = _restart;
+    if (running != null) {
+      running.join(_RestartPending.reapply, since: since);
+      return running.done.future;
     }
-
-    final operation = _runRestartWorker();
-    _restartOperation = operation;
-    return operation;
+    final request = _RestartRequest(since: since);
+    _restart = request;
+    unawaited(_runRestartWorker(request));
+    return request.done.future;
   }
 
-  Future<bool> _runRestartWorker() async {
+  /// A grant made after the last restart was issued needs one more.
+  Future<void> _runRestartWorker(_RestartRequest request) async {
     final setup = ref.read(setupActionProvider.notifier);
-    var authorizedNow = false;
+    var succeeded = false;
     try {
       ref.read(coreStatusProvider.notifier).value = CoreStatus.connecting;
-      authorizedNow = await setup._authorizeTunBeforeRestart();
-      final result = await restartLifecycle();
-      if (!await _applyLifecycleResult(result, statusFirst: true)) {
-        return false;
-      }
-
-      var appliedRevision = 0;
-      var applied = true;
-      while (appliedRevision < _requestedRestartRevision) {
-        final revision = _requestedRestartRevision;
-        if (ref.read(setupActionProvider.notifier).wantsRunning) {
-          applied = await ref
-              .read(setupActionProvider.notifier)
-              .setRunning(true, initialize: true);
-        } else {
-          applied = await ref
-              .read(setupActionProvider.notifier)
-              .applyProfile(force: true);
+      request.grant = await setup._authorizeTunBeforeRestart();
+      _askHelperDemand();
+      var restartedAt = -1;
+      for (
+        var pending = request.takePending();
+        pending != null;
+        pending = request.takePending()
+      ) {
+        if (pending == _RestartPending.freshSession) {
+          ref.read(coreStatusProvider.notifier).value = CoreStatus.connecting;
+          final result = await restartLifecycle(since: request.since);
+          if (!await _applyLifecycleResult(result, statusFirst: true)) {
+            succeeded = false;
+            break;
+          }
+          restartedAt = result.revision;
         }
-        appliedRevision = revision;
+        succeeded = await setup._applyAfterRestart(request);
+        if (setup._grantMadeSince(restartedAt) case final grant?) {
+          request.grant = grant;
+          request.join(_RestartPending.freshSession);
+        }
       }
-      return applied;
-    } catch (error) {
-      if (authorizedNow) {
-        setup._forgetTunAuthorization();
-      }
+      _finish(request, setup, succeeded);
+      request.done.complete(succeeded);
+    } catch (error, stackTrace) {
+      _finish(request, setup, false);
       _markStopped(error);
-      rethrow;
-    } finally {
-      _restartOperation = null;
+      request.done.completeError(error, stackTrace);
     }
+  }
+
+  void _finish(_RestartRequest request, SetupAction setup, bool succeeded) {
+    _restart = null;
+    if (!succeeded) {
+      setup._revokeTunGrant(request.grant);
+    }
+  }
+}
+
+enum _RestartPending { reapply, freshSession }
+
+final class _RestartRequest {
+  final done = Completer<bool>();
+  _RestartPending? _pending = _RestartPending.freshSession;
+  _TunGrant? grant;
+  int since;
+
+  _RestartRequest({required this.since});
+
+  void join(_RestartPending pending, {int? since}) {
+    if (_pending != _RestartPending.freshSession) {
+      _pending = pending;
+    }
+    if (since != null) {
+      this.since = since;
+    }
+  }
+
+  _RestartPending? takePending() {
+    final pending = _pending;
+    _pending = null;
+    return pending;
   }
 }

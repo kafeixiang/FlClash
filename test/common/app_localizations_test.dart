@@ -210,6 +210,43 @@ void main() {
     );
   });
 
+  group('a Core start that fails', () {
+    DesktopCoreFailure wrapped(Object cause) => DesktopCoreFailure(
+      code: 'start_failed',
+      phase: DesktopCorePhase.starting,
+      revision: 1,
+      cause: cause,
+    );
+
+    test('says what its cause would say', () {
+      const unavailable = CoreMethodException(
+        code: 'core_unavailable',
+        message: 'Core is not connected',
+      );
+      const refused = CoreMethodException(code: 'io', message: 'pipe reset');
+
+      for (final cause in [unavailable, refused]) {
+        expect(
+          userFacingErrorMessage(wrapped(cause), appLocalizations),
+          userFacingErrorMessage(cause, appLocalizations),
+        );
+      }
+    });
+
+    test('calls a Core that never answers unavailable', () {
+      final silent = TimeoutException('Core method core.hello timed out');
+
+      expect(
+        userFacingErrorMessage(silent, appLocalizations),
+        appLocalizations.coreUnavailableTip,
+      );
+      expect(
+        userFacingErrorMessage(wrapped(silent), appLocalizations),
+        appLocalizations.coreUnavailableTip,
+      );
+    });
+  });
+
   group('a lost Core session', () {
     test('says the connection is gone when it has no cause', () {
       expect(

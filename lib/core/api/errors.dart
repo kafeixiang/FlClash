@@ -31,6 +31,7 @@ class CoreMethodException implements Exception {
     'transport_disconnected',
     'transport_error',
     'core_unavailable',
+    'session_superseded',
   }.contains(code);
 
   String get kind => switch (details) {

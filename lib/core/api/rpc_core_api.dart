@@ -29,12 +29,14 @@ final class RpcCoreApi implements CoreApi {
     Decoder<T> decode, {
     Object? params,
     Duration? timeout,
+    int? generation,
   }) {
     return client.call<T>(
       method,
       params: params,
       decode: decode,
       timeout: timeout,
+      generation: generation,
     );
   }
 
@@ -112,10 +114,12 @@ final class RpcCoreApi implements CoreApi {
     Map<String, String> selection = const {},
     required CoreOptionsArg options,
     JsonMap? host,
+    int? generation,
   }) {
     return _call(
       'config.apply',
       (r) => warningsOf(_object(r)),
+      generation: generation,
       params: {
         if (profilePath != null) 'profile': _profile(profilePath),
         'overlay': ?overlay,
@@ -127,10 +131,11 @@ final class RpcCoreApi implements CoreApi {
   }
 
   @override
-  Future<int> patchConfig(ConfigPatch patch) => _call(
+  Future<int> patchConfig(ConfigPatch patch, {int? generation}) => _call(
     'config.patch',
     (r) => _object(r)['seq'] as int,
     params: patch.toJson(),
+    generation: generation,
   );
 
   @override

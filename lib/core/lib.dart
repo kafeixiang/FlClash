@@ -28,6 +28,7 @@ class CoreLib extends CoreBackend {
   Future<CoreLifecycleResult>? _closeOperation;
   Future<void> _lastOperation = Future<void>.value();
   int _lifecycleRevision = 0;
+  int _stoppedAt = 0;
   bool _wantsSession = false;
   bool _closed = false;
 
@@ -152,13 +153,25 @@ class CoreLib extends CoreBackend {
   );
 
   @override
-  Future<CoreLifecycleResult> restart() async {
-    await stop();
+  int get lifecycleRevision => _lifecycleRevision;
+
+  @override
+  Future<CoreLifecycleResult> restart({int? since}) async {
+    if (since != null && _stoppedAt > since) {
+      return _superseded(_lifecycleRevision);
+    }
+    await _endSession();
     return start();
   }
 
   @override
   Future<CoreLifecycleResult> stop() {
+    final stopping = _endSession();
+    _stoppedAt = _lifecycleRevision;
+    return stopping;
+  }
+
+  Future<CoreLifecycleResult> _endSession() {
     if (_closed) {
       return Future.error(StateError('Core lifecycle is closed'));
     }

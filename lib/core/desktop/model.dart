@@ -66,10 +66,14 @@ final class DesktopCoreSession {
   final CoreProcessLease lease;
   final int connectionGeneration;
 
+  /// The newest lifecycle revision issued before its launcher was chosen.
+  final int launchEpoch;
+
   const DesktopCoreSession({
     required this.sessionId,
     required this.lease,
     required this.connectionGeneration,
+    required this.launchEpoch,
   });
 
   CoreProcessOwner get owner => lease.owner;

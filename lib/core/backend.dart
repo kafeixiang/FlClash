@@ -8,9 +8,21 @@ abstract class CoreBackend {
 
   Stream<String> get crashes => const Stream.empty();
 
+  /// The newest lifecycle revision issued so far.
+  int get lifecycleRevision;
+
+  /// The desktop session the Core runs in, null on Android or while none runs.
+  DesktopCoreSession? get session => null;
+
+  /// Asked at each desktop launch: whether it must run under the Helper.
+  bool Function() needsHelper = _never;
+
+  static bool _never() => false;
+
   Future<CoreLifecycleResult> start();
 
-  Future<CoreLifecycleResult> restart();
+  /// With [since], a stop or close issued after that revision supersedes it.
+  Future<CoreLifecycleResult> restart({int? since});
 
   Future<CoreLifecycleResult> stop();
 

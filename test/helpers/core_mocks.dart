@@ -20,6 +20,7 @@ CoreMocks coreMocks() {
   final backend = MockCoreBackend();
   final api = MockCoreApi();
   when(() => backend.api).thenReturn(api);
+  when(() => backend.lifecycleRevision).thenReturn(0);
   when(() => backend.crashes).thenAnswer((_) => const Stream<String>.empty());
   return (
     backend: backend,

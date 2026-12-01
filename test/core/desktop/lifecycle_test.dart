@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:fl_clash/core/api/channels/socket_channel.dart';
+import 'package:fl_clash/core/api/core_client.dart';
 import 'package:fl_clash/core/desktop/lifecycle.dart';
 import 'package:fl_clash/core/desktop/model.dart';
 import 'package:fl_clash/core/desktop/transport.dart';
@@ -474,6 +476,139 @@ void main() {
     },
   );
 
+  test('a connection lost after the start took its generation is never '
+      'published as running', () async {
+    final transport = FakeDesktopCoreTransport()
+      ..connectionAnswerGate = Completer<void>();
+    final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+    final lifecycle = _createLifecycle(
+      transport: transport,
+      resolver: MutableLauncherResolver(launcher),
+    );
+    final states = <DesktopCoreState>[];
+    final subscription = lifecycle.states.listen(states.add);
+
+    final start = lifecycle.start();
+    transport.ready();
+    await launcher.started;
+    transport.connect(pid: 42, generation: 1);
+    await pumpEventQueue();
+    transport.disconnect(1);
+    await pumpEventQueue();
+    transport.connectionAnswerGate!.complete();
+
+    await expectLater(
+      start,
+      throwsA(
+        isA<DesktopCoreFailure>()
+            .having((failure) => failure.code, 'code', 'unexpected_disconnect')
+            .having(
+              (failure) => failure.phase,
+              'phase',
+              DesktopCorePhase.starting,
+            ),
+      ),
+    );
+    expect(states.whereType<DesktopCoreRunning>(), isEmpty);
+    expect(launcher.lease.stopCount, 1);
+    await subscription.cancel();
+    await lifecycle.close();
+  });
+
+  test('a stop between the hello and the commit is never published as '
+      'running', () async {
+    final greeted = Completer<void>();
+    final transport = FakeDesktopCoreTransport();
+    final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+    final lifecycle = _createLifecycle(
+      transport: transport,
+      resolver: MutableLauncherResolver(launcher),
+      greet: () => greeted.future,
+    );
+    final states = <DesktopCoreState>[];
+    final subscription = lifecycle.states.listen(states.add);
+
+    final start = lifecycle.start();
+    transport.ready();
+    await launcher.started;
+    transport.connect(pid: 42, generation: 1);
+    await pumpEventQueue();
+    greeted.complete();
+    final stop = lifecycle.stop();
+
+    expect((await start).outcome, CoreLifecycleOutcome.superseded);
+    expect((await stop).outcome, CoreLifecycleOutcome.applied);
+    expect(states.whereType<DesktopCoreRunning>(), isEmpty);
+    expect(launcher.lease.stopCount, 1);
+    await subscription.cancel();
+    await lifecycle.close();
+  });
+
+  test('a Core that authenticates and never answers hello is not '
+      'published as running', () async {
+    final transport = FakeDesktopCoreTransport();
+    final client = CoreClient(
+      SocketFrameChannel(transport),
+      connectTimeout: const Duration(milliseconds: 50),
+    );
+    addTearDown(client.close);
+    final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+    final lifecycle = _createLifecycle(
+      transport: transport,
+      resolver: MutableLauncherResolver(launcher),
+      greet: client.ready,
+    );
+    final states = <DesktopCoreState>[];
+    final subscription = lifecycle.states.listen(states.add);
+
+    final start = lifecycle.start();
+    transport.ready();
+    await launcher.started;
+    transport.connect(pid: 42, generation: 1);
+
+    await expectLater(
+      start,
+      throwsA(
+        isA<DesktopCoreFailure>()
+            .having((failure) => failure.code, 'code', 'start_failed')
+            .having(
+              (failure) => failure.cause,
+              'cause',
+              isA<TimeoutException>(),
+            ),
+      ),
+    );
+    expect(transport.sentMessages.first, contains('core.hello'));
+    expect(states.whereType<DesktopCoreRunning>(), isEmpty);
+    expect(launcher.lease.stopCount, 1);
+    await subscription.cancel();
+    await lifecycle.close();
+  });
+
+  test('a fresh restart asked for before a stop does not launch', () async {
+    final transport = FakeDesktopCoreTransport();
+    final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+    final lifecycle = _createLifecycle(
+      transport: transport,
+      resolver: MutableLauncherResolver(launcher),
+    );
+    final start = lifecycle.start();
+    transport.ready();
+    await launcher.started;
+    transport.connect(pid: 42, generation: 1);
+    await start;
+    final asked = lifecycle.revision;
+
+    final stop = lifecycle.stop();
+    final restart = await lifecycle.restart(since: asked);
+    await stop;
+
+    expect(restart.outcome, CoreLifecycleOutcome.superseded);
+    expect(launcher.startCount, 1);
+    expect(lifecycle.state, isA<DesktopCoreIdle>());
+    await lifecycle.close();
+  });
+
   test('stale disconnect generation cannot stop the current session', () async {
     final transport = FakeDesktopCoreTransport();
     final direct = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
@@ -850,10 +985,12 @@ DesktopCoreLifecycle _createLifecycle({
   required MutableLauncherResolver resolver,
   Duration connection = const Duration(seconds: 1),
   Duration disconnection = const Duration(seconds: 1),
+  Future<void> Function()? greet,
 }) {
   return DesktopCoreLifecycle(
     transport: transport,
     launcherResolver: resolver,
+    greet: greet ?? () async {},
     sessionIdFactory: () => _sessionId,
     verifyPeerPid: true,
     timeouts: DesktopCoreTimeouts(

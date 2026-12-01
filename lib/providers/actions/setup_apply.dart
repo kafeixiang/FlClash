@@ -1,6 +1,6 @@
 part of '../action.dart';
 
-enum _SetupTaskResult { completed, handoffToCoreRestart, failed }
+enum _SetupTaskResult { completed, needsFreshSession, failed }
 
 typedef _SetupInputs = (
   SetupState,
@@ -20,17 +20,20 @@ class _SetupConfigApplier {
     required Ref Function() ref,
     required CoreController Function() core,
     required Future<bool> Function(bool enableTun) requestAdmin,
+    required bool Function(DesktopCoreSession? session) admitsTun,
     required _BuildProfileFn buildProfile,
     required Profile? Function() recoverMissing,
   }) : _readRef = ref,
        _core = core,
        _requestAdmin = requestAdmin,
+       _admitsTun = admitsTun,
        _buildProfile = buildProfile,
        _recoverMissing = recoverMissing;
 
   final Ref Function() _readRef;
   final CoreController Function() _core;
   final Future<bool> Function(bool enableTun) _requestAdmin;
+  final bool Function(DesktopCoreSession? session) _admitsTun;
   final _BuildProfileFn _buildProfile;
   final Profile? Function() _recoverMissing;
 
@@ -54,22 +57,20 @@ class _SetupConfigApplier {
   SetupParams get _appliedParams =>
       _setupParams.copyWith(selectedMap: const {}, host: null);
 
-  PatchClashConfig effectivePatchConfig(PatchClashConfig patchConfig) {
+  /// What [session] is to run; a write of it goes to that session only.
+  PatchClashConfig effectivePatchConfig(
+    PatchClashConfig patchConfig,
+    DesktopCoreSession? session,
+  ) {
     if (_ref.read(safeModeProvider)) {
       return patchConfig.copyWith(
         tun: patchConfig.tun.copyWith(enable: false),
         externalController: ExternalControllerStatus.close,
       );
     }
-    final authorized =
-        _ref.read(authorizedTunEnableProvider) ==
-        TunAuthorizationState.authorized;
     return patchConfig.copyWith(
       tun: patchConfig.tun.copyWith(
-        enable:
-            patchConfig.tun.enable &&
-            authorized &&
-            !_ref.read(tunDisabledThisRunProvider),
+        enable: patchConfig.tun.enable && _admitsTun(session),
       ),
       externalController: effectiveControllerOf(patchConfig, safeMode: false),
     );
@@ -90,7 +91,10 @@ class _SetupConfigApplier {
     return applied ==
         (
           setupState,
-          effectivePatchConfig(_ref.read(patchClashConfigProvider)),
+          effectivePatchConfig(
+            _ref.read(patchClashConfigProvider),
+            _core().session,
+          ),
           _ref.read(networkSettingProvider),
           _appliedParams,
         );
@@ -112,7 +116,10 @@ class _SetupConfigApplier {
   /// them too, for a Core that started from params saved before they did, and
   /// the options, which hand the CA trust a native start checked back to the
   /// app's own check.
-  Future<void> _patchHostSettings(PatchClashConfig config) async {
+  Future<void> _patchHostSettings(
+    PatchClashConfig config,
+    DesktopCoreSession? session,
+  ) async {
     try {
       await _core().updateConfig(
         ConfigPatch(
@@ -124,6 +131,7 @@ class _SetupConfigApplier {
           hostCredential: _ref.read(hostCredentialProvider),
           options: coreOptionsArgOf(_ref.read(coreOptionsProvider)),
         ),
+        generation: session?.connectionGeneration,
       );
     } catch (error) {
       commonPrint.log(
@@ -152,6 +160,7 @@ class _SetupConfigApplier {
     required Profile? profile,
     required BuiltProfile? realProfile,
     required SetupParams setupParams,
+    required DesktopCoreSession? session,
     required Future<void> Function()? preloadInvoke,
     required FutureOr Function()? onUpdated,
   }) async {
@@ -179,6 +188,7 @@ class _SetupConfigApplier {
     try {
       await _core().setupConfig(
         params: setupParams,
+        generation: session?.connectionGeneration,
         preloadInvoke: preloadInvoke,
         onApplied: () {
           outcome = realProfile == null
@@ -240,13 +250,18 @@ class _SetupConfigApplier {
   }) async {
     final profile = await _refreshCurrentProfile();
     commonPrint.log('setup ===> ${profile?.realLabel}');
-    final patchConfig = _ref.read(patchClashConfigProvider);
-    final shouldContinueSetup = await _requestAdmin(patchConfig.tun.enable);
+    final shouldContinueSetup = await _requestAdmin(
+      _ref.read(patchClashConfigProvider).tun.enable,
+    );
     if (!shouldContinueSetup) {
-      return _SetupTaskResult.handoffToCoreRestart;
+      return _SetupTaskResult.needsFreshSession;
     }
     final pushWatch = Stopwatch()..start();
-    final realPatchConfig = effectivePatchConfig(patchConfig);
+    final session = _core().session;
+    final realPatchConfig = effectivePatchConfig(
+      _ref.read(patchClashConfigProvider),
+      session,
+    );
     final networkSetting = _ref.read(networkSettingProvider);
     SetupState? setupState;
     final realProfile = await globalState.safeRun(() async {
@@ -272,7 +287,7 @@ class _SetupConfigApplier {
       globalState.lastConfigCounts = realProfile.counts;
       await preloadInvoke?.call();
       await _loadConfigWarnings();
-      await _patchHostSettings(realPatchConfig);
+      await _patchHostSettings(realPatchConfig, session);
       return _SetupTaskResult.completed;
     }
     // Go answers a config it rejects by running its built-in default, which
@@ -295,6 +310,7 @@ class _SetupConfigApplier {
             profile: profile,
             realProfile: realProfile,
             setupParams: setupParams,
+            session: session,
             preloadInvoke: preloadInvoke,
             onUpdated: onUpdated,
           );

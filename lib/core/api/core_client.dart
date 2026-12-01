@@ -173,14 +173,22 @@ final class CoreClient {
     }
   }
 
+  /// With [generation], a call the connection has moved past fails unsent.
   Future<T> call<T>(
     String method, {
     Object? params,
     required Decoder<T> decode,
     Duration? timeout,
+    int? generation,
   }) async {
     final wait = timeout ?? _defaultTimeout;
     await ready(wait < connectTimeout ? wait : connectTimeout);
+    if (generation != null && _channel.generation != generation) {
+      throw _unavailable(
+        'Core connection $generation was replaced',
+        'session_superseded',
+      );
+    }
     return _begin<T>(method, params, decode, wait).result;
   }
 

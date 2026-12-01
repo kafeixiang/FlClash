@@ -255,13 +255,24 @@ callers must not try to reuse a closed platform implementation.
 - A TUN failure changes only this run's effective value, never the saved setting. `tunDisabledThisRunProvider` is
   kept alive, not persisted, and starts false; a refused authorization (`AuthorizeCode.error`) and a TUN fault from the
   Core (`CoreManager._onEngineStatus`, desktop only) both set it and nothing else. The TUN value sent to the Core is
-  the saved setting, the authorization and the negated flag together (`updateParams`, `SetupAction`). While it is set,
+  the saved setting and `SetupAction._admitsTun(session)` together: an authorization, the negated flag, a session the
+  grant holds for (a grant that needed a restart holds only for Cores launched after it, by `launchEpoch`), and, where
+  the Helper grants TUN, a session the Helper runs. Full applies and patches both take the session first and write to
+  that connection only (`generation`; a replaced one fails `session_superseded` unsent). While it is set,
   `requestAdmin` passes without asking again, and the failure banner shows once, when it flips. Turning TUN off and on
   again does not clear it; a restart of the app retries. The copy says TUN is not used this run, never that the
   switch was turned off.
-- `restartCore()` coalesces overlapping callers behind one worker. `_requestedRestartRevision` records newer requests.
-  After the lifecycle restart, the worker reapplies running state or the profile, rereading `isStartProvider` on every
-  pass, until it has consumed the latest revision, so the newest start intent wins.
+- `restartCore()` coalesces overlapping callers behind one worker and one `_RestartRequest`; every caller waits for
+  its final result. After the lifecycle restart, the worker reapplies running state or the profile, rereading
+  `isStartProvider` on every pass, until no request is pending, so the newest start intent wins. A grant made after
+  the last restart was issued sends it round for a fresh session. An apply or patch that is granted hands off with
+  `needsFreshSession` once out of the setup queue and waits on `restartCore()`; the worker's own apply, marked for one
+  synchronous step, leaves such a grant to the worker instead of waiting on itself. A restart that does not succeed
+  takes back the grant it was for, and only that one. A restart carries the lifecycle revision it was asked at; a
+  stop or close issued since supersedes it.
+- When the TUN is on and the Helper grants it (authorized this run, or, on Linux, its unit installed), a launch waits
+  for the Helper within `waitForHelperService`'s deadline; a Core that still ends up direct fails the TUN
+  authorization the usual way and runs on without it.
 - The provider is an orchestration and presentation layer, not a process owner. Platform lifecycle code remains responsible
   for determining whether a Core process/service is actually running.
 
@@ -301,7 +312,9 @@ choose one for a new setting.
   (`expectSession`, one use), launches Core with it on the child's standard input, and accepts the authenticated peer
   the transport holds once the launcher has returned. The connection timeout starts there, so a slow launch does not
   use it up, and a Core that connected and died during the launch is never accepted. Windows additionally verifies that
-  the named-pipe peer PID equals the process PID returned by the Helper lease.
+  the named-pipe peer PID equals the process PID returned by the Helper lease. The session becomes `running` only once
+  the Core answers hello (`greet`), and is committed in one step only if the intent still keeps it and the transport
+  still holds the same connection.
 - Each running session retains its process owner, lease, PID, session ID, and transport connection generation. Stop
   needs the process exit confirmed; if the transport still holds a peer one event-loop turn later, the lifecycle resets
   the transport rather than wait for a disconnect that may never come.

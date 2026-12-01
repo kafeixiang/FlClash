@@ -141,11 +141,16 @@ final class FakeDesktopCoreTransport implements DesktopCoreTransport {
   @override
   void expectSession(String sessionId) => expectedSessions.add(sessionId);
 
+  /// Holds back the answer of a wait that already has its connection, so a
+  /// test can drop that connection before the waiter sees it.
+  Completer<void>? connectionAnswerGate;
+
   @override
   Future<TransportConnected> waitUntilConnected(Duration timeout) {
     final connection = _connection;
     if (connection != null) {
-      return Future.value(connection);
+      return connectionAnswerGate?.future.then((_) => connection) ??
+          Future.value(connection);
     }
     final failure = _failure;
     if (failure != null) {

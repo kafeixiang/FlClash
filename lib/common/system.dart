@@ -467,7 +467,7 @@ Future<AuthorizeCode> registerHelperService(
       break;
   }
 
-  final isRunning = await _waitForHelperService();
+  final isRunning = await waitForHelperService();
   commonPrint.log(
     isRunning
         ? 'helper service installation completed'
@@ -477,7 +477,7 @@ Future<AuthorizeCode> registerHelperService(
   return isRunning ? AuthorizeCode.success : AuthorizeCode.error;
 }
 
-Future<bool> _waitForHelperService({
+Future<bool> waitForHelperService({
   Duration timeout = const Duration(seconds: 6),
 }) async {
   const interval = Duration(seconds: 1);
@@ -513,7 +513,7 @@ class Linux {
       commonPrint.log(
         'waiting for the helper service to start with the system',
       );
-      if (await _waitForHelperService(timeout: const Duration(seconds: 30))) {
+      if (await waitForHelperService(timeout: const Duration(seconds: 30))) {
         commonPrint.log('helper service started with the system');
         return AuthorizeCode.success;
       }

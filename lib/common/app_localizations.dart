@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/common/exception.dart';
 import 'package:fl_clash/common/network_error.dart';
@@ -158,6 +160,11 @@ String userFacingErrorMessage(Object error, AppLocalizations appLocalizations) {
         CoreMethodException(isCoreUnavailable: true) =>
           appLocalizations.coreUnavailableTip,
         CoreMethodException(:final message) => message,
+        DesktopCoreFailure(
+          cause: final cause? && (CoreMethodException() || TimeoutException()),
+        ) =>
+          userFacingErrorMessage(cause, appLocalizations),
+        TimeoutException() => appLocalizations.coreUnavailableTip,
         _ => error.toString(),
       };
 }
