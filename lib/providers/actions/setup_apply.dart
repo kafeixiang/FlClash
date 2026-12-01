@@ -1,6 +1,33 @@
 part of '../action.dart';
 
-enum _SetupTaskResult { completed, needsFreshSession, failed }
+sealed class SetupResult {
+  const SetupResult();
+
+  static const applied = _Applied();
+  static const failed = _Failed();
+}
+
+final class _Applied extends SetupResult {
+  const _Applied();
+}
+
+final class _Failed extends SetupResult {
+  const _Failed();
+}
+
+/// Holds for a Core launched after [since] only.
+final class _FreshSessionNeeded extends SetupResult {
+  final TunGrant grant;
+  final int since;
+
+  const _FreshSessionNeeded(this.grant, this.since);
+}
+
+final class _NoSession extends SetupResult {
+  const _NoSession();
+}
+
+typedef _Admission = ({DesktopCoreSession? session, SetupResult? instead});
 
 typedef _SetupInputs = (
   SetupState,
@@ -19,20 +46,20 @@ class _SetupConfigApplier {
   _SetupConfigApplier({
     required Ref Function() ref,
     required CoreController Function() core,
-    required Future<bool> Function(bool enableTun) requestAdmin,
+    required Future<_Admission> Function() admit,
     required bool Function(DesktopCoreSession? session) admitsTun,
     required _BuildProfileFn buildProfile,
     required Profile? Function() recoverMissing,
   }) : _readRef = ref,
        _core = core,
-       _requestAdmin = requestAdmin,
+       _admit = admit,
        _admitsTun = admitsTun,
        _buildProfile = buildProfile,
        _recoverMissing = recoverMissing;
 
   final Ref Function() _readRef;
   final CoreController Function() _core;
-  final Future<bool> Function(bool enableTun) _requestAdmin;
+  final Future<_Admission> Function() _admit;
   final bool Function(DesktopCoreSession? session) _admitsTun;
   final _BuildProfileFn _buildProfile;
   final Profile? Function() _recoverMissing;
@@ -242,7 +269,7 @@ class _SetupConfigApplier {
     await onUpdated?.call();
   }
 
-  Future<_SetupTaskResult> apply({
+  Future<SetupResult> apply({
     bool force = false,
     bool silence = false,
     Future<void> Function()? preloadInvoke,
@@ -250,14 +277,11 @@ class _SetupConfigApplier {
   }) async {
     final profile = await _refreshCurrentProfile();
     commonPrint.log('setup ===> ${profile?.realLabel}');
-    final shouldContinueSetup = await _requestAdmin(
-      _ref.read(patchClashConfigProvider).tun.enable,
-    );
-    if (!shouldContinueSetup) {
-      return _SetupTaskResult.needsFreshSession;
+    final (:session, :instead) = await _admit();
+    if (instead != null) {
+      return instead;
     }
     final pushWatch = Stopwatch()..start();
-    final session = _core().session;
     final realPatchConfig = effectivePatchConfig(
       _ref.read(patchClashConfigProvider),
       session,
@@ -288,7 +312,7 @@ class _SetupConfigApplier {
       await preloadInvoke?.call();
       await _loadConfigWarnings();
       await _patchHostSettings(realPatchConfig, session);
-      return _SetupTaskResult.completed;
+      return SetupResult.applied;
     }
     // Go answers a config it rejects by running its built-in default, which
     // has no proxies, so until this push succeeds no applied config is known.
@@ -335,8 +359,8 @@ class _SetupConfigApplier {
       Error.throwWithStackTrace(handoffFailure!.$1, handoffFailure!.$2);
     }
     if (setupFailed || profileFailed) {
-      return _SetupTaskResult.failed;
+      return SetupResult.failed;
     }
-    return _SetupTaskResult.completed;
+    return SetupResult.applied;
   }
 }

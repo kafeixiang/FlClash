@@ -595,7 +595,6 @@ void main() {
       directLauncher: direct,
       helperLauncher: helper,
       helperReady: () async => helperReadiness,
-      helperRequired: () => false,
       awaitHelper: () => fail('a launch without TUN must not wait'),
     );
 
@@ -622,35 +621,37 @@ void main() {
         readyCalls++;
         return HelperReadiness.ready;
       },
-      helperRequired: () => true,
       awaitHelper: () async {
         readyCalls++;
         return true;
       },
     );
 
-    expect(await resolver.resolve(), same(direct));
+    expect(await resolver.resolve(helperRequired: true), same(direct));
     expect(readyCalls, 0);
   });
 
   test('a launch that needs the Helper waits for it to come up', () async {
     final direct = FakeLauncher(owner: CoreProcessOwner.direct, pid: 1);
     final helper = FakeLauncher(owner: CoreProcessOwner.helper, pid: 2);
-    var waits = 0;
+    final comesUp = Completer<bool>();
     final resolver = HelperLauncherResolver(
       hasHelper: true,
       directLauncher: direct,
       helperLauncher: helper,
       helperReady: () async => HelperReadiness.notReady,
-      helperRequired: () => true,
-      awaitHelper: () async => ++waits > 1,
+      awaitHelper: () => comesUp.future,
     );
 
-    expect(await resolver.resolve(), same(direct));
-    final resolved = await resolver.resolve();
+    var resolved = false;
+    final resolving = resolver
+        .resolve(helperRequired: true)
+        .whenComplete(() => resolved = true);
+    await pumpEventQueue();
+    expect(resolved, isFalse, reason: 'a Helper still starting is waited for');
+    comesUp.complete(true);
 
-    expect(waits, 2);
-    expect((resolved as FallbackCoreLauncher).primary, same(helper));
+    expect(((await resolving) as FallbackCoreLauncher).primary, same(helper));
   });
 
   group('FallbackCoreLauncher', () {

@@ -1,10 +1,11 @@
 part of '../action.dart';
 
-/// A TUN authorization; with [freshAfter], only for Cores launched after it.
-final class _TunGrant {
+/// A TUN authorization made this run; with [freshAfter], it holds only for
+/// Cores launched after that lifecycle revision.
+final class TunGrant {
   final int? freshAfter;
 
-  _TunGrant(this.freshAfter);
+  TunGrant._(this.freshAfter);
 }
 
 enum _RunKind {
@@ -47,7 +48,7 @@ class SetupAction extends _$SetupAction {
   late final _applier = _SetupConfigApplier(
     ref: () => ref,
     core: () => _core,
-    requestAdmin: requestAdmin,
+    admit: _admit,
     admitsTun: _admitsTun,
     buildProfile: getProfile,
     recoverMissing: recoverMissingProfile,
@@ -64,8 +65,8 @@ class SetupAction extends _$SetupAction {
   var _resumeOnRestart = false;
   var _exiting = false;
   var _pendingForceApply = false;
-  _TunGrant? _tunGrant;
-  _RestartRequest? _applyingFor;
+  TunGrant? _tunGrant;
+  static final _unauthorizedHelper = Object();
 
   @override
   void build() {
@@ -206,12 +207,23 @@ class SetupAction extends _$SetupAction {
   }
 
   Future<bool> _run(_RunKind kind) {
+    final request = _beginRun(kind);
+    return _trackRun(
+      request.running ? _start(request) : _stop(request),
+      initialize: request.initialize,
+    );
+  }
+
+  _RunRequest _beginRun(_RunKind kind) {
     final request = _RunRequest(kind);
     _latestRunRequest = request;
     _resumeOnRestart = false;
     _setLocalRunning(request.running);
-    final task = request.running ? _start(request) : _stop(request);
-    if (request.initialize || _initialRun != null && !ref.read(initProvider)) {
+    return request;
+  }
+
+  Future<T> _trackRun<T>(Future<T> task, {required bool initialize}) {
+    if (initialize || _initialRun != null && !ref.read(initProvider)) {
       // The caller reports the outcome. Bootstrap waits for the transition to settle.
       _initialRun = task.then<void>((_) {}, onError: (Object _) {});
     }
@@ -222,22 +234,16 @@ class SetupAction extends _$SetupAction {
     if (request.initialize) {
       var applied = false;
       try {
-        applied = await applyProfile(
-          force: !request.resume,
-          preloadInvoke: () => _startCoreRunning(request),
+        applied = await _settleSetup(
+          await runSetup(
+            force: !request.resume,
+            preloadInvoke: () => _startCoreRunning(request),
+          ),
         );
       } catch (error) {
-        if (_isCurrent(request)) {
-          dialogs.showBanner(
-            userFacingErrorMessage(error, currentAppLocalizations),
-            level: BannerLevel.error,
-          );
-        }
+        _reportStartFailure(request, error);
       }
-      if (!applied && _isCurrent(request)) {
-        await globalState.safeRun(() => setRunning(false));
-      }
-      return applied;
+      return _endStart(request, applied);
     }
 
     try {
@@ -251,6 +257,22 @@ class SetupAction extends _$SetupAction {
       applyProfileDebounce(force: true, silence: true);
     }
     return true;
+  }
+
+  void _reportStartFailure(_RunRequest request, Object error) {
+    if (_isCurrent(request)) {
+      dialogs.showBanner(
+        userFacingErrorMessage(error, currentAppLocalizations),
+        level: BannerLevel.error,
+      );
+    }
+  }
+
+  Future<bool> _endStart(_RunRequest request, bool applied) async {
+    if (!applied && _isCurrent(request)) {
+      await globalState.safeRun(() => setRunning(false));
+    }
+    return applied;
   }
 
   Future<void> _startCoreRunning(_RunRequest request) async {
@@ -500,15 +522,15 @@ class SetupAction extends _$SetupAction {
   @visibleForTesting
   Future<void> updateConfig() async {
     await globalState.safeRun(() async {
-      await _joinRestart(await _setupScheduler.run(_patchConfig));
+      await _settleSetup(await _setupScheduler.run(_patchConfig));
     });
   }
 
-  Future<_SetupTaskResult> _patchConfig() async {
-    if (!await requestAdmin(ref.read(patchClashConfigProvider).tun.enable)) {
-      return _SetupTaskResult.needsFreshSession;
+  Future<SetupResult> _patchConfig() async {
+    final (:session, :instead) = await _admit();
+    if (instead != null) {
+      return instead;
     }
-    final session = _core.session;
     final sync = ref.read(coreStateSyncProvider);
     final token = sync.patchStarted();
     final seq = await _core.updateConfig(
@@ -527,7 +549,7 @@ class SetupAction extends _$SetupAction {
       generation: session?.connectionGeneration,
     );
     sync.patched(token, seq);
-    return _SetupTaskResult.completed;
+    return SetupResult.applied;
   }
 
   @protected
@@ -635,24 +657,21 @@ class SetupAction extends _$SetupAction {
     bool force = false,
     Future<void> Function()? preloadInvoke,
   }) async {
-    final ownRestart = _applyingFor;
-    _applyingFor = null;
-    final result = await _runSetup(
-      force: force,
-      silence: silence,
-      preloadInvoke: preloadInvoke,
+    return _settleSetup(
+      await runSetup(
+        force: force,
+        silence: silence,
+        preloadInvoke: preloadInvoke,
+      ),
     );
-    if (ownRestart != null) {
-      return result != _SetupTaskResult.failed;
-    }
-    return await _joinRestart(result) != _SetupTaskResult.failed;
   }
 
-  Future<_SetupTaskResult> _runSetup({
+  @protected
+  Future<SetupResult> runSetup({
     bool silence = false,
     bool force = false,
     Future<void> Function()? preloadInvoke,
-  }) async {
+  }) {
     return _setupScheduler.run(() {
       return _applier.apply(
         force: force,
@@ -666,55 +685,57 @@ class SetupAction extends _$SetupAction {
     });
   }
 
-  Future<_SetupTaskResult> _joinRestart(_SetupTaskResult result) async {
-    if (result != _SetupTaskResult.needsFreshSession) {
-      return result;
-    }
-    final grant = _tunGrant;
-    final bool restarted;
-    try {
-      restarted = await ref.read(coreActionProvider.notifier).restartCore();
-    } catch (_) {
-      _revokeTunGrant(grant);
-      rethrow;
-    }
-    if (!restarted) {
-      _revokeTunGrant(grant);
-    }
-    return restarted ? _SetupTaskResult.completed : _SetupTaskResult.failed;
+  /// Out of the setup queue, which the restart's own apply needs.
+  Future<bool> _settleSetup(SetupResult result) {
+    return switch (result) {
+      _Applied() => Future.value(true),
+      _Failed() => Future.value(false),
+      _FreshSessionNeeded() =>
+        ref.read(coreActionProvider.notifier)._restartFor(result),
+      _NoSession() => ref.read(coreActionProvider.notifier)._joinRestart(),
+    };
   }
 
-  /// [_applyingFor] lives one synchronous step, until the apply takes it, so
-  /// the restart's own apply leaves a grant to it instead of waiting on it.
-  Future<bool> _applyAfterRestart(_RestartRequest request) {
-    _applyingFor = request;
-    try {
-      return wantsRunning
-          ? setRunning(true, initialize: true)
-          : applyProfile(force: true);
-    } finally {
-      _applyingFor = null;
+  Future<SetupResult> _applyAfterRestart() async {
+    if (!wantsRunning) {
+      return runSetup(force: true);
     }
+    final request = _beginRun(_RunKind.initialize);
+    final result = await _trackRun(
+      runSetup(
+        force: true,
+        preloadInvoke: () => _startCoreRunning(request),
+      ).catchError((Object error) {
+        _reportStartFailure(request, error);
+        return SetupResult.failed;
+      }),
+      initialize: true,
+    );
+    if (result is _Failed || result is _NoSession) {
+      await _endStart(request, false);
+    }
+    return result;
   }
 
-  Future<_TunGrant?> _authorizeTunBeforeRestart() async {
-    final granted = !await requestAdmin(
+  Future<_Admission> _admit() async {
+    final grant = await requestAdmin(
       ref.read(patchClashConfigProvider).tun.enable,
     );
-    return granted ? _tunGrant : null;
+    final session = _core.session;
+    if (grant != null && !_admitsTun(session)) {
+      return (
+        session: session,
+        instead: _FreshSessionNeeded(grant, _core.lifecycleRevision),
+      );
+    }
+    if (session == null && _core.bindsSessions) {
+      return (session: null, instead: const _NoSession());
+    }
+    return (session: session, instead: null);
   }
 
-  _TunGrant? _grantMadeSince(int revision) {
-    final grant = _tunGrant;
-    final after = grant?.freshAfter;
-    final authorized =
-        ref.read(authorizedTunEnableProvider) ==
-        TunAuthorizationState.authorized;
-    return after != null && after >= revision && authorized ? grant : null;
-  }
-
-  void _revokeTunGrant(_TunGrant? grant) {
-    if (grant == null || !identical(grant, _tunGrant)) {
+  void _revokeTunGrant(TunGrant grant) {
+    if (!identical(grant, _tunGrant)) {
       return;
     }
     _tunGrant = null;
@@ -736,34 +757,37 @@ class SetupAction extends _$SetupAction {
       null => true,
       final after => session.launchEpoch > after,
     };
-    return fresh && _ownerRunsTun(session);
+    return fresh &&
+        (!helperGrantsTun || session.owner == CoreProcessOwner.helper);
   }
 
-  bool _ownerRunsTun(DesktopCoreSession session) =>
-      !helperGrantsTun || session.lease.owner == CoreProcessOwner.helper;
-
-  bool _tunNeedsHelper() {
-    return helperGrantsTun &&
-        tunNeedsAuthorization &&
-        !ref.read(safeModeProvider) &&
-        !ref.read(tunDisabledThisRunProvider) &&
-        ref.read(patchClashConfigProvider).tun.enable &&
-        (ref.read(authorizedTunEnableProvider) ==
-                TunAuthorizationState.authorized ||
-            helperInstalled);
+  /// What the next launch needs the Helper for: the grant it is to use, or an
+  /// installed Helper not yet asked this run. The session keeps the answer.
+  Object? helperDemand() {
+    if (!helperGrantsTun ||
+        !_tunWanted(ref.read(patchClashConfigProvider).tun.enable)) {
+      return null;
+    }
+    if (ref.read(authorizedTunEnableProvider) ==
+        TunAuthorizationState.authorized) {
+      return _tunGrant;
+    }
+    return helperInstalled ? _unauthorizedHelper : null;
   }
 
   @protected
   bool get helperGrantsTun => system.hasHelperService;
 
-  /// Only Linux has a check that asks nothing of the Helper itself.
   @protected
-  bool get helperInstalled =>
-      system.isLinux && File(helperUnitPath).existsSync();
+  bool get helperInstalled => system.helperServiceInstalled;
 
-  void _refuseUnprivilegedTun() {
-    final session = _core.session;
-    if (session == null || _ownerRunsTun(session) || !_tunNeedsHelper()) {
+  /// A launch that needed the Helper and ran without it fails the TUN
+  /// authorization, unless what it needed it for has changed since.
+  void _refuseUnprivilegedTun(DesktopCoreSession? session) {
+    final demand = session?.helperDemand;
+    if (demand == null ||
+        session!.owner == CoreProcessOwner.helper ||
+        !identical(demand, helperDemand())) {
       return;
     }
     _failTunAuthorization(currentAppLocalizations.tunAuthorizationFailed);
@@ -816,19 +840,18 @@ class SetupAction extends _$SetupAction {
   @protected
   bool get tunNeedsAuthorization => system.isDesktop;
 
-  @visibleForTesting
-  Future<bool> requestAdmin(bool enableTun) async {
-    if (!enableTun ||
-        !tunNeedsAuthorization ||
-        ref.read(safeModeProvider) ||
-        ref.read(tunDisabledThisRunProvider)) {
-      return true;
-    }
-    final authorizationState = ref.read(authorizedTunEnableProvider);
-    if (authorizationState != TunAuthorizationState.none) {
-      return true;
-    }
+  bool _tunWanted(bool enableTun) =>
+      enableTun &&
+      tunNeedsAuthorization &&
+      !ref.read(safeModeProvider) &&
+      !ref.read(tunDisabledThisRunProvider);
 
+  @visibleForTesting
+  Future<TunGrant?> requestAdmin(bool enableTun) async {
+    if (!_tunWanted(enableTun) ||
+        ref.read(authorizedTunEnableProvider) != TunAuthorizationState.none) {
+      return null;
+    }
     final authorizationNotifier = ref.read(
       authorizedTunEnableProvider.notifier,
     );
@@ -843,22 +866,20 @@ class SetupAction extends _$SetupAction {
     }
 
     switch (code) {
-      case AuthorizeCode.success:
-        _tunGrant = _TunGrant(_core.lifecycleRevision);
+      case AuthorizeCode.success || AuthorizeCode.none:
+        final grant = TunGrant._(
+          code == AuthorizeCode.success ? _core.lifecycleRevision : null,
+        );
+        _tunGrant = grant;
         authorizationNotifier.value = TunAuthorizationState.authorized;
-        return false;
-      case AuthorizeCode.none:
-        _tunGrant = _TunGrant(null);
-        authorizationNotifier.value = TunAuthorizationState.authorized;
-        final session = _core.session;
-        return session == null || _ownerRunsTun(session);
+        return grant;
       case AuthorizeCode.error || AuthorizeCode.insecureInstallDir:
         _failTunAuthorization(
           code == AuthorizeCode.insecureInstallDir
               ? currentAppLocalizations.helperInsecureDirTip
               : currentAppLocalizations.tunAuthorizationFailed,
         );
-        return true;
+        return null;
     }
   }
 

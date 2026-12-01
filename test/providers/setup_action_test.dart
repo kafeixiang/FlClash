@@ -154,7 +154,7 @@ class TestSetupAction extends SetupAction {
   void resetCoreTraffic() => trafficResets++;
 
   @override
-  Future<bool> applyProfile({
+  Future<SetupResult> runSetup({
     bool silence = false,
     bool force = false,
     Future<void> Function()? preloadInvoke,
@@ -168,7 +168,7 @@ class TestSetupAction extends SetupAction {
       throw error;
     }
     await preloadInvoke?.call();
-    return true;
+    return SetupResult.applied;
   }
 }
 
@@ -214,35 +214,50 @@ class _ScriptedGrantSetupAction extends SetupAction {
   @override
   bool get helperGrantsTun => helperGrants;
 
+  bool installed = false;
+
   @override
-  bool get helperInstalled => false;
+  bool get helperInstalled => installed;
 
   @override
   Future<AuthorizeCode> authorizeCore() => answers[authorizeCalls++]();
 }
 
+/// Each launch commits what [onRestart] returns; a restart asked for before
+/// [haltedAt] is superseded, as the desktop lifecycle's is.
 class _StubLifecycleCoreAction extends CoreAction {
   int lifecycleRestarts = 0;
+  final List<int?> sinces = [];
+  Completer<void>? startGate;
   Completer<void>? restartGate;
   CoreLifecycleOutcome outcome = CoreLifecycleOutcome.applied;
   Error? restartError;
-  void Function()? onRestart;
+  DesktopCoreSession? Function()? onRestart;
   int Function() submit = () => 1;
+  int haltedAt = 0;
 
   @override
   Future<void> initCore() async {}
 
   @override
   Future<CoreLifecycleResult> startLifecycle() async {
-    onRestart?.call();
-    return const CoreLifecycleResult(
+    await startGate?.future;
+    return CoreLifecycleResult(
       revision: 1,
       outcome: CoreLifecycleOutcome.applied,
+      session: onRestart?.call(),
     );
   }
 
   @override
   Future<CoreLifecycleResult> restartLifecycle({int? since}) async {
+    sinces.add(since);
+    if (since != null && haltedAt > since) {
+      return CoreLifecycleResult(
+        revision: since,
+        outcome: CoreLifecycleOutcome.superseded,
+      );
+    }
     lifecycleRestarts++;
     final issued = submit();
     final gate = restartGate;
@@ -251,19 +266,24 @@ class _StubLifecycleCoreAction extends CoreAction {
     if (restartError case final error?) {
       throw error;
     }
-    onRestart?.call();
-    return CoreLifecycleResult(revision: issued, outcome: outcome);
+    return CoreLifecycleResult(
+      revision: issued,
+      outcome: outcome,
+      session: onRestart?.call(),
+    );
   }
 }
 
 DesktopCoreSession _session(
   int launchEpoch, {
   CoreProcessOwner owner = CoreProcessOwner.direct,
+  Object? helperDemand,
 }) => DesktopCoreSession(
   sessionId: 'session-$launchEpoch',
   lease: FakeProcessLease(owner: owner, pid: launchEpoch),
   connectionGeneration: launchEpoch,
   launchEpoch: launchEpoch,
+  helperDemand: helperDemand,
 );
 
 class _PortRepairSetupAction extends SetupAction {
@@ -1653,7 +1673,7 @@ void main() {
 
   group('requestAdmin', () {
     test('never asks for authorization while tun is disabled', () async {
-      expect(await action.requestAdmin(false), isTrue);
+      expect(await action.requestAdmin(false), isNull);
 
       expect(action.authorizeCalls, 0);
       expect(
@@ -1674,7 +1694,7 @@ void main() {
       addTearDown(scoped.dispose);
       scoped.read(setupActionProvider.notifier);
 
-      expect(await scopedAction.requestAdmin(true), isTrue);
+      expect(await scopedAction.requestAdmin(true), isNull);
       expect(scopedAction.authorizeCalls, 0);
       expect(
         scoped.read(authorizedTunEnableProvider),
@@ -1686,28 +1706,25 @@ void main() {
       container.read(authorizedTunEnableProvider.notifier).value =
           TunAuthorizationState.authorized;
 
-      expect(await action.requestAdmin(true), isTrue);
+      expect(await action.requestAdmin(true), isNull);
       expect(action.authorizeCalls, 0);
     });
 
-    test(
-      'a successful authorization hands off instead of continuing',
-      () async {
-        action.authorizeResult = AuthorizeCode.success;
+    test('a successful authorization makes a grant', () async {
+      action.authorizeResult = AuthorizeCode.success;
 
-        expect(await action.requestAdmin(true), isFalse);
-        expect(action.authorizeCalls, 1);
-        expect(
-          container.read(authorizedTunEnableProvider),
-          TunAuthorizationState.authorized,
-        );
-      },
-    );
+      expect(await action.requestAdmin(true), isNotNull);
+      expect(action.authorizeCalls, 1);
+      expect(
+        container.read(authorizedTunEnableProvider),
+        TunAuthorizationState.authorized,
+      );
+    });
 
-    test('a platform without an authorization step continues inline', () async {
+    test('a platform without an authorization step grants at once', () async {
       action.authorizeResult = AuthorizeCode.none;
 
-      expect(await action.requestAdmin(true), isTrue);
+      expect(await action.requestAdmin(true), isNotNull);
       expect(
         container.read(authorizedTunEnableProvider),
         TunAuthorizationState.authorized,
@@ -1747,7 +1764,7 @@ void main() {
         scoped.read(authorizedTunEnableProvider),
         TunAuthorizationState.none,
       );
-      expect(await scopedAction.requestAdmin(true), isTrue);
+      expect(await scopedAction.requestAdmin(true), isNull);
       expect(scopedAction.authorizeCalls, 1);
 
       final restarted = ProviderContainer();
@@ -1865,7 +1882,7 @@ void main() {
             .update((state) => state.copyWith.tun(enable: true));
         action.authorizeResult = AuthorizeCode.insecureInstallDir;
 
-        expect(await action.requestAdmin(true), isTrue);
+        expect(await action.requestAdmin(true), isNull);
         expect(container.read(tunDisabledThisRunProvider), isTrue);
         expect(
           container.read(authorizedTunEnableProvider),
@@ -4208,10 +4225,11 @@ void main() {
           () async => AuthorizeCode.none,
         ])..helperGrants = true;
         final coreAction = _StubLifecycleCoreAction()
-          ..onRestart = () => session = _session(1);
+          ..onRestart = () =>
+              session = _session(1, helperDemand: setupAction.helperDemand());
         final scoped = scopedWith(setupAction, coreAction: coreAction);
         setTun(scoped, enable: true);
-        expect(await setupAction.requestAdmin(true), isTrue);
+        expect(await setupAction.requestAdmin(true), isNotNull);
 
         await scoped.read(coreActionProvider.notifier).startCore();
 
@@ -4224,11 +4242,14 @@ void main() {
           () async => AuthorizeCode.none,
         ])..helperGrants = true;
         final coreAction = _StubLifecycleCoreAction()
-          ..onRestart = () =>
-              session = _session(1, owner: CoreProcessOwner.helper);
+          ..onRestart = () => session = _session(
+            1,
+            owner: CoreProcessOwner.helper,
+            helperDemand: setupAction.helperDemand(),
+          );
         final scoped = scopedWith(setupAction, coreAction: coreAction);
         setTun(scoped, enable: true);
-        expect(await setupAction.requestAdmin(true), isTrue);
+        expect(await setupAction.requestAdmin(true), isNotNull);
 
         await scoped.read(coreActionProvider.notifier).startCore();
 
@@ -4236,27 +4257,220 @@ void main() {
         expect(scoped.read(tunDisabledThisRunProvider), isFalse);
       });
 
-      test('a launch waits for the Helper only for a TUN it grants and an '
-          'install it knows of', () async {
+      test('a direct Core chosen before a grant does not fail the grant it '
+          'never needed the Helper for', () async {
+        final setupAction = _ScriptedGrantSetupAction([
+          () async => AuthorizeCode.success,
+        ])..helperGrants = true;
+        final coreAction = _StubLifecycleCoreAction();
+        final launched = coreAction.startGate = Completer<void>();
+        final scoped = scopedWith(setupAction, coreAction: coreAction);
+        coreAction.onRestart = () => session = _session(1);
+
+        final started = scoped.read(coreActionProvider.notifier).startCore();
+        await pumpEventQueue();
+        setTun(scoped, enable: true);
+        expect(await setupAction.requestAdmin(true), isNotNull);
+        launched.complete();
+        await started;
+
+        expect(authorization(scoped), TunAuthorizationState.authorized);
+        expect(scoped.read(tunDisabledThisRunProvider), isFalse);
+      });
+
+      test('a direct Core whose need for the Helper went away before it '
+          'committed leaves the TUN authorization alone', () async {
+        final setupAction = _ScriptedGrantSetupAction([])
+          ..helperGrants = true
+          ..installed = true;
+        final coreAction = _StubLifecycleCoreAction();
+        final launched = coreAction.startGate = Completer<void>();
+        final scoped = scopedWith(setupAction, coreAction: coreAction);
+        setTun(scoped, enable: true);
+        final demand = setupAction.helperDemand();
+        expect(demand, isNotNull);
+        coreAction.onRestart = () =>
+            session = _session(1, helperDemand: demand);
+
+        final started = scoped.read(coreActionProvider.notifier).startCore();
+        await pumpEventQueue();
+        setTun(scoped, enable: false);
+        launched.complete();
+        await started;
+
+        expect(scoped.read(tunDisabledThisRunProvider), isFalse);
+      });
+
+      test('a launch needs the Helper only for a TUN it grants or an install '
+          'it knows of, and for the same grant at commit', () async {
         final setupAction = _ScriptedGrantSetupAction([
           () async => AuthorizeCode.none,
         ])..helperGrants = true;
-        final scoped = scopedWith(
-          setupAction,
-          coreAction: _StubLifecycleCoreAction(),
-        );
-        await scoped.read(coreActionProvider.notifier).startCore();
-        final needsHelper =
-            verify(() => backend.needsHelper = captureAny()).captured.single
-                as bool Function();
+        final scoped = scopedWith(setupAction);
 
-        expect(needsHelper(), isFalse);
+        expect(setupAction.helperDemand(), isNull);
         setTun(scoped, enable: true);
-        expect(needsHelper(), isFalse);
-        await setupAction.requestAdmin(true);
-        expect(needsHelper(), isTrue);
+        expect(setupAction.helperDemand(), isNull);
+        setupAction.installed = true;
+        final installed = setupAction.helperDemand();
+        expect(installed, isNotNull);
+        expect(setupAction.helperDemand(), same(installed));
+        final grant = await setupAction.requestAdmin(true);
+        expect(setupAction.helperDemand(), same(grant));
         setupAction.helperGrants = false;
-        expect(needsHelper(), isFalse);
+        expect(setupAction.helperDemand(), isNull);
+      });
+
+      test('a grant a restart makes in its own apply for a direct Core starts '
+          'one the Helper runs before the restart reports success', () async {
+        final setupAction = _ScriptedGrantSetupAction([
+          () async => AuthorizeCode.none,
+        ])..helperGrants = true;
+        final coreAction = _StubLifecycleCoreAction();
+        final restartGate = coreAction.restartGate = Completer<void>();
+        final scoped = scopedWith(setupAction, coreAction: coreAction);
+        coreAction.onRestart = () => session = _session(
+          revision,
+          owner: revision > 1
+              ? CoreProcessOwner.helper
+              : CoreProcessOwner.direct,
+          helperDemand: revision > 1 ? setupAction.helperDemand() : null,
+        );
+        when(() => _applied(api)).thenAnswer((_) async => const []);
+
+        final restart = scoped.read(coreActionProvider.notifier).restartCore();
+        await pumpEventQueue();
+        setTun(scoped, enable: true);
+        restartGate.complete();
+
+        expect(await restart.timeout(const Duration(seconds: 5)), isTrue);
+        expect(coreAction.lifecycleRestarts, 2);
+        final applied = verify(
+          () => api.applyConfig(
+            profilePath: any(named: 'profilePath'),
+            overlay: any(named: 'overlay'),
+            selection: any(named: 'selection'),
+            options: any(named: 'options'),
+            host: any(named: 'host'),
+            generation: captureAny(named: 'generation'),
+          ),
+        ).captured;
+        expect(applied, [2]);
+        expect(authorization(scoped), TunAuthorizationState.authorized);
+      });
+
+      test('a grant made just before a restart that then fails is taken '
+          'back', () async {
+        final setupAction = _ScriptedGrantSetupAction([
+          () async => AuthorizeCode.none,
+        ])..helperGrants = true;
+        final coreAction = _StubLifecycleCoreAction()
+          ..outcome = CoreLifecycleOutcome.superseded;
+        final scoped = scopedWith(setupAction, coreAction: coreAction);
+        session = _session(1, owner: CoreProcessOwner.helper);
+        setTun(scoped, enable: true);
+
+        expect(
+          await scoped.read(coreActionProvider.notifier).restartCore(),
+          isFalse,
+        );
+        expect(setupAction.authorizeCalls, 1);
+        expect(authorization(scoped), TunAuthorizationState.none);
+      });
+
+      test('a restart that fails takes back only the grant it held', () async {
+        final setupAction = _ScriptedGrantSetupAction([
+          () async => AuthorizeCode.none,
+          () async => AuthorizeCode.none,
+        ])..helperGrants = true;
+        final coreAction = _StubLifecycleCoreAction()
+          ..outcome = CoreLifecycleOutcome.superseded;
+        final restartGate = coreAction.restartGate = Completer<void>();
+        final scoped = scopedWith(setupAction, coreAction: coreAction);
+        session = _session(1, owner: CoreProcessOwner.helper);
+        setTun(scoped, enable: true);
+
+        final restart = scoped.read(coreActionProvider.notifier).restartCore();
+        await pumpEventQueue();
+        scoped.read(authorizedTunEnableProvider.notifier).value =
+            TunAuthorizationState.none;
+        expect(await setupAction.requestAdmin(true), isNotNull);
+        restartGate.complete();
+
+        expect(await restart, isFalse);
+        expect(setupAction.authorizeCalls, 2);
+        expect(authorization(scoped), TunAuthorizationState.authorized);
+      });
+
+      test('a fresh session asked for before a stop is superseded by it, '
+          'whatever joins the restart later', () async {
+        final setupAction = _ScriptedGrantSetupAction([
+          () async => AuthorizeCode.success,
+        ]);
+        final coreAction = _StubLifecycleCoreAction();
+        final restartGate = coreAction.restartGate = Completer<void>();
+        final scoped = scopedWith(setupAction, coreAction: coreAction);
+        coreAction.onRestart = () =>
+            session = _session(coreAction.lifecycleRestarts);
+        when(() => _applied(api)).thenAnswer((_) async => const []);
+
+        final restart = scoped.read(coreActionProvider.notifier).restartCore();
+        await pumpEventQueue();
+        setTun(scoped, enable: true);
+        final patch = setupAction.updateConfig();
+        await pumpEventQueue();
+        final askedAt = revision;
+        coreAction.haltedAt = ++revision;
+        ++revision;
+        final later = scoped.read(coreActionProvider.notifier).restartCore();
+        restartGate.complete();
+        await Future.wait([restart, patch, later]);
+
+        expect(coreAction.sinces, [0, askedAt]);
+        expect(await restart, isFalse);
+        expect(await later, isFalse);
+        expect(authorization(scoped), TunAuthorizationState.none);
+      });
+
+      test('a desktop config with no Core committed is not sent; one that '
+          'arrives during a restart waits for it', () async {
+        final setupAction = _ScriptedGrantSetupAction([]);
+        final coreAction = _StubLifecycleCoreAction();
+        final restartGate = coreAction.restartGate = Completer<void>();
+        final scoped = scopedWith(setupAction, coreAction: coreAction);
+        when(() => backend.bindsSessions).thenReturn(true);
+        when(() => _applied(api)).thenAnswer((_) async => const []);
+
+        await setupAction.updateConfig();
+        verifyNever(
+          () => api.patchConfig(any(), generation: any(named: 'generation')),
+        );
+
+        final restart = scoped.read(coreActionProvider.notifier).restartCore();
+        await pumpEventQueue();
+        var settled = false;
+        final applied = setupAction
+            .applyProfile(force: true)
+            .whenComplete(() => settled = true);
+        await pumpEventQueue();
+        expect(settled, isFalse);
+        coreAction.onRestart = () => session = _session(1);
+        restartGate.complete();
+
+        expect(await applied, isTrue);
+        expect(await restart, isTrue);
+        final generations = verify(
+          () => api.applyConfig(
+            profilePath: any(named: 'profilePath'),
+            overlay: any(named: 'overlay'),
+            selection: any(named: 'selection'),
+            options: any(named: 'options'),
+            host: any(named: 'host'),
+            generation: captureAny(named: 'generation'),
+          ),
+        ).captured;
+        expect(generations, isNotEmpty);
+        expect(generations, everyElement(1));
       });
 
       test('a patch held up by authorization sends the settings current '
@@ -4264,6 +4478,7 @@ void main() {
         final grant = Completer<AuthorizeCode>();
         final setupAction = _ScriptedGrantSetupAction([() => grant.future]);
         final scoped = scopedWith(setupAction);
+        session = _session(1);
         scoped
             .read(patchClashConfigProvider.notifier)
             .update(

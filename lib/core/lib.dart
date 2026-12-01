@@ -156,27 +156,32 @@ class CoreLib extends CoreBackend {
   int get lifecycleRevision => _lifecycleRevision;
 
   @override
-  Future<CoreLifecycleResult> restart({int? since}) async {
+  Future<CoreLifecycleResult> restart({int? since}) {
     if (since != null && _stoppedAt > since) {
-      return _superseded(_lifecycleRevision);
+      return Future.value(_superseded(_lifecycleRevision));
     }
-    await _endSession();
-    return start();
+    if (_closed) {
+      return Future.error(StateError('Core lifecycle is closed'));
+    }
+    _wantsSession = true;
+    return _enqueue((revision) async {
+      if (since != null && _stoppedAt > since) {
+        return _superseded(revision);
+      }
+      await _stop(revision);
+      return _start(revision);
+    });
   }
 
   @override
   Future<CoreLifecycleResult> stop() {
-    final stopping = _endSession();
-    _stoppedAt = _lifecycleRevision;
-    return stopping;
-  }
-
-  Future<CoreLifecycleResult> _endSession() {
     if (_closed) {
       return Future.error(StateError('Core lifecycle is closed'));
     }
     _wantsSession = false;
-    return _enqueue(_stop);
+    final stopping = _enqueue(_stop);
+    _stoppedAt = _lifecycleRevision;
+    return stopping;
   }
 
   Future<CoreLifecycleResult> _stop(int revision) async {
@@ -207,7 +212,9 @@ class CoreLib extends CoreBackend {
     _closed = true;
     _wantsSession = false;
     try {
-      return await _enqueue(_stop);
+      final closing = _enqueue(_stop);
+      _stoppedAt = _lifecycleRevision;
+      return await closing;
     } finally {
       await _sessionEvents?.cancel();
       await _crashController.close();

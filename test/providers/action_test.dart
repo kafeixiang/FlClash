@@ -384,6 +384,7 @@ void main() {
             coreHandlerProvider.overrideWithValue(coreMocks().controller),
             coreActionProvider.overrideWith(_TestCoreAction.new),
             setupActionProvider.overrideWith(_TestSetupAction.new),
+            commonActionProvider.overrideWith(_RaceCommonAction.new),
           ],
         );
         addTearDown(container.dispose);
@@ -409,6 +410,7 @@ void main() {
             coreHandlerProvider.overrideWithValue(coreMocks().controller),
             coreActionProvider.overrideWith(_TestCoreAction.new),
             setupActionProvider.overrideWith(_TestSetupAction.new),
+            commonActionProvider.overrideWith(_RaceCommonAction.new),
           ],
         );
         addTearDown(container.dispose);
@@ -432,6 +434,7 @@ void main() {
           coreHandlerProvider.overrideWithValue(coreMocks().controller),
           coreActionProvider.overrideWith(_TestCoreAction.new),
           setupActionProvider.overrideWith(_TestSetupAction.new),
+          commonActionProvider.overrideWith(_RaceCommonAction.new),
         ],
       );
       addTearDown(container.dispose);
@@ -859,16 +862,16 @@ void main() {
       'restarts core after newly granting admin during config update',
       () async {
         late _AuthorizationSetupAction setupAction;
-        late _RestartRecordingCoreAction coreAction;
+        late _TestCoreAction coreAction;
         final container = ProviderContainer(
           overrides: [
             coreHandlerProvider.overrideWithValue(coreMocks().controller),
             setupActionProvider.overrideWith(() {
-              setupAction = _AuthorizationSetupAction([AuthorizeCode.success]);
+              setupAction = _HandoffSetupAction([AuthorizeCode.success]);
               return setupAction;
             }),
             coreActionProvider.overrideWith(() {
-              coreAction = _RestartRecordingCoreAction();
+              coreAction = _TestCoreAction();
               return coreAction;
             }),
           ],
@@ -887,7 +890,7 @@ void main() {
           container.read(authorizedTunEnableProvider),
           TunAuthorizationState.authorized,
         );
-        expect(coreAction.restartCount, 1);
+        expect(coreAction.lifecycleRestartCount, 1);
       },
     );
 
@@ -895,7 +898,7 @@ void main() {
       'a config Core rejects on the handoff path reports failure, not success',
       () async {
         late _AuthorizationSetupAction setupAction;
-        late _RestartRecordingCoreAction coreAction;
+        late _TestCoreAction coreAction;
         final container = ProviderContainer(
           overrides: [
             coreHandlerProvider.overrideWithValue(coreMocks().controller),
@@ -905,7 +908,11 @@ void main() {
               return setupAction;
             }),
             coreActionProvider.overrideWith(() {
-              coreAction = _RestartRecordingCoreAction()..restartResult = false;
+              coreAction = _TestCoreAction()
+                ..restartResult = const CoreLifecycleResult(
+                  revision: 1,
+                  outcome: CoreLifecycleOutcome.superseded,
+                );
               return coreAction;
             }),
           ],
@@ -919,7 +926,7 @@ void main() {
 
         final succeeded = await setupAction.applyProfile(force: true);
 
-        expect(coreAction.restartCount, 1);
+        expect(coreAction.lifecycleRestartCount, 1);
         expect(succeeded, isFalse);
       },
     );
@@ -1009,11 +1016,11 @@ void main() {
         TunAuthorizationState.unauthorized,
       );
 
-      expect(await setupAction.requestAdmin(true), isTrue);
+      expect(await setupAction.requestAdmin(true), isNull);
       expect(setupAction.authorizationRequestCount, 1);
 
       pending.complete(AuthorizeCode.success);
-      expect(await first, isFalse);
+      expect(await first, isNotNull);
     });
 
     test('a failed authorization leaves system DNS off and the tun setting '
@@ -1035,14 +1042,14 @@ void main() {
           .update((state) => state.copyWith.tun(enable: true));
       container.read(setupActionProvider);
 
-      expect(await setupAction.requestAdmin(true), isTrue);
+      expect(await setupAction.requestAdmin(true), isNull);
 
       expect(container.read(patchClashConfigProvider).tun.enable, isTrue);
       expect(
         await setupAction.requestAdmin(
           container.read(patchClashConfigProvider).tun.enable,
         ),
-        isTrue,
+        isNull,
       );
       expect(setupAction.authorizationRequestCount, 1);
     });
@@ -1055,6 +1062,7 @@ class _TestCoreAction extends CoreAction {
   Completer<CoreLifecycleResult>? restartCompleter;
   Completer<CoreLifecycleResult>? startCompleter;
   CoreLifecycleResult startResult = _restartResult;
+  CoreLifecycleResult restartResult = _restartResult;
 
   @override
   Future<void> initCore() async {
@@ -1069,7 +1077,7 @@ class _TestCoreAction extends CoreAction {
   @override
   Future<CoreLifecycleResult> restartLifecycle({int? since}) {
     lifecycleRestartCount++;
-    return restartCompleter?.future ?? Future.value(_restartResult);
+    return restartCompleter?.future ?? Future.value(restartResult);
   }
 }
 
@@ -1105,23 +1113,25 @@ class _TestSetupAction extends SetupAction {
   Completer<void>? firstApplyCompleter;
 
   @override
-  Future<bool> setRunning(bool running, {bool initialize = false}) async {
-    setRunningCount++;
-    return setRunningResult;
-  }
+  Future<bool> setRunning(bool running, {bool initialize = false}) async =>
+      true;
 
   @override
-  Future<bool> applyProfile({
+  Future<SetupResult> runSetup({
     bool silence = false,
     bool force = false,
     Future<void> Function()? preloadInvoke,
   }) async {
+    if (preloadInvoke != null) {
+      setRunningCount++;
+      return setRunningResult ? SetupResult.applied : SetupResult.failed;
+    }
     applyProfileCount++;
     if (applyProfileCount == 1) {
       firstApplyStarted?.complete();
       await firstApplyCompleter?.future;
     }
-    return true;
+    return SetupResult.applied;
   }
 }
 
@@ -1129,17 +1139,6 @@ const _restartResult = CoreLifecycleResult(
   revision: 1,
   outcome: CoreLifecycleOutcome.applied,
 );
-
-class _RestartRecordingCoreAction extends CoreAction {
-  int restartCount = 0;
-  bool restartResult = true;
-
-  @override
-  Future<bool> restartCore() async {
-    restartCount++;
-    return restartResult;
-  }
-}
 
 class _FailingRestartCoreAction extends _TestCoreAction {
   @override
@@ -1168,21 +1167,19 @@ class _AuthorizationSetupAction extends SetupAction {
   }
 }
 
-/// Hands off to a Core restart as `_setupConfig` does once TUN was just
-/// granted.
 class _HandoffSetupAction extends _AuthorizationSetupAction {
   _HandoffSetupAction(super.authorizationResults);
 
   @override
-  Future<bool> applyProfile({
+  Future<SetupResult> runSetup({
     bool silence = false,
     bool force = false,
     Future<void> Function()? preloadInvoke,
   }) async {
-    if (!await requestAdmin(ref.read(patchClashConfigProvider).tun.enable)) {
-      return ref.read(coreActionProvider.notifier).restartCore();
-    }
-    return true;
+    final grant = await requestAdmin(
+      ref.read(patchClashConfigProvider).tun.enable,
+    );
+    return grant == null ? SetupResult.applied : SetupResult.failed;
   }
 }
 
@@ -1226,14 +1223,14 @@ class _InitializingSetupAction extends _RaceSetupAction {
   }
 
   @override
-  Future<bool> applyProfile({
+  Future<SetupResult> runSetup({
     bool silence = false,
     bool force = false,
     Future<void> Function()? preloadInvoke,
   }) async {
     await _initializationCompleter.future;
     await preloadInvoke?.call();
-    return true;
+    return SetupResult.applied;
   }
 }
 

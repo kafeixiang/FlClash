@@ -46,10 +46,10 @@ class CoreService extends CoreBackend implements ListenerBackend {
         directLauncher: directLauncher,
         helperLauncher: HelperLauncher(helperClient),
         helperReady: () => helperClient.readiness(),
-        helperRequired: () => service.needsHelper(),
         awaitHelper: waitForHelperService,
       ),
       greet: () => client.ready(),
+      helperDemand: () => service.helperDemand(),
       verifyPeerPid: system.isWindows,
     );
     client = CoreClient(
@@ -90,6 +90,9 @@ class CoreService extends CoreBackend implements ListenerBackend {
 
   @override
   DesktopCoreSession? get session => _lifecycle.session;
+
+  @override
+  bool get bindsSessions => true;
 
   @override
   Future<CoreLifecycleResult> restart({int? since}) =>

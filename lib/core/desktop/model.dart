@@ -69,11 +69,16 @@ final class DesktopCoreSession {
   /// The newest lifecycle revision issued before its launcher was chosen.
   final int launchEpoch;
 
+  /// What its launch needed the Helper for, as the asker named it; null when
+  /// it did not.
+  final Object? helperDemand;
+
   const DesktopCoreSession({
     required this.sessionId,
     required this.lease,
     required this.connectionGeneration,
     required this.launchEpoch,
+    this.helperDemand,
   });
 
   CoreProcessOwner get owner => lease.owner;

@@ -20,7 +20,8 @@ abstract interface class CoreProcessLauncher {
 }
 
 abstract interface class DesktopCoreLauncherResolver {
-  Future<CoreProcessLauncher> resolve();
+  /// With [helperRequired], a Helper that is still starting is waited for.
+  Future<CoreProcessLauncher> resolve({bool helperRequired = false});
 }
 
 final class DirectCoreLauncher implements CoreProcessLauncher {
@@ -192,9 +193,6 @@ final class HelperLauncherResolver implements DesktopCoreLauncherResolver {
   final CoreProcessLauncher helperLauncher;
   final HelperReadinessProbe helperReady;
 
-  /// Whether this launch is for a TUN only the Helper can open.
-  final bool Function() helperRequired;
-
   /// Waits, within its own deadline, for a Helper that is still starting.
   final Future<bool> Function() awaitHelper;
 
@@ -203,14 +201,13 @@ final class HelperLauncherResolver implements DesktopCoreLauncherResolver {
     required this.directLauncher,
     required this.helperLauncher,
     required this.helperReady,
-    required this.helperRequired,
     required this.awaitHelper,
   });
 
   @override
-  Future<CoreProcessLauncher> resolve() async {
+  Future<CoreProcessLauncher> resolve({bool helperRequired = false}) async {
     if (!hasHelper) return directLauncher;
-    final ready = helperRequired()
+    final ready = helperRequired
         ? await awaitHelper()
         : await helperReady() == HelperReadiness.ready;
     if (ready) {

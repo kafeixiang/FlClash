@@ -81,6 +81,8 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
   /// Completes once the Core answers hello; a start commits only after it.
   final Future<void> Function() greet;
 
+  final Object? Function() helperDemand;
+
   final StreamController<DesktopCoreState> _states =
       StreamController<DesktopCoreState>.broadcast();
   final StreamController<DesktopCoreFailure> _crashes =
@@ -102,12 +104,15 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
     required this.transport,
     required this.launcherResolver,
     required this.greet,
+    this.helperDemand = _noHelperDemand,
     this.timeouts = const DesktopCoreTimeouts(),
     this.sessionIdFactory = createCoreSessionId,
     this.verifyPeerPid = false,
   }) {
     _transportEvents = transport.events.listen(_handleTransportEvent);
   }
+
+  static Object? _noHelperDemand() => null;
 
   DesktopCoreState get state => _state;
 
@@ -147,20 +152,20 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
     bool fresh = false,
     int? since,
   }) {
+    if (since != null && _haltedAt > since) {
+      return Future.value(
+        CoreLifecycleResult(
+          revision: _revision,
+          outcome: CoreLifecycleOutcome.superseded,
+        ),
+      );
+    }
     if (_closingDown) {
       return Future.error(
         DesktopCoreFailure(
           code: 'lifecycle_closed',
           phase: DesktopCorePhase.closed,
           revision: _revision,
-        ),
-      );
-    }
-    if (since != null && _haltedAt > since) {
-      return Future.value(
-        CoreLifecycleResult(
-          revision: _revision,
-          outcome: CoreLifecycleOutcome.superseded,
         ),
       );
     }
@@ -269,7 +274,10 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
     CoreProcessLease? lease;
     try {
       final launchEpoch = _revision;
-      final launcher = await launcherResolver.resolve();
+      final demand = helperDemand();
+      final launcher = await launcherResolver.resolve(
+        helperRequired: demand != null,
+      );
       if (!_wantsCore) {
         return;
       }
@@ -323,6 +331,7 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
           lease: lease,
           connectionGeneration: connection.generation,
           launchEpoch: launchEpoch,
+          helperDemand: demand,
         ),
       );
       if (!_desired.keeps(candidate)) {

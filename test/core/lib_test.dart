@@ -68,6 +68,7 @@ class _FakeService implements Service {
   Exception? syncException;
   bool shutdownResult = true;
   ServiceRun? adopted = (options: _options, startedAt: DateTime(2026));
+  Completer<void>? shutdownGate;
 
   Completer<void>? initGate;
 
@@ -90,6 +91,7 @@ class _FakeService implements Service {
   @override
   Future<bool> shutdown() async {
     _record('shutdown');
+    await shutdownGate?.future;
     return shutdownResult;
   }
 
@@ -389,6 +391,35 @@ void main() {
       CoreLifecycleOutcome.superseded,
     );
     expect(service.calls, isEmpty);
+  });
+
+  test('a stop issued while a restart shuts the old session down keeps the '
+      'new one from starting', () async {
+    await lib.start();
+    service.calls.clear();
+    final gate = service.shutdownGate = Completer<void>();
+
+    final restart = lib.restart(since: lib.lifecycleRevision);
+    await pumpEventQueue();
+    expect(service.calls, ['shutdown']);
+    final stop = lib.stop();
+    gate.complete();
+
+    expect((await restart).outcome, CoreLifecycleOutcome.superseded);
+    await stop;
+    expect(service.calls, ['shutdown']);
+  });
+
+  test('a restart asked for before a close is superseded by it', () async {
+    await lib.start();
+    final asked = lib.lifecycleRevision;
+    await lib.close();
+
+    expect(
+      (await lib.restart(since: asked)).outcome,
+      CoreLifecycleOutcome.superseded,
+    );
+    await expectLater(lib.restart(), throwsA(isA<StateError>()));
   });
 
   group('close', () {

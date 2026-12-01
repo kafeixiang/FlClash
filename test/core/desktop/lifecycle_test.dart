@@ -609,6 +609,61 @@ void main() {
     await lifecycle.close();
   });
 
+  test('a fresh restart asked for before a close is superseded by it, and '
+      'one asked for after it fails', () async {
+    final transport = FakeDesktopCoreTransport();
+    final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+    final lifecycle = _createLifecycle(
+      transport: transport,
+      resolver: MutableLauncherResolver(launcher),
+    );
+    await _startConnected(lifecycle, transport, launcher, pid: 42);
+    final asked = lifecycle.revision;
+
+    await lifecycle.close();
+
+    final stale = await lifecycle.restart(since: asked);
+    expect(stale.outcome, CoreLifecycleOutcome.superseded);
+    await expectLater(
+      lifecycle.restart(),
+      throwsA(_hasCode('lifecycle_closed')),
+    );
+    expect(launcher.startCount, 1);
+  });
+
+  test('each launch asks what it needs the Helper for, waits for it only '
+      'when there is something, and keeps the answer', () async {
+    final transport = FakeDesktopCoreTransport();
+    final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+    final resolver = MutableLauncherResolver(launcher);
+    final demand = Object();
+    Object? asked;
+    var asks = 0;
+    final lifecycle = _createLifecycle(
+      transport: transport,
+      resolver: resolver,
+      helperDemand: () {
+        asks++;
+        return asked;
+      },
+    );
+    await _startConnected(lifecycle, transport, launcher, pid: 42);
+    expect(lifecycle.session?.helperDemand, isNull);
+
+    asked = demand;
+    final restart = lifecycle.restart();
+    await launcher.lease.stopStarted;
+    transport.disconnect(1);
+    await pumpEventQueue();
+    transport.connect(pid: 42, generation: 2);
+    await restart;
+
+    expect(asks, 2);
+    expect(resolver.helperRequired, [false, true]);
+    expect(lifecycle.session?.helperDemand, same(demand));
+    await lifecycle.close();
+  });
+
   test('stale disconnect generation cannot stop the current session', () async {
     final transport = FakeDesktopCoreTransport();
     final direct = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
@@ -986,11 +1041,13 @@ DesktopCoreLifecycle _createLifecycle({
   Duration connection = const Duration(seconds: 1),
   Duration disconnection = const Duration(seconds: 1),
   Future<void> Function()? greet,
+  Object? Function()? helperDemand,
 }) {
   return DesktopCoreLifecycle(
     transport: transport,
     launcherResolver: resolver,
     greet: greet ?? () async {},
+    helperDemand: helperDemand ?? () => null,
     sessionIdFactory: () => _sessionId,
     verifyPeerPid: true,
     timeouts: DesktopCoreTimeouts(

@@ -1,10 +1,14 @@
 import 'package:fl_clash/core/core.dart';
+import 'package:fl_clash/providers/action.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'generated/core.g.dart';
 
 @Riverpod(keepAlive: true)
-CoreController coreHandler(Ref ref) => coreController;
+CoreController coreHandler(Ref ref) =>
+    coreController
+      ..helperDemand = () =>
+          ref.read(setupActionProvider.notifier).helperDemand();
 
 /// Whether the Core runs in its own process rather than inside the app.
 @Riverpod(keepAlive: true)
