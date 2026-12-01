@@ -8,6 +8,7 @@ import com.follow.clash.common.RunTicket
 import com.follow.clash.common.extras
 import com.follow.clash.models.RunObservation
 import com.follow.clash.models.SharedState
+import com.follow.clash.plugins.StopReporter
 import com.follow.clash.plugins.VpnConsent
 import com.follow.clash.plugins.VpnPreparation
 import com.follow.clash.service.ManagedRuns
@@ -198,6 +199,7 @@ private class FakeSystem(private val service: FakeService) : ServiceSystem {
     var listenerStops = 0
     var beforeConnect: (() -> Unit)? = null
     var beforeCommit: (() -> Unit)? = null
+    var beforeStopServices: (() -> Unit)? = null
     private var current: FakeBinding? = null
 
     override suspend fun bind(mode: ServiceMode, onLost: (String) -> Unit): ServiceBinding {
@@ -209,6 +211,7 @@ private class FakeSystem(private val service: FakeService) : ServiceSystem {
 
     override fun stopServices() {
         stopServicesCalls++
+        beforeStopServices?.invoke()
     }
 
     override fun startListener(): Result<Unit> {
@@ -287,6 +290,23 @@ private class FakeHost(
     var setupCalls = 0
     var stoppedNotifications = 0
     val stopFailures = mutableListOf<StartFailure?>()
+    val deliveredStops = mutableListOf<Pair<Int, StartFailure?>>()
+    var deferStopDelivery = false
+    private val mainQueue = ArrayDeque<() -> Unit>()
+    val stopReporter = StopReporter(
+        post = { deliver ->
+            if (deferStopDelivery) {
+                mainQueue += deliver
+            } else {
+                deliver()
+            }
+        },
+        send = { revision, failure ->
+            stoppedNotifications++
+            stopFailures += failure
+            deliveredStops += revision to failure
+        },
+    )
     var lastInitParams: String? = null
     var lastSetupParams: String? = null
 
@@ -359,10 +379,14 @@ private class FakeHost(
         return app
     }
 
-    override fun notifyStopped(failure: StartFailure?) {
-        stoppedNotifications++
-        stopFailures += failure
+    fun drainMainQueue() {
+        while (mainQueue.isNotEmpty()) {
+            mainQueue.removeFirst().invoke()
+        }
     }
+
+    override fun captureStopped(failure: StartFailure?): () -> Unit =
+        stopReporter.captureStopped(failure)
 
     override suspend fun quickSetup(initParams: String, setupParams: String): Result<String> {
         setupCalls++
@@ -1878,5 +1902,91 @@ class ServiceStateMachineTest {
 
         assertTrue(host.lastSetupParams!!.contains("Full"))
         assertEquals("Patched", host.notificationParams.last().title)
+    }
+
+    @Test
+    fun `a queued permission failure keeps its own revision after a later start fails`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = host.machine
+        host.deferStopDelivery = true
+        host.vpnPermissionGranted = false
+        machine.sync(configuredState())
+
+        assertNull(
+            machine.requestStart(vpnOptions()) { host.stopReporter.recordCommand(1) }.await(),
+        )
+        host.vpnPermissionGranted = true
+        host.service.failStart = true
+        assertNull(
+            machine.requestStart(vpnOptions()) { host.stopReporter.recordCommand(2) }.await(),
+        )
+
+        host.drainMainQueue()
+
+        assertEquals(
+            listOf(1 to StartFailure.VPN_PERMISSION, 2 to StartFailure.SERVICE),
+            host.deliveredStops,
+        )
+    }
+
+    @Test
+    fun `a failure reconciling while a later start fails still delivers its original revision`() =
+        runTest {
+            val host = FakeHost(backgroundScope)
+            val machine = host.machine
+            host.vpnPermissionGranted = false
+            machine.sync(configuredState())
+            var later: Deferred<RunObservation?>? = null
+            host.system.beforeStopServices = {
+                host.system.beforeStopServices = null
+                host.vpnPermissionGranted = true
+                host.service.failStart = true
+                later = machine.requestStart(vpnOptions()) { host.stopReporter.recordCommand(2) }
+            }
+
+            assertNull(
+                machine.requestStart(vpnOptions()) { host.stopReporter.recordCommand(1) }.await(),
+            )
+            assertNull(requireNotNull(later).await())
+
+            assertEquals(
+                setOf(1 to StartFailure.VPN_PERMISSION, 2 to StartFailure.SERVICE),
+                host.deliveredStops.toSet(),
+            )
+            assertEquals(2, host.deliveredStops.size)
+        }
+
+    @Test
+    fun `a native stop superseded by a newer start does not report stopped for the newer revision`() =
+        runTest {
+            val host = FakeHost(backgroundScope)
+            val machine = host.machine
+            machine.sync(configuredState())
+            machine.requestStart(vpnOptions()) { host.stopReporter.recordCommand(1) }.await()
+            var later: Deferred<RunObservation?>? = null
+            host.service.beforeStop = {
+                host.service.beforeStop = null
+                host.service.failStart = true
+                later = machine.requestStart(vpnOptions()) { host.stopReporter.recordCommand(2) }
+            }
+
+            machine.handleStopAction()
+            assertNull(requireNotNull(later).await())
+
+            assertEquals(listOf(2 to StartFailure.SERVICE), host.deliveredStops)
+        }
+
+    @Test
+    fun `an adopted run reports its latest Flutter command revision on revoke`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = host.machine
+        machine.sync(configuredState())
+        machine.requestStart(vpnOptions()) { host.stopReporter.recordCommand(1) }.await()
+        machine.requestStart(vpnOptions()) { host.stopReporter.recordCommand(5) }.await()
+
+        val revoked = requireNotNull(host.service.revoke())
+        machine.handleBroadcast(BroadcastAction.VPN_REVOKED, revoked.extras()::get)
+
+        assertEquals(listOf(5 to null), host.deliveredStops)
     }
 }

@@ -26,13 +26,39 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
+internal class StopReporter(
+    private val post: (() -> Unit) -> Unit,
+    private val send: (revision: Int, failure: StartFailure?) -> Unit,
+) {
+    private var commandRevision = 0
+
+    fun recordCommand(revision: Int?) {
+        if (revision != null) {
+            commandRevision = revision
+        }
+    }
+
+    fun captureStopped(failure: StartFailure?): () -> Unit {
+        val revision = commandRevision
+        return { post { send(revision, failure) } }
+    }
+}
+
 class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var messenger: BinaryMessenger
     private lateinit var channel: MethodChannel
     private lateinit var coreChannel: MethodChannel
     private lateinit var scope: CoroutineScope
     private val gson = Gson()
-    private var commandRevision = 0
+    private val stopReporter = StopReporter(
+        post = { deliver -> scope.launch(Dispatchers.Main) { deliver() } },
+        send = { revision, failure ->
+            channel.invokeMethod(
+                "stopped",
+                mapOf("revision" to revision, "failure" to failure?.code),
+            )
+        },
+    )
 
     @Volatile
     private var dartSession = 0L
@@ -157,7 +183,7 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private fun run(
         call: MethodCall,
         result: MethodChannel.Result,
-        request: (VpnOptions) -> Deferred<RunObservation?>,
+        request: (VpnOptions, () -> Unit) -> Deferred<RunObservation?>,
     ) {
         val options = runCatching {
             gson.fromJson(call.argument<String>("options"), VpnOptions::class.java)
@@ -166,28 +192,19 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             result.error("INVALID_ARGUMENT", "A run command carries its options", null)
             return
         }
-        commandRevision = call.argument<Int>("revision") ?: commandRevision
-        val settled = request(options)
+        val revision = call.argument<Int>("revision")
+        val settled = request(options) { stopReporter.recordCommand(revision) }
         scope.launch { result.success(settled.await()?.let(gson::toJson)) }
     }
 
     private fun stop(call: MethodCall, result: MethodChannel.Result) {
-        commandRevision = call.argument<Int>("revision") ?: commandRevision
-        ServiceState.requestStop()
+        val revision = call.argument<Int>("revision")
+        ServiceState.requestStop { stopReporter.recordCommand(revision) }
         result.success(null)
     }
 
-    // Read on the platform thread, where start and stop arrive: revision and intent are one instant.
-    internal fun notifyStopped(failure: StartFailure?) {
-        scope.launch(Dispatchers.Main) {
-            if (!ServiceState.isRunRequested) {
-                channel.invokeMethod(
-                    "stopped",
-                    mapOf("revision" to commandRevision, "failure" to failure?.code),
-                )
-            }
-        }
-    }
+    internal fun captureStopped(failure: StartFailure?): () -> Unit =
+        stopReporter.captureStopped(failure)
 
     private fun sendEvent(value: ByteArray) {
         val message = StandardMethodCodec.INSTANCE.encodeMethodCall(MethodCall("event", value))

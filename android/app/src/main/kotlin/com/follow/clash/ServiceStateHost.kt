@@ -38,7 +38,7 @@ internal interface ServiceStateHost {
 
     fun app(): AppGateway?
 
-    fun notifyStopped(failure: StartFailure? = null)
+    fun captureStopped(failure: StartFailure? = null): () -> Unit
 
     suspend fun quickSetup(initParams: String, setupParams: String): Result<String>
 }
@@ -75,6 +75,9 @@ internal object AndroidServiceStateHost : ServiceStateHost {
     @Volatile
     private var flutterEngine: FlutterEngine? = null
 
+    @Volatile
+    private var servicePlugin: ServicePlugin? = null
+
     override val scope: CoroutineScope
         get() = GlobalState
 
@@ -89,11 +92,13 @@ internal object AndroidServiceStateHost : ServiceStateHost {
 
     fun attachFlutterEngine(engine: FlutterEngine) {
         flutterEngine = engine
+        servicePlugin = engine.plugin<ServicePlugin>()
     }
 
     fun detachFlutterEngine(engine: FlutterEngine) {
         if (flutterEngine === engine) {
             flutterEngine = null
+            servicePlugin = null
         }
     }
 
@@ -127,9 +132,8 @@ internal object AndroidServiceStateHost : ServiceStateHost {
         }
     }
 
-    override fun notifyStopped(failure: StartFailure?) {
-        flutterEngine?.plugin<ServicePlugin>()?.notifyStopped(failure)
-    }
+    override fun captureStopped(failure: StartFailure?): () -> Unit =
+        servicePlugin?.captureStopped(failure) ?: {}
 
     override suspend fun quickSetup(initParams: String, setupParams: String): Result<String> =
         ServiceController.quickSetup(initParams, setupParams)

@@ -412,8 +412,8 @@ Quick Settings, notification, revoke, and Always-on VPN paths converge on the sa
   wanted, so a request superseded or a stop adopted meanwhile sends nothing. The listener queue covers only that
   send: an Android command settles outside it, so a stop reaches the service while a start still waits on a consent
   dialog, and withdraws that dialog. A desktop Core does not order listener commands, so there a command settles
-  before the next one is sent. The report is read on the platform thread,
-  where the commands arrive, so the revision and the intent it carries describe the same instant.
+  before the next one is sent. The report's revision and failure are captured under the ledger when the stop settles,
+  and posted to the main thread as fixed values rather than re-read when the task runs.
 - Android may create an Always-on `VpnService` through `onStartCommand()` without FlClash's bound-service path. The service
   sends the explicit, permission-protected `VPN_START_REQUESTED` broadcast to `ServiceBroadcastReceiver`, which routes it
   through `ServiceStateMachine.handleBroadcast` to `handleStartAction()` so Core/configuration and the normal binding
