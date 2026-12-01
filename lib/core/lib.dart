@@ -169,6 +169,9 @@ class CoreLib extends CoreBackend {
         return _superseded(revision);
       }
       await _stop(revision);
+      if (_stoppedAt > revision) {
+        return _superseded(revision);
+      }
       return _start(revision);
     });
   }

@@ -393,21 +393,23 @@ void main() {
     expect(service.calls, isEmpty);
   });
 
-  test('a stop issued while a restart shuts the old session down keeps the '
-      'new one from starting', () async {
+  test('a stop issued while a restart shuts the old session down keeps it '
+      'from starting, and a start after that starts once', () async {
     await lib.start();
     service.calls.clear();
     final gate = service.shutdownGate = Completer<void>();
 
-    final restart = lib.restart(since: lib.lifecycleRevision);
+    final restart = lib.restart();
     await pumpEventQueue();
     expect(service.calls, ['shutdown']);
     final stop = lib.stop();
+    final start = lib.start();
     gate.complete();
 
     expect((await restart).outcome, CoreLifecycleOutcome.superseded);
-    await stop;
-    expect(service.calls, ['shutdown']);
+    expect((await stop).outcome, CoreLifecycleOutcome.coalesced);
+    expect((await start).outcome, CoreLifecycleOutcome.applied);
+    expect(service.calls.where((call) => call == 'init'), hasLength(1));
   });
 
   test('a restart asked for before a close is superseded by it', () async {
