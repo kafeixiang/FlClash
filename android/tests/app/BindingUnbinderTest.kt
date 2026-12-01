@@ -27,24 +27,28 @@ class BindingUnbinderTest {
     }
 
     @Test
-    fun `normal unbind stays unbinding until the platform call succeeds`() {
+    fun `normal unbind posts once while in flight and ignores further requests after success`() {
         var calls = 0
         val handle = unbinder.create { calls++ }
         handle.markBound()
 
         handle.requestUnbind()
-        assertEquals(BindingState.UNBINDING, handle.currentState)
+        assertEquals(1, queue.size)
         assertEquals(0, calls)
 
         handle.requestUnbind()
-        drain()
+        assertEquals(1, queue.size)
 
+        drain()
         assertEquals(1, calls)
-        assertEquals(BindingState.UNBOUND, handle.currentState)
+
+        handle.requestUnbind()
+        unbinder.retryPending()
+        assertEquals(0, queue.size)
     }
 
     @Test
-    fun `a failed unbind stays failed and is retried on the next request`() {
+    fun `a failed unbind is retried on the next request until it succeeds`() {
         var calls = 0
         val handle = unbinder.create {
             calls++
@@ -58,19 +62,41 @@ class BindingUnbinderTest {
         drain()
 
         assertEquals(1, calls)
-        assertEquals(BindingState.UNBIND_FAILED, handle.currentState)
         assertEquals(1, logs.size)
 
         unbinder.retryPending()
-        assertEquals(BindingState.UNBINDING, handle.currentState)
+        assertEquals(1, queue.size)
         drain()
 
         assertEquals(2, calls)
-        assertEquals(BindingState.UNBOUND, handle.currentState)
 
         unbinder.retryPending()
+        handle.requestUnbind()
+        assertEquals(0, queue.size)
+    }
+
+    @Test
+    fun `direct unbind retries a failed binding itself`() {
+        var calls = 0
+        val handle = unbinder.create {
+            calls++
+            if (calls == 1) {
+                throw IllegalStateException("binder busy")
+            }
+        }
+        handle.markBound()
+
+        handle.requestUnbind()
         drain()
+        assertEquals(1, calls)
+
+        handle.requestUnbind()
+        assertEquals(1, queue.size)
+        drain()
+
         assertEquals(2, calls)
+        handle.requestUnbind()
+        assertEquals(0, queue.size)
     }
 
     @Test
@@ -86,9 +112,10 @@ class BindingUnbinderTest {
         drain()
 
         assertEquals(1, calls)
-        assertEquals(BindingState.UNBOUND, handle.currentState)
 
         unbinder.retryPending()
+        handle.requestUnbind()
+        assertEquals(0, queue.size)
         drain()
 
         assertEquals(1, calls)
@@ -104,14 +131,17 @@ class BindingUnbinderTest {
         handle.requestUnbind()
 
         assertEquals(0, calls)
-        assertEquals(BindingState.UNBIND_FAILED, handle.currentState)
+        assertEquals(0, queue.size)
+        assertEquals(1, logs.size)
 
         acceptPosts = true
         unbinder.retryPending()
+        assertEquals(1, queue.size)
         drain()
 
         assertEquals(1, calls)
-        assertEquals(BindingState.UNBOUND, handle.currentState)
+        unbinder.retryPending()
+        assertEquals(0, queue.size)
     }
 
     @Test
@@ -120,9 +150,9 @@ class BindingUnbinderTest {
         val handle = unbinder.create { calls++ }
 
         handle.requestUnbind()
+        assertEquals(0, queue.size)
         drain()
 
         assertEquals(0, calls)
-        assertEquals(BindingState.UNBOUND, handle.currentState)
     }
 }

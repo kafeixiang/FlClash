@@ -1989,4 +1989,23 @@ class ServiceStateMachineTest {
 
         assertEquals(listOf(5 to null), host.deliveredStops)
     }
+
+    @Test
+    fun `a service loss racing ahead of a stop still publishes STOPPED without reporting the old run`() =
+        runTest {
+            val host = FakeHost(backgroundScope)
+            val machine = host.machine
+            machine.sync(configuredState())
+            machine.requestStart(vpnOptions()) { host.stopReporter.recordCommand(1) }.await()
+
+            val stop = machine.requestStop { host.stopReporter.recordCommand(2) }
+            assertEquals(RunState.STOPPING, machine.runState.value)
+            host.system.lose()
+
+            assertTrue(stop.await())
+            testScheduler.runCurrent()
+
+            assertEquals(RunState.STOPPED, machine.runState.value)
+            assertEquals(emptyList<Pair<Int, StartFailure?>>(), host.deliveredStops)
+        }
 }

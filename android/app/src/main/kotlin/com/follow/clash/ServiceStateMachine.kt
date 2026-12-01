@@ -150,13 +150,10 @@ internal class ServiceStateMachine(
 
     /** Takes back only the run it names; a newer request keeps its intent and its consent wait. */
     private suspend fun handleRevoke(run: RunId) {
-        var revoked = false
         val notify = ledger.settle {
-            val owner = runner.revoke(run) ?: return@settle null
-            revoked = true
+            val owner = runner.revoke(run) ?: return
             settleStopped(owner)
         }
-        if (!revoked) return
         transitionLock.withLock {
             if (runner.runtime == null) stopService()
             publish()
@@ -477,10 +474,10 @@ internal class ServiceStateMachine(
         request: RunRequest,
         failure: StartFailure? = null,
     ): (() -> Unit)? = ledger.settle {
-        if (!arbiter.resetToStopped(request)) return@settle null
-        runner.closeAdmission()
+        val stopped = arbiter.resetToStopped(request)
+        if (stopped) runner.closeAdmission()
         publish()
-        host.captureStopped(failure)
+        if (stopped) host.captureStopped(failure) else null
     }
 
     private fun isCurrent(request: RunRequest): Boolean = arbiter.isCurrent(request)

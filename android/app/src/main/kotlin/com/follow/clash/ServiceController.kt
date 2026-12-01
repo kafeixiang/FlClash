@@ -52,7 +52,7 @@ object ServiceController {
     }
 }
 
-internal enum class BindingState { UNBOUND, BOUND, UNBINDING, UNBIND_FAILED }
+private enum class BindingState { UNBOUND, BOUND, UNBINDING, UNBIND_FAILED }
 
 internal class BindingUnbinder(
     private val postToMain: (() -> Unit) -> Boolean,
@@ -63,9 +63,6 @@ internal class BindingUnbinder(
 
     internal inner class Handle(private val unbindPlatform: () -> Unit) {
         private var state = BindingState.UNBOUND
-
-        val currentState: BindingState
-            get() = synchronized(lock) { state }
 
         fun markBound() = synchronized(lock) { state = BindingState.BOUND }
 
@@ -87,7 +84,6 @@ internal class BindingUnbinder(
 
         private fun finishUnbind(error: Throwable?) {
             synchronized(lock) {
-                if (state != BindingState.UNBINDING) return@synchronized
                 if (error == null || error is IllegalArgumentException) {
                     state = BindingState.UNBOUND
                     pendingRetries.remove(this)

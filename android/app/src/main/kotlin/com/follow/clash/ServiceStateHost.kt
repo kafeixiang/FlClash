@@ -72,11 +72,13 @@ internal class VpnConsentRequest(private val answer: (Boolean) -> Unit) {
 }
 
 internal object AndroidServiceStateHost : ServiceStateHost {
-    @Volatile
-    private var flutterEngine: FlutterEngine? = null
+    private class FlutterAttachment(
+        val engine: FlutterEngine,
+        val servicePlugin: ServicePlugin?,
+    )
 
     @Volatile
-    private var servicePlugin: ServicePlugin? = null
+    private var attachment: FlutterAttachment? = null
 
     override val scope: CoroutineScope
         get() = GlobalState
@@ -91,14 +93,12 @@ internal object AndroidServiceStateHost : ServiceStateHost {
         get() = android.os.Build.VERSION.SDK_INT
 
     fun attachFlutterEngine(engine: FlutterEngine) {
-        flutterEngine = engine
-        servicePlugin = engine.plugin<ServicePlugin>()
+        attachment = FlutterAttachment(engine, engine.plugin<ServicePlugin>())
     }
 
     fun detachFlutterEngine(engine: FlutterEngine) {
-        if (flutterEngine === engine) {
-            flutterEngine = null
-            servicePlugin = null
+        if (attachment?.engine === engine) {
+            attachment = null
         }
     }
 
@@ -116,11 +116,11 @@ internal object AndroidServiceStateHost : ServiceStateHost {
     override fun isVpnPermissionGranted(): Boolean =
         VpnService.prepare(GlobalState.application) == null
 
-    override fun tile(): TileGateway? = flutterEngine?.plugin<TilePlugin>()?.let { plugin ->
+    override fun tile(): TileGateway? = attachment?.engine?.plugin<TilePlugin>()?.let { plugin ->
         TileGateway(plugin::handleStart)
     }
 
-    override fun app(): AppGateway? = flutterEngine?.plugin<AppPlugin>()?.let { plugin ->
+    override fun app(): AppGateway? = attachment?.engine?.plugin<AppPlugin>()?.let { plugin ->
         object : AppGateway {
             override fun requestNotificationPermission(callback: (Boolean) -> Unit) =
                 plugin.requestNotificationPermission(callback)
@@ -133,7 +133,7 @@ internal object AndroidServiceStateHost : ServiceStateHost {
     }
 
     override fun captureStopped(failure: StartFailure?): () -> Unit =
-        servicePlugin?.captureStopped(failure) ?: {}
+        attachment?.servicePlugin?.captureStopped(failure) ?: {}
 
     override suspend fun quickSetup(initParams: String, setupParams: String): Result<String> =
         ServiceController.quickSetup(initParams, setupParams)
