@@ -9,7 +9,7 @@ import com.follow.clash.common.BroadcastAction
 import com.follow.clash.common.BroadcastLease
 import com.follow.clash.common.GlobalState
 import com.follow.clash.common.action
-import com.follow.clash.common.runId
+import com.follow.clash.common.longExtra
 import kotlinx.coroutines.launch
 
 class ServiceBroadcastReceiver : BroadcastReceiver() {
@@ -34,11 +34,8 @@ class ServiceBroadcastReceiver : BroadcastReceiver() {
     }
 
     private suspend fun handleAction(action: String, intent: Intent) {
-        when (action) {
-            BroadcastAction.VPN_START_REQUESTED.action -> ServiceState.handleStartAction()
-
-            BroadcastAction.VPN_REVOKED.action -> intent.runId()?.let { ServiceState.handleRevoke(it) }
-        }
+        val known = BroadcastAction.entries.firstOrNull { it.action == action } ?: return
+        ServiceState.handleBroadcast(known, intent::longExtra)
     }
 
     companion object {

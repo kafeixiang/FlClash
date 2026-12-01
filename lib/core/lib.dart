@@ -10,7 +10,6 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'api/core_api.dart';
 import 'api/core_client.dart';
 import 'api/frame_channel.dart';
-import 'api/errors.dart';
 import 'api/rpc_core_api.dart';
 import 'backend.dart';
 import 'desktop/model.dart';
@@ -205,27 +204,11 @@ class CoreLib extends CoreBackend {
 
   // The service opens and closes the Core's listeners itself and reports a run
   // that ends, so the Core is not asked to.
-  Future<void> sendServiceCommand(
-    ServiceCommand command,
-    VpnOptions? options,
-  ) async {
-    if (!await _service!.send(command, options)) {
-      throw CoreMethodException(
-        code: 'service_refused',
-        message: 'The Android service refused to ${command.name}',
-      );
-    }
-  }
+  Future<VpnOptions?> sendServiceCommand(ServiceCommand command) =>
+      _service!.send(command);
 
   /// The number of the newest service command, so its stop report can be told apart.
   int get serviceCommandRevision => _service!.commandRevision;
-
-  @override
-  Future<void> startListener() =>
-      throw UnsupportedError('The Android service starts with its options');
-
-  @override
-  Future<void> stopListener() => sendServiceCommand(ServiceCommand.stop, null);
 }
 
 CoreLib? get coreLib => system.isAndroid ? CoreLib() : null;

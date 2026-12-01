@@ -15,7 +15,7 @@ import 'desktop/lifecycle.dart';
 import 'desktop/model.dart';
 import 'desktop/transport.dart';
 
-class CoreService extends CoreBackend {
+class CoreService extends CoreBackend implements ListenerBackend {
   static CoreService? _instance;
 
   final DesktopCoreLifecycleController _lifecycle;

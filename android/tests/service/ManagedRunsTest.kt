@@ -2,9 +2,11 @@ package com.follow.clash.service
 
 import com.follow.clash.common.AccessControlMode
 import com.follow.clash.common.RunId
+import com.follow.clash.common.RunLedger
 import com.follow.clash.service.models.AccessControlProps
 import com.follow.clash.service.models.VpnOptions
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -57,12 +59,15 @@ private class Resources : RunResources {
 class ManagedRunsTest {
     private val resources = Resources()
     private val runs = ManagedRuns(resources)
+    private val ledger = RunLedger()
+
+    private fun ticket(serial: Long) = ledger.ticket(RunId(1, serial))
 
     @Test
     fun `a Core that fails to take the tunnel still has it detached`() {
         resources.failAttach = true
 
-        val error = runCatching { runs.start(RunId(1, 1), options) }.exceptionOrNull()
+        val error = runCatching { runs.start(ticket(1), options) }.exceptionOrNull()
 
         assertTrue(error is IllegalStateException)
         assertEquals(listOf("modules up", "attach", "modules down", "detach"), resources.events)
@@ -71,7 +76,7 @@ class ManagedRunsTest {
 
     @Test
     fun `an end releases that run once and names it`() {
-        runs.start(RunId(1, 1), options)
+        runs.start(ticket(1), options)
 
         assertEquals(RunId(1, 1), runs.end())
         assertNull(runs.end())
@@ -80,14 +85,35 @@ class ManagedRunsTest {
 
     @Test
     fun `a new run releases what the previous one still held before taking its own`() {
-        runs.start(RunId(1, 1), options)
-        runs.start(RunId(1, 2), options)
+        val first = ticket(1)
+        runs.start(first, options)
+        runs.start(ticket(2), options)
 
         assertEquals(
             listOf("modules up", "attach", "modules down", "detach", "modules up", "attach"),
             resources.events,
         )
-        assertEquals(null, runs.commit(RunId(1, 1)) { true })
-        assertEquals(true, runs.commit(RunId(1, 2)) { true })
+        assertFalse(first.isOpen)
+        assertEquals(RunId(1, 2), runs.end())
+    }
+
+    @Test
+    fun `a run closed before its tunnel is handed over discards it and never attaches it`() {
+        val closed = ticket(1).also { it.close() }
+
+        val error = runCatching { runs.start(closed, options) }.exceptionOrNull()
+
+        assertTrue(error is IllegalStateException)
+        assertEquals(listOf("modules up", "discard", "modules down"), resources.events)
+    }
+
+    @Test
+    fun `an end closes the run's ticket`() {
+        val run = ticket(1)
+        runs.start(run, options)
+
+        runs.end()
+
+        assertFalse(run.isOpen)
     }
 }

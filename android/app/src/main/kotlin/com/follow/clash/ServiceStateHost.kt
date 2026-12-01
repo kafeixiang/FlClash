@@ -63,8 +63,12 @@ internal class VpnConsentRequest(private val answer: (Boolean) -> Unit) {
         get() = !settled.get()
 
     fun settle(granted: Boolean) {
-        if (settled.compareAndSet(false, true)) answer(granted)
+        if (withdraw()) answer(granted)
     }
+
+    fun withdraw(): Boolean = settled.compareAndSet(false, true)
+
+    fun refuse() = answer(false)
 }
 
 internal object AndroidServiceStateHost : ServiceStateHost {

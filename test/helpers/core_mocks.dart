@@ -6,7 +6,7 @@ import 'package:mocktail/mocktail.dart';
 
 class MockCoreApi extends Mock implements CoreApi {}
 
-class MockCoreBackend extends Mock implements CoreBackend {}
+class MockCoreBackend extends Mock implements CoreBackend, ListenerBackend {}
 
 typedef CoreMocks = ({
   MockCoreBackend backend,

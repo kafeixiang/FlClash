@@ -31,19 +31,25 @@ import '../helpers/test_profiles.dart';
 
 // checkAndUpdateAndCopy checks the file system before it refreshes, so its
 // failure tests need appPath to resolve to a real, writable directory.
+extension on ServiceCommand {
+  /// What a platform that takes every command answers: a run runs on the options it carried.
+  VpnOptions? get adopted => switch (this) {
+    RunServiceCommand(:final options) => options,
+    StopService() => null,
+  };
+}
+
 class _ListenerHandoffFailureSetupAction extends SetupAction {
   final List<bool> coreRunningCalls = [];
 
   @override
-  Future<void> sendServiceCommand(
-    ServiceCommand command,
-    VpnOptions? options,
-  ) async {
-    final running = command.running;
+  Future<VpnOptions?> sendServiceCommand(ServiceCommand command) async {
+    final running = command is RunServiceCommand;
     coreRunningCalls.add(running);
     if (running) {
       throw StateError('listener handoff failed');
     }
+    return null;
   }
 }
 
@@ -51,12 +57,9 @@ class _MessageFailureSetupAction extends SetupAction {
   final List<bool> coreRunningCalls = [];
 
   @override
-  Future<void> sendServiceCommand(
-    ServiceCommand command,
-    VpnOptions? options,
-  ) async {
-    final running = command.running;
-    coreRunningCalls.add(running);
+  Future<VpnOptions?> sendServiceCommand(ServiceCommand command) async {
+    coreRunningCalls.add(command is RunServiceCommand);
+    return command.adopted;
   }
 }
 
@@ -117,13 +120,10 @@ class TestSetupAction extends SetupAction {
   }
 
   @override
-  Future<void> sendServiceCommand(
-    ServiceCommand command,
-    VpnOptions? options,
-  ) async {
-    final running = command.running;
+  Future<VpnOptions?> sendServiceCommand(ServiceCommand command) async {
+    final running = command is RunServiceCommand;
     if (realCore) {
-      return super.sendServiceCommand(command, options);
+      return super.sendServiceCommand(command);
     }
     coreRunningCalls.add(running);
     if (blockCoreCalls) {
@@ -142,6 +142,7 @@ class TestSetupAction extends SetupAction {
     if (unansweredCoreCalls.contains(running)) {
       throw const CoreMethodException(code: 'core_unavailable', message: '');
     }
+    return command.adopted;
   }
 
   @override
@@ -180,12 +181,18 @@ const defaultVpnOptions = VpnOptions(
 class _AdoptingListener with ServiceListener {
   final SetupAction setup;
   final List<bool> adoptions;
+  final List<ServiceStartFailure?> adoptedFailures;
 
-  _AdoptingListener(this.setup, this.adoptions);
+  _AdoptingListener(this.setup, this.adoptions, this.adoptedFailures);
 
   @override
   void onServiceStopped(int revision, [ServiceStartFailure? failure]) {
-    unawaited(setup.adoptServiceStop(revision).then(adoptions.add));
+    unawaited(
+      setup.adoptServiceStop(revision).then((adopted) {
+        adoptions.add(adopted);
+        if (adopted) adoptedFailures.add(failure);
+      }),
+    );
   }
 }
 
@@ -891,20 +898,24 @@ void main() {
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     late List<MethodCall> commands;
     late List<bool> adoptions;
+    late List<ServiceStartFailure?> adoptedFailures;
     late Completer<VpnOptions>? optionsGate;
+    // The service runs on what a run carried unless a test answers otherwise.
+    late Object? Function(MethodCall call) adoptedReply;
 
     List<String> methods() => commands.map((call) => call.method).toList();
 
     int revisionOf(int index) =>
         (commands[index].arguments as Map)['revision'] as int;
 
-    Future<void> reportStopped(int revision) => messenger.handlePlatformMessage(
-      serviceChannel.name,
-      codec.encodeMethodCall(
-        MethodCall('stopped', {'revision': revision, 'failure': null}),
-      ),
-      null,
-    );
+    Future<void> reportStopped(int revision, {String? failure}) =>
+        messenger.handlePlatformMessage(
+          serviceChannel.name,
+          codec.encodeMethodCall(
+            MethodCall('stopped', {'revision': revision, 'failure': failure}),
+          ),
+          null,
+        );
 
     Future<void> settle() => Future<void>.delayed(Duration.zero);
 
@@ -919,11 +930,13 @@ void main() {
       Service.resetInstance();
       commands = [];
       adoptions = [];
+      adoptedFailures = [];
       optionsGate = null;
+      adoptedReply = (call) => (call.arguments as Map)['options'];
       messenger.setMockMethodCallHandler(serviceChannel, (call) async {
         if (const {'start', 'stop', 'restart'}.contains(call.method)) {
           commands.add(call);
-          return true;
+          return adoptedReply(call);
         }
         return null;
       });
@@ -945,7 +958,7 @@ void main() {
       );
       globalState.container = container;
       final setup = container.read(setupActionProvider.notifier);
-      final adopter = _AdoptingListener(setup, adoptions);
+      final adopter = _AdoptingListener(setup, adoptions, adoptedFailures);
       Service().addListener(adopter);
       addTearDown(() => Service().removeListener(adopter));
       markInitialized();
@@ -1117,6 +1130,69 @@ void main() {
       expect(adoptions, [true]);
       expect(methods(), ['start']);
       expect(container.read(isStartProvider), isFalse);
+    });
+
+    // Barrier: a report is held for an unsent start when a repeat of it arrives.
+    test('a held report keeps its claim over a repeat', () async {
+      final setup = container.read(setupActionProvider.notifier);
+      await setup.setRunning(true);
+      holdOptions();
+
+      final starting = setup.setRunning(true);
+      await settle();
+      await reportStopped(revisionOf(0), failure: 'vpn_permission');
+      await reportStopped(revisionOf(0));
+      optionsGate!.completeError(StateError('options unreadable'));
+      await expectLater(starting, throwsStateError);
+      await settle();
+
+      expect(adoptions, [false, true]);
+      expect(adoptedFailures, [ServiceStartFailure.vpnPermission]);
+      expect(container.read(isStartProvider), isFalse);
+    });
+
+    // Barrier: two starts wait on their options; the first is superseded, the second fails.
+    test(
+      'a start that fails before it is sent falls back to what the service confirmed',
+      () async {
+        final setup = container.read(setupActionProvider.notifier);
+        holdOptions();
+
+        final first = setup.setRunning(true);
+        await settle();
+        final second = setup.setRunning(true);
+        await settle();
+        final failed = Future.wait([
+          expectLater(first, throwsStateError),
+          expectLater(second, throwsStateError),
+        ]);
+        optionsGate!.completeError(StateError('options unreadable'));
+        await failed;
+
+        expect(methods(), isEmpty);
+        expect(container.read(isStartProvider), isFalse);
+      },
+    );
+
+    test('a restart the service did not bring up keeps the counters', () async {
+      final setup = container.read(setupActionProvider.notifier);
+      await setup.setRunning(true);
+      final resets = action.trafficResets;
+      adoptedReply = (_) => null;
+
+      await setup.restartVpn();
+
+      expect(methods(), ['start', 'restart']);
+      expect(action.trafficResets, resets);
+    });
+
+    test('the running options are the ones the service answers with', () async {
+      final actual = defaultVpnOptions.copyWith(port: 7999);
+      adoptedReply = (_) => json.encode(actual);
+
+      await container.read(setupActionProvider.notifier).setRunning(true);
+
+      expect(container.read(runningVpnOptionsProvider), actual);
     });
   });
 

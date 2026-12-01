@@ -18,6 +18,7 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -155,24 +156,24 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private fun run(
         call: MethodCall,
         result: MethodChannel.Result,
-        request: (VpnOptions) -> Unit,
+        request: (VpnOptions) -> Deferred<VpnOptions?>,
     ) {
-        commandRevision = call.argument<Int>("revision") ?: commandRevision
         val options = runCatching {
             gson.fromJson(call.argument<String>("options"), VpnOptions::class.java)
         }.getOrNull()
         if (options == null) {
-            result.success(false)
+            result.error("INVALID_ARGUMENT", "A run command carries its options", null)
             return
         }
-        request(options)
-        result.success(true)
+        commandRevision = call.argument<Int>("revision") ?: commandRevision
+        val settled = request(options)
+        scope.launch { result.success(settled.await()?.let(gson::toJson)) }
     }
 
     private fun stop(call: MethodCall, result: MethodChannel.Result) {
         commandRevision = call.argument<Int>("revision") ?: commandRevision
         ServiceState.requestStop()
-        result.success(true)
+        result.success(null)
     }
 
     // Read on the platform thread, where start and stop arrive: revision and intent are one instant.

@@ -12,12 +12,28 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// One command to the Android service; a run command carries the options it is established with.
-enum ServiceCommand {
-  start,
-  restart,
-  stop;
+sealed class ServiceCommand {
+  const ServiceCommand(this.method);
 
-  bool get running => this != stop;
+  final String method;
+}
+
+sealed class RunServiceCommand extends ServiceCommand {
+  const RunServiceCommand(super.method, this.options);
+
+  final VpnOptions options;
+}
+
+final class StartService extends RunServiceCommand {
+  const StartService(VpnOptions options) : super('start', options);
+}
+
+final class RestartService extends RunServiceCommand {
+  const RestartService(VpnOptions options) : super('restart', options);
+}
+
+final class StopService extends ServiceCommand {
+  const StopService() : super('stop');
 }
 
 abstract mixin class ServiceListener {
@@ -103,13 +119,14 @@ class Service {
     }
   }
 
-  /// A restart stops and starts the service under a single intent.
-  Future<bool> send(ServiceCommand command, VpnOptions? options) async {
-    return await methodChannel.invokeMethod<bool>(command.name, {
-          'revision': ++_commandRevision,
-          if (options != null) 'options': json.encode(options),
-        }) ??
-        false;
+  /// A run settles to the options the service actually runs on, null when it did not start.
+  Future<VpnOptions?> send(ServiceCommand command) async {
+    final adopted = await methodChannel.invokeMethod<String>(command.method, {
+      'revision': ++_commandRevision,
+      if (command case RunServiceCommand(:final options))
+        'options': json.encode(options),
+    });
+    return adopted == null ? null : VpnOptions.fromJson(json.decode(adopted));
   }
 
   Future<String> init() async {

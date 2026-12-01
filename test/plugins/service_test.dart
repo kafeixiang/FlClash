@@ -10,6 +10,17 @@ import 'package:fl_clash/plugins/service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+const _options = VpnOptions(
+  enable: false,
+  port: 7890,
+  ipv6: false,
+  dnsHijacking: false,
+  accessControlProps: AccessControlProps(),
+  allowBypass: false,
+  systemProxy: false,
+  bypassDomain: [],
+);
+
 class _RecordingStopListener with ServiceListener {
   var stops = 0;
   final revisions = <int>[];
@@ -112,43 +123,38 @@ void main() {
   });
 
   group('lifecycle commands', () {
-    test('start and stop report the platform result', () async {
-      mockChannel((call) async => call.method == 'start');
+    test(
+      'a run answers with the options the service actually runs on',
+      () async {
+        final actual = _options.copyWith(port: 7891);
+        mockChannel(
+          (call) async => call.method == 'start' ? json.encode(actual) : null,
+        );
 
-      expect(await Service().send(ServiceCommand.start, null), isTrue);
-      expect(await Service().send(ServiceCommand.stop, null), isFalse);
-      expect(calls.map((call) => call.method), ['start', 'stop']);
-    });
+        expect(await Service().send(const StartService(_options)), actual);
+        expect(await Service().send(const StopService()), isNull);
+        expect(calls.map((call) => call.method), ['start', 'stop']);
+      },
+    );
 
     test('a run command carries the options it establishes', () async {
-      mockChannel((_) async => true);
-      const options = VpnOptions(
-        enable: false,
-        port: 7890,
-        ipv6: false,
-        dnsHijacking: false,
-        accessControlProps: AccessControlProps(),
-        allowBypass: false,
-        systemProxy: false,
-        bypassDomain: [],
-      );
+      mockChannel((_) async => null);
 
-      await Service().send(ServiceCommand.restart, options);
-      await Service().send(ServiceCommand.stop, null);
+      await Service().send(const RestartService(_options));
+      await Service().send(const StopService());
 
       final run = calls.first.arguments as Map;
       expect(
         VpnOptions.fromJson(json.decode(run['options'] as String)),
-        options,
+        _options,
       );
       expect((calls.last.arguments as Map).containsKey('options'), isFalse);
     });
 
-    test('an absent start or stop result is treated as failure', () async {
+    test('an absent run result means the run did not start', () async {
       mockChannel((_) async => null);
 
-      expect(await Service().send(ServiceCommand.start, null), isFalse);
-      expect(await Service().send(ServiceCommand.stop, null), isFalse);
+      expect(await Service().send(const StartService(_options)), isNull);
     });
 
     test('an absent shutdown result is treated as success', () async {
@@ -217,7 +223,7 @@ void main() {
     int lastRevision() => (calls.last.arguments as Map)['revision'] as int;
 
     setUp(() {
-      mockChannel((_) async => true);
+      mockChannel((_) async => null);
       listener = _RecordingStopListener();
       Service().addListener(listener);
     });
@@ -225,9 +231,9 @@ void main() {
     tearDown(() => Service().removeListener(listener));
 
     test('every command carries a revision newer than the last', () async {
-      await Service().send(ServiceCommand.start, null);
+      await Service().send(const StartService(_options));
       final first = lastRevision();
-      await Service().send(ServiceCommand.stop, null);
+      await Service().send(const StopService());
 
       expect(lastRevision(), greaterThan(first));
     });
@@ -235,7 +241,7 @@ void main() {
     test(
       'a report for the newest command reaches the listeners with its number',
       () async {
-        await Service().send(ServiceCommand.start, null);
+        await Service().send(const StartService(_options));
 
         await reportStopped(lastRevision());
 
@@ -244,7 +250,7 @@ void main() {
     );
 
     test('a start the service gave up names why', () async {
-      await Service().send(ServiceCommand.start, null);
+      await Service().send(const StartService(_options));
 
       await reportStopped(lastRevision(), failure: 'vpn_permission');
 
@@ -254,9 +260,9 @@ void main() {
     test(
       'a restart carries a newer revision and its report is heard',
       () async {
-        await Service().send(ServiceCommand.start, null);
+        await Service().send(const StartService(_options));
         final first = lastRevision();
-        await Service().send(ServiceCommand.restart, null);
+        await Service().send(const RestartService(_options));
 
         expect(calls.last.method, 'restart');
         expect(lastRevision(), greaterThan(first));
@@ -268,10 +274,10 @@ void main() {
     );
 
     test('a report older than the newest command is dropped', () async {
-      await Service().send(ServiceCommand.start, null);
+      await Service().send(const StartService(_options));
       final stale = lastRevision();
-      await Service().send(ServiceCommand.stop, null);
-      await Service().send(ServiceCommand.start, null);
+      await Service().send(const StopService());
+      await Service().send(const StartService(_options));
 
       await reportStopped(stale);
 
@@ -279,7 +285,7 @@ void main() {
     });
 
     test('a report without a number is dropped', () async {
-      await Service().send(ServiceCommand.start, null);
+      await Service().send(const StartService(_options));
 
       await reportStopped(null);
 
@@ -292,7 +298,7 @@ void main() {
       Service().addListener(throwing);
       Service().addListener(listener);
       addTearDown(() => Service().removeListener(throwing));
-      await Service().send(ServiceCommand.start, null);
+      await Service().send(const StartService(_options));
 
       await reportStopped(lastRevision());
 
@@ -421,7 +427,7 @@ void main() {
 
   group('listeners', () {
     test('a stop report reaches every listener', () async {
-      mockChannel((_) async => true);
+      mockChannel((_) async => null);
       final first = _RecordingStopListener();
       final second = _RecordingStopListener();
       Service().addListener(first);
@@ -430,7 +436,7 @@ void main() {
         Service().removeListener(first);
         Service().removeListener(second);
       });
-      await Service().send(ServiceCommand.start, null);
+      await Service().send(const StartService(_options));
 
       await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .handlePlatformMessage(
@@ -447,7 +453,7 @@ void main() {
     });
 
     test('mutating listeners during dispatch does not throw', () async {
-      mockChannel((_) async => true);
+      mockChannel((_) async => null);
       final second = _RecordingStopListener();
       final mutating = _MutatingListener(second);
       Service().addListener(mutating);
@@ -456,7 +462,7 @@ void main() {
         Service().removeListener(mutating);
         Service().removeListener(second);
       });
-      await Service().send(ServiceCommand.start, null);
+      await Service().send(const StartService(_options));
 
       await expectLater(
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -474,13 +480,13 @@ void main() {
     });
 
     test('a removed listener stops receiving reports', () async {
-      mockChannel((_) async => true);
+      mockChannel((_) async => null);
       final listener = _RecordingStopListener();
       Service().addListener(listener);
       expect(Service().hasListeners, isTrue);
       Service().removeListener(listener);
       expect(Service().hasListeners, isFalse);
-      await Service().send(ServiceCommand.start, null);
+      await Service().send(const StartService(_options));
 
       await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .handlePlatformMessage(

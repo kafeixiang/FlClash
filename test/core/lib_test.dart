@@ -4,7 +4,6 @@ import 'dart:isolate';
 import 'package:fl_clash/common/app_localizations.dart';
 import 'package:fl_clash/core/api/channels/ffi_channel.dart';
 import 'package:fl_clash/core/api/channels/method_channel_channel.dart';
-import 'package:fl_clash/core/api/errors.dart';
 import 'package:fl_clash/core/api/frame_channel.dart';
 import 'package:fl_clash/core/desktop/model.dart';
 import 'package:fl_clash/core/lib.dart';
@@ -35,6 +34,17 @@ class _RefusingLibrary implements ConcordLibrary {
   void close(int session) {}
 }
 
+const _options = VpnOptions(
+  enable: true,
+  port: 7890,
+  ipv6: false,
+  dnsHijacking: false,
+  accessControlProps: AccessControlProps(),
+  allowBypass: false,
+  systemProxy: false,
+  bypassDomain: [],
+);
+
 class _FakeService implements Service {
   @override
   final SessionFrameChannel frames;
@@ -57,8 +67,7 @@ class _FakeService implements Service {
   String syncError = '';
   Exception? syncException;
   bool shutdownResult = true;
-  bool startResult = true;
-  bool stopResult = true;
+  VpnOptions? adopted = _options;
 
   Completer<void>? initGate;
 
@@ -85,9 +94,9 @@ class _FakeService implements Service {
   }
 
   @override
-  Future<bool> send(ServiceCommand command, VpnOptions? options) async {
-    _record(command.name);
-    return command == ServiceCommand.stop ? stopResult : startResult;
+  Future<VpnOptions?> send(ServiceCommand command) async {
+    _record(command.method);
+    return command is RunServiceCommand ? adopted : null;
   }
 
   @override
@@ -389,52 +398,30 @@ void main() {
   });
 
   group('listeners', () {
-    test('a run command is answered by the service', () async {
+    test('a run answers with the options the service runs on', () async {
       await lib.start();
       service.calls.clear();
 
-      await lib.sendServiceCommand(ServiceCommand.start, null);
-      await lib.sendServiceCommand(ServiceCommand.restart, null);
-      expect(service.calls, ['start', 'restart']);
-
-      service.startResult = false;
-      await expectLater(
-        lib.sendServiceCommand(ServiceCommand.start, null),
-        throwsA(
-          isA<CoreMethodException>().having(
-            (error) => error.code,
-            'code',
-            'service_refused',
-          ),
-        ),
+      expect(
+        await lib.sendServiceCommand(const StartService(_options)),
+        _options,
       );
-    });
+      await lib.sendServiceCommand(const RestartService(_options));
+      expect(await lib.sendServiceCommand(const StopService()), isNull);
+      expect(service.calls, ['start', 'restart', 'stop']);
 
-    test('a listener stop is answered by the service', () async {
-      await lib.start();
-      service.calls.clear();
-
-      await lib.stopListener();
-      expect(service.calls, ['stop']);
-
-      service.stopResult = false;
-      await expectLater(
-        lib.stopListener(),
-        throwsA(
-          isA<CoreMethodException>().having(
-            (error) => error.code,
-            'code',
-            'service_refused',
-          ),
-        ),
+      service.adopted = null;
+      expect(
+        await lib.sendServiceCommand(const StartService(_options)),
+        isNull,
       );
     });
 
     test('neither asks the Core', () async {
       await lib.start();
 
-      await lib.sendServiceCommand(ServiceCommand.start, null);
-      await lib.stopListener();
+      await lib.sendServiceCommand(const StartService(_options));
+      await lib.sendServiceCommand(const StopService());
 
       verifyZeroInteractions(api);
     });

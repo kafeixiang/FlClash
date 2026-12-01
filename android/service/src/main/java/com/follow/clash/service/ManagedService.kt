@@ -5,6 +5,7 @@ import android.content.ComponentCallbacks2
 import com.follow.clash.common.BroadcastAction
 import com.follow.clash.common.GlobalState
 import com.follow.clash.common.RunId
+import com.follow.clash.common.RunTicket
 import com.follow.clash.common.putRunId
 import com.follow.clash.common.sendBroadcast
 import com.follow.clash.core.Core
@@ -12,14 +13,8 @@ import com.follow.clash.service.models.VpnOptions
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
-/** A bound service; the app's controller numbers each run and commits it through [commit]. */
 interface ManagedService {
-    fun start(run: RunId, options: VpnOptions)
-
-    /** Runs [block] only while [run] still holds the service; see [ManagedRuns]. */
-    fun <T> commit(run: RunId, block: () -> T): T?
-
-    fun isRunning(run: RunId): Boolean
+    fun start(ticket: RunTicket, options: VpnOptions)
 
     fun stop()
 }

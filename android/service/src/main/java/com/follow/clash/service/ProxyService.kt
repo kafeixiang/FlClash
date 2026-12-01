@@ -4,7 +4,7 @@ import android.app.Service
 import android.content.Intent
 import android.os.Binder
 import android.os.IBinder
-import com.follow.clash.common.RunId
+import com.follow.clash.common.RunTicket
 import com.follow.clash.service.models.VpnOptions
 import com.follow.clash.service.modules.ServiceModules
 
@@ -38,11 +38,7 @@ class ProxyService : Service(), ManagedService, RunResources {
 
     override fun onBind(intent: Intent): IBinder = binder
 
-    override fun start(run: RunId, options: VpnOptions) = runs.start(run, options)
-
-    override fun <T> commit(run: RunId, block: () -> T): T? = runs.commit(run, block)
-
-    override fun isRunning(run: RunId): Boolean = runs.isRunning(run)
+    override fun start(ticket: RunTicket, options: VpnOptions) = runs.start(ticket, options)
 
     override fun stop() {
         try {

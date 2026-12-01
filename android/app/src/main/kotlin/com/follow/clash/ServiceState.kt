@@ -1,6 +1,6 @@
 package com.follow.clash
 
-import com.follow.clash.common.RunId
+import com.follow.clash.common.BroadcastAction
 import com.follow.clash.models.SharedState
 import com.follow.clash.service.models.VpnOptions
 import io.flutter.embedding.engine.FlutterEngine
@@ -26,13 +26,14 @@ object ServiceState {
 
     suspend fun handleStopAction() = machine.handleStopAction()
 
-    suspend fun handleRevoke(run: RunId) = machine.handleRevoke(run)
+    suspend fun handleBroadcast(action: BroadcastAction, extra: (String) -> Long?) =
+        machine.handleBroadcast(action, extra)
 
     suspend fun awaitRunTime(): Long = machine.awaitRunTime()
 
-    fun requestStart(options: VpnOptions): Deferred<Boolean> = machine.requestStart(options)
+    fun requestStart(options: VpnOptions): Deferred<VpnOptions?> = machine.requestStart(options)
 
-    fun requestRestart(options: VpnOptions): Deferred<Boolean> = machine.requestRestart(options)
+    fun requestRestart(options: VpnOptions): Deferred<VpnOptions?> = machine.requestRestart(options)
 
     fun requestStop(): Deferred<Boolean> = machine.requestStop()
 

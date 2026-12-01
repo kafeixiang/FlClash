@@ -15,8 +15,9 @@ abstract class CoreBackend {
   Future<CoreLifecycleResult> stop();
 
   Future<CoreLifecycleResult> close();
+}
 
-  /// Opens the Core's listeners.
+abstract interface class ListenerBackend {
   Future<void> startListener();
 
   Future<void> stopListener();

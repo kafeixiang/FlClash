@@ -46,15 +46,17 @@ val BroadcastAction.action: String
 private const val EXTRA_RUN_GENERATION = "run_generation"
 private const val EXTRA_RUN_SERIAL = "run_serial"
 
-fun Intent.putRunId(run: RunId): Intent =
-    putExtra(EXTRA_RUN_GENERATION, run.generation).putExtra(EXTRA_RUN_SERIAL, run.serial)
+fun RunId.extras(): Map<String, Long> =
+    mapOf(EXTRA_RUN_GENERATION to generation, EXTRA_RUN_SERIAL to serial)
 
-fun Intent.runId(): RunId? =
-    if (hasExtra(EXTRA_RUN_GENERATION) && hasExtra(EXTRA_RUN_SERIAL)) {
-        RunId(getLongExtra(EXTRA_RUN_GENERATION, 0L), getLongExtra(EXTRA_RUN_SERIAL, 0L))
-    } else {
-        null
-    }
+fun runIdOf(extra: (String) -> Long?): RunId? =
+    RunId(extra(EXTRA_RUN_GENERATION) ?: return null, extra(EXTRA_RUN_SERIAL) ?: return null)
+
+fun Intent.putRunId(run: RunId): Intent = apply {
+    run.extras().forEach { (key, value) -> putExtra(key, value) }
+}
+
+fun Intent.longExtra(key: String): Long? = if (hasExtra(key)) getLongExtra(key, 0L) else null
 
 fun BroadcastAction.sendBroadcast(extras: Intent.() -> Unit = {}) {
     val broadcastAction = action
