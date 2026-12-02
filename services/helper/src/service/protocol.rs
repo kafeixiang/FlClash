@@ -172,14 +172,6 @@ pub(super) fn is_valid_session_id(value: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-pub(super) fn stop_decision(current: Option<&str>, requested: &str) -> StopDecision {
-    match current {
-        None => StopDecision::NotRunning,
-        Some(session_id) if session_id == requested => StopDecision::Stop,
-        Some(_) => StopDecision::SessionMismatch,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,22 +214,6 @@ mod tests {
         assert!(!is_allowed_host(Some("attacker.test:47890")));
         assert!(!is_allowed_host(Some("127.0.0.1.evil.test")));
         assert!(!is_allowed_host(Some("[invalid")));
-    }
-
-    #[test]
-    fn stop_decision_never_touches_another_session() {
-        let requested = "0123456789abcdef0123456789abcdef";
-        let other = "fedcba9876543210fedcba9876543210";
-
-        assert_eq!(stop_decision(None, requested), StopDecision::NotRunning);
-        assert_eq!(
-            stop_decision(Some(requested), requested),
-            StopDecision::Stop
-        );
-        assert_eq!(
-            stop_decision(Some(other), requested),
-            StopDecision::SessionMismatch
-        );
     }
 
     #[cfg(not(target_os = "linux"))]

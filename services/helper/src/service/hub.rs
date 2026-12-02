@@ -113,11 +113,6 @@ fn launch_failure_response(error: &Error) -> HttpResponse {
     )
 }
 
-enum SpawnFailure {
-    Verification(Error),
-    Launch(Error),
-}
-
 fn start(start_params: StartParams) -> HttpResponse {
     start_with(
         &MANAGED_CORE,
@@ -151,15 +146,14 @@ fn start_with<V>(
     if let Err(error) = super::linux::ensure_owner_socket(&start_params.address) {
         return error_response("invalidRequest", error.to_string(), StatusCode::BAD_REQUEST);
     }
-    let session_id = start_params.session_id.clone();
     let started = start_managed_core(
         manager,
-        session_id.clone(),
-        || verify().map_err(SpawnFailure::Verification),
-        |verified| spawn(verified, &start_params.address).map_err(SpawnFailure::Launch),
+        start_params.session_id.clone(),
+        verify,
+        |verified| spawn(verified, &start_params.address),
         |child| CoreJob::bind(child),
         watch_output,
-        |child| hand_over_session(child, &session_id),
+        |child| hand_over_session(child, &start_params.session_id),
     );
     match started {
         Ok(pid) => json_response(
@@ -189,12 +183,12 @@ fn start_with<V>(
             "Core start was cancelled",
             StatusCode::CONFLICT,
         ),
-        Err(StartFailure::Spawn(SpawnFailure::Verification(error))) => error_response(
+        Err(StartFailure::Verification(error)) => error_response(
             "coreVerificationFailed",
             error.to_string(),
             StatusCode::CONFLICT,
         ),
-        Err(StartFailure::Spawn(SpawnFailure::Launch(error))) => {
+        Err(StartFailure::Launch(error)) => {
             log_message(error.to_string());
             launch_failure_response(&error)
         }
