@@ -68,14 +68,24 @@ final class HelperClient {
   // The bundled manifest.json is a fixed build artifact; a usable value is read
   // once. An empty result means it is unusable now, so the Helper is skipped.
   Future<String> _readCoreSha256Once() {
-    return _coreSha256 ??= Future.sync(_readCoreSha256)
-        .catchError((Object _) => '')
-        .then((coreSha256) {
-          if (coreSha256.isEmpty) {
-            _coreSha256 = null;
-          }
-          return coreSha256;
-        });
+    if (_coreSha256 case final reading?) {
+      return reading;
+    }
+    final reading = _coreSha256 = _readCoreSha256OrEmpty();
+    reading.then((coreSha256) {
+      if (coreSha256.isEmpty && identical(_coreSha256, reading)) {
+        _coreSha256 = null;
+      }
+    });
+    return reading;
+  }
+
+  Future<String> _readCoreSha256OrEmpty() async {
+    try {
+      return await _readCoreSha256();
+    } catch (_) {
+      return '';
+    }
   }
 
   // The Helper protocol never leaves the machine; never route it through a
