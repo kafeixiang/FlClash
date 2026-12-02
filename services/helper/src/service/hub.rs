@@ -670,7 +670,7 @@ mod tests {
     use super::*;
     use crate::service::core::test_support::{
         adopt_core, install_core, is_idle, lock_process_state, reset_global_core,
-        running_child_is_alive, running_session, spawn_placeholder_core,
+        running_child_is_alive, running_session, spawn_placeholder_core, spawn_running_core,
     };
     use std::io;
 
@@ -981,6 +981,47 @@ mod tests {
             serde_json::from_slice(&response_bytes(cancelled).await).unwrap();
         assert_eq!(cancelled_body["code"], "startCancelled");
         assert!(is_idle(&manager));
+    }
+
+    #[tokio::test]
+    async fn start_with_wires_prepare_core_and_retires_child_on_delivery_failure() {
+        let manager = std::sync::Mutex::new(CoreManager::new());
+        let mut spawned_pid = None;
+        let response = start_with(
+            &manager,
+            StartParams {
+                address: ALLOWED_CORE_ADDRESS.to_string(),
+                session_id: "0123456789abcdef0123456789abcdef".to_string(),
+            },
+            || Ok(()),
+            |(), _| {
+                let child = spawn_running_core();
+                spawned_pid = Some(child.id());
+                Ok(child)
+            },
+        );
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let body: serde_json::Value =
+            serde_json::from_slice(&response_bytes(response).await).unwrap();
+        assert_eq!(body["code"], "internalError");
+        assert!(is_idle(&manager));
+
+        #[cfg(unix)]
+        {
+            let pid = spawned_pid.expect("child was spawned");
+            let alive = std::process::Command::new("kill")
+                .args(["-0", &pid.to_string()])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .expect("run kill -0")
+                .success();
+            assert!(
+                !alive,
+                "spawned child {pid} should be terminated and reaped"
+            );
+        }
     }
 
     #[tokio::test]

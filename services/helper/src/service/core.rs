@@ -280,11 +280,7 @@ impl<P: CoreProcess, J, B: FnOnce(&mut P) -> Result<J, Error>> OwnedSpawn<'_, P,
         }
         let result = {
             let core = self.core.as_mut().expect("core owned");
-            bind(&mut core.child).and_then(|job| {
-                watch(&mut core.child, op_id)?;
-                deliver(&mut core.child)?;
-                Ok(job)
-            })
+            prepare_core_with(&mut core.child, bind, |c| watch(c, op_id), deliver)
         };
         let mut core = self.core.take().expect("core owned");
         match result {
@@ -432,6 +428,10 @@ unsafe impl Send for CoreJob {}
 #[cfg(windows)]
 impl CoreJob {
     pub(super) fn bind(child: &Child) -> Result<Self, Error> {
+        Self::bind_handle(child.as_raw_handle())
+    }
+
+    fn bind_handle(process: HANDLE) -> Result<Self, Error> {
         // SAFETY: plain kernel32 calls on handles this process owns; the job
         // handle is closed by Drop and the process handle stays with `child`.
         unsafe {
@@ -451,7 +451,7 @@ impl CoreJob {
             {
                 return Err(Error::last_os_error());
             }
-            if AssignProcessToJobObject(job.0, child.as_raw_handle()) == 0 {
+            if AssignProcessToJobObject(job.0, process) == 0 {
                 return Err(Error::last_os_error());
             }
             Ok(job)
@@ -503,6 +503,18 @@ impl VerifiedCore {
         home_owner::apply_home_owner_sid(&mut command, super::windows::core_owner_sid()?)?;
         command.spawn()
     }
+}
+
+pub(super) fn prepare_core_with<P, J>(
+    child: &mut P,
+    bind: impl FnOnce(&mut P) -> Result<J, Error>,
+    watch: impl FnOnce(&mut P) -> Result<(), Error>,
+    deliver: impl FnOnce(&mut P) -> Result<(), Error>,
+) -> Result<J, Error> {
+    let job = bind(child)?;
+    watch(child)?;
+    deliver(child)?;
+    Ok(job)
 }
 
 pub(super) fn watch_output(child: &mut Child, op_id: u64) -> Result<(), Error> {
@@ -801,6 +813,7 @@ mod tests {
         running_child_is_alive, spawn_placeholder_core, spawn_running_core,
     };
     use super::*;
+    use std::io::ErrorKind;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, Barrier};
 
@@ -874,6 +887,51 @@ mod tests {
             .status()
             .unwrap()
             .success()
+    }
+
+    #[cfg(unix)]
+    fn spawn_closed_stdin_core() -> Child {
+        let mut child = Command::new("sh")
+            .args(["-c", "exec 0<&-; echo ready; exec sleep 60"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn closed-stdin shell core");
+        let mut ready = String::new();
+        BufReader::new(child.stdout.take().expect("piped stdout"))
+            .read_line(&mut ready)
+            .expect("read readiness");
+        assert_eq!(ready, "ready\n");
+        child
+    }
+
+    #[cfg(unix)]
+    struct HeldChild {
+        child: Child,
+        allow_exit: Arc<AtomicBool>,
+    }
+
+    #[cfg(unix)]
+    impl CoreProcess for HeldChild {
+        fn id(&self) -> u32 {
+            self.child.id()
+        }
+
+        fn try_wait(&mut self) -> Result<Option<ExitStatus>, Error> {
+            if !self.allow_exit.load(Ordering::SeqCst) {
+                return Ok(None);
+            }
+            self.child.try_wait()
+        }
+
+        fn kill(&mut self) -> Result<(), Error> {
+            self.child.kill()
+        }
+
+        fn request_exit(&mut self) -> bool {
+            false
+        }
     }
 
     #[cfg(unix)]
@@ -1351,6 +1409,76 @@ mod tests {
     }
 
     #[test]
+    fn prepare_core_binds_before_watching_and_handing_over_session() {
+        let manager: Mutex<CoreManager<HeldCore, TrackedJob>> = Mutex::new(CoreManager::new());
+        let order = Arc::new(Mutex::new(Vec::<&'static str>::new()));
+        let job_dropped = Arc::new(AtomicBool::new(false));
+        let o1 = order.clone();
+        let o2 = order.clone();
+        let o3 = order.clone();
+        let dropped = job_dropped.clone();
+
+        start_managed_core(
+            &manager,
+            SESSION_A.to_string(),
+            || Ok::<_, Error>(()),
+            |()| Ok(HeldCore::new(true).0),
+            |_| {
+                o1.lock().unwrap().push("bind");
+                Ok(TrackedJob(dropped))
+            },
+            |_, _| {
+                o2.lock().unwrap().push("watch");
+                Ok(())
+            },
+            |_| {
+                o3.lock().unwrap().push("deliver");
+                Ok(())
+            },
+        )
+        .unwrap();
+
+        assert_eq!(*order.lock().unwrap(), vec!["bind", "watch", "deliver"]);
+        assert!(!job_dropped.load(Ordering::SeqCst));
+        stop_managed_core(&manager, SESSION_A).unwrap();
+        assert!(job_dropped.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn delivery_failure_after_bind_drops_job_and_keeps_unconfirmed_core_in_slot() {
+        let manager: Mutex<CoreManager<HeldCore, TrackedJob>> = Mutex::new(CoreManager::new());
+        let (core, exited, kills) = HeldCore::new(false);
+        let job_dropped = Arc::new(AtomicBool::new(false));
+        let dropped = job_dropped.clone();
+
+        let started = start_managed_core(
+            &manager,
+            SESSION_A.to_string(),
+            || Ok::<_, Error>(()),
+            |()| Ok(core),
+            |_| Ok(TrackedJob(dropped)),
+            |_, _| Ok(()),
+            |_| Err(Error::from(ErrorKind::BrokenPipe)),
+        );
+
+        assert!(matches!(started, Err(StartFailure::Confine(_))));
+        assert!(job_dropped.load(Ordering::SeqCst));
+        assert!(kills.load(Ordering::SeqCst) >= 1);
+        assert_eq!(running_session_of(&manager).as_deref(), Some(SESSION_A));
+        assert_eq!(
+            stop_managed_core(&manager, SESSION_B).unwrap(),
+            StopDecision::SessionMismatch
+        );
+
+        exited.store(true, Ordering::SeqCst);
+        assert_eq!(
+            stop_managed_core(&manager, SESSION_A).unwrap(),
+            StopDecision::Stop
+        );
+        assert!(is_idle_of(&manager));
+    }
+
+    #[test]
     fn unwind_after_spawn_retires_child_and_keeps_unconfirmed_leftover() {
         let manager = Arc::new(Mutex::new(CoreManager::<HeldCore, TrackedJob>::new()));
         let (core, exited, kills) = HeldCore::new(false);
@@ -1386,6 +1514,75 @@ mod tests {
             StopDecision::Stop
         );
         assert!(is_idle_of(&manager));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn real_broken_pipe_delivery_failure_stops_live_core_and_leaves_slot_empty() {
+        let _state = lock_process_state();
+        let manager: Mutex<CoreManager<Child, CoreJob>> = Mutex::new(CoreManager::new());
+        let mut pid = None;
+
+        let started = start_managed_core(
+            &manager,
+            SESSION_A.to_string(),
+            || Ok::<_, Error>(()),
+            |()| {
+                let child = spawn_closed_stdin_core();
+                pid = Some(child.id());
+                Ok(child)
+            },
+            |child| CoreJob::bind(child),
+            watch_output,
+            |child| hand_over_session(child, SESSION_A),
+        );
+
+        let Err(StartFailure::Confine(error)) = started else {
+            panic!("closed stdin pipe must fail confinement");
+        };
+        assert_eq!(error.kind(), ErrorKind::BrokenPipe);
+        assert!(is_idle_of(&manager));
+        assert!(!is_pid_alive(pid.unwrap()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn real_broken_pipe_with_unconfirmed_exit_holds_slot_until_stop() {
+        let _state = lock_process_state();
+        let manager: Mutex<CoreManager<HeldChild, CoreJob>> = Mutex::new(CoreManager::new());
+        let allow_exit = Arc::new(AtomicBool::new(false));
+        let mut pid = None;
+
+        let started = start_managed_core(
+            &manager,
+            SESSION_A.to_string(),
+            || Ok::<_, Error>(()),
+            |()| {
+                let child = spawn_closed_stdin_core();
+                pid = Some(child.id());
+                Ok(HeldChild {
+                    child,
+                    allow_exit: allow_exit.clone(),
+                })
+            },
+            |held| CoreJob::bind(&held.child),
+            |held, op_id| watch_output(&mut held.child, op_id),
+            |held| hand_over_session(&mut held.child, SESSION_A),
+        );
+
+        let Err(StartFailure::Confine(error)) = started else {
+            panic!("closed stdin pipe must fail confinement");
+        };
+        assert_eq!(error.kind(), ErrorKind::BrokenPipe);
+        assert_eq!(running_session_of(&manager).as_deref(), Some(SESSION_A));
+
+        allow_exit.store(true, Ordering::SeqCst);
+        assert_eq!(
+            stop_managed_core(&manager, SESSION_A).unwrap(),
+            StopDecision::Stop
+        );
+        assert!(is_idle_of(&manager));
+        assert!(!is_pid_alive(pid.unwrap()));
     }
 
     #[cfg(unix)]
@@ -1512,6 +1709,38 @@ mod tests {
             assert!(Instant::now() < deadline, "Core outlived its job");
             thread::sleep(CORE_EXIT_POLL_INTERVAL);
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn assign_job_failure_returns_error_and_closes_job_handle() {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount};
+
+        let _state = lock_process_state();
+        let count_handles = || -> u32 {
+            let mut count = 0u32;
+            let ok = unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut count) };
+            assert_ne!(ok, 0);
+            count
+        };
+
+        let first_err = CoreJob::bind_handle(std::ptr::null_mut())
+            .err()
+            .expect("null process handle must fail AssignProcessToJobObject");
+        assert_eq!(first_err.raw_os_error(), Some(6));
+
+        let before = count_handles();
+        for _ in 0..64 {
+            let err = CoreJob::bind_handle(std::ptr::null_mut())
+                .err()
+                .expect("null process handle must fail AssignProcessToJobObject");
+            assert_eq!(err.raw_os_error(), Some(6));
+        }
+        let after = count_handles();
+        assert!(
+            after <= before + 2,
+            "failed CoreJob::bind_handle leaked handles: before={before} after={after}"
+        );
     }
 
     #[test]
