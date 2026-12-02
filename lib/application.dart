@@ -174,7 +174,7 @@ class ApplicationState extends ConsumerState<Application> {
               child: child!,
             );
           },
-          title: packageDisplayName,
+          title: appName,
           locale: getLocaleForString(locale),
           supportedLocales: AppLocalizations.supportedLocales,
           themeMode: themeProps.themeMode,

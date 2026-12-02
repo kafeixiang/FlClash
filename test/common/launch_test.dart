@@ -113,11 +113,11 @@ void main() {
     expect(await systemEntry.isEnabled(), isTrue);
     expect(await systemEntry.setEnabled(true), isTrue);
 
-    expect(queries, [(id: sideBySideName, executable: executable)]);
+    expect(queries, [(id: appName, executable: executable)]);
     expect(updates, [
       (
-        id: sideBySideName,
-        displayName: packageDisplayName,
+        id: appName,
+        displayName: appName,
         executable: executable,
         enabled: true,
       ),

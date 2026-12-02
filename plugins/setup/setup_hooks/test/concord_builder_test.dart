@@ -5,8 +5,8 @@ import 'package:test/test.dart';
 void main() {
   test('the Core Info.plist carries the bundle identifier', () {
     expect(
-      coreInfoPlist('com.follow.clash.rs.core'),
-      contains('<string>com.follow.clash.rs.core</string>'),
+      coreInfoPlist('com.follow.clash.core'),
+      contains('<string>com.follow.clash.core</string>'),
     );
   });
 

@@ -33,7 +33,7 @@ class DAVClient {
     }
   }
 
-  String get root => '/$sideBySideName';
+  String get root => '/$appName';
 
   String get backupFile => '$root/$fileName';
 

@@ -1138,7 +1138,7 @@ Map<Object?, Object?> _rawSniff(Map<String, dynamic> raw) {
 abstract class Tun with _$Tun {
   const factory Tun({
     @Default(false) bool enable,
-    @Default(productName) String device,
+    @Default(appName) String device,
     @JsonKey(name: 'route-address') @Default([]) List<String> routeAddress,
     @JsonKey(fromJson: _mtuFromJson) @Default(defaultTunMtu) int mtu,
     @JsonKey(

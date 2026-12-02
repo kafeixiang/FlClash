@@ -106,8 +106,8 @@ class AppTray implements TrayPort {
           size: isMacOS ? 18 : 16,
         ),
         toolTip: trayState.safeMode
-            ? currentAppLocalizations.safeModeAppTitle(packageDisplayName)
-            : packageDisplayName,
+            ? currentAppLocalizations.safeModeAppTitle(appName)
+            : appName,
         menu: _buildMenu(trayState: trayState, read: read),
       ),
     );

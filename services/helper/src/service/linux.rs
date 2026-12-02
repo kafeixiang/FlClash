@@ -14,10 +14,10 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::runtime::Runtime;
 use tokio::signal::unix::{signal, SignalKind};
 
-const SERVICE_NAME: &str = "flclash-rs-helper";
-const UNIT_PATH: &str = "/etc/systemd/system/flclash-rs-helper.service";
-const RUNTIME_DIR_NAME: &str = "flclash-rs";
-const SOCKET_PATH: &str = "/run/flclash-rs/helper.sock";
+const SERVICE_NAME: &str = "flclash-helper";
+const UNIT_PATH: &str = "/etc/systemd/system/flclash-helper.service";
+const RUNTIME_DIR_NAME: &str = "flclash";
+const SOCKET_PATH: &str = "/run/flclash/helper.sock";
 const OWNER_UID_ENV: &str = "FLCLASH_HELPER_OWNER_UID";
 const OWNER_GID_ENV: &str = "FLCLASH_HELPER_OWNER_GID";
 const SOCKET_MODE: u32 = 0o660;
@@ -165,7 +165,7 @@ fn quoted_unit_argument(path: &Path) -> String {
 fn unit_contents(executable: &Path, owner: Owner) -> String {
     format!(
         "[Unit]\n\
-         Description=FlClash RS Helper starts the FlClash RS Core with the privileges TUN mode needs.\n\
+         Description=FlClash Helper starts the FlClash Core with the privileges TUN mode needs.\n\
          After=nftables.service iptables.service\n\
          StartLimitIntervalSec=60\n\
          StartLimitBurst=5\n\
