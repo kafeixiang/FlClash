@@ -29,6 +29,8 @@ class ApiSchema {
   Json? method(String name) =>
       methods.where((method) => method['name'] == name).firstOrNull;
 
+  int get maxMessage => (_root['limits']! as Json)['maxMessage']! as int;
+
   /// Follows a `$ref`, keeping the properties a tagged branch adds beside it.
   Object? resolve(Object? schema) {
     if (schema is! Map || !schema.containsKey(r'$ref')) {
@@ -317,13 +319,27 @@ class SchemaCore {
       });
       return;
     }
-    final answer = (adjust[name] ?? _same)(_generate(method['result']));
+    final answer = (adjust[name] ?? _same)(_result(name, method));
     answers[name] = answer;
     channel.answer(id, answer);
   }
 
   Object? _generate(Object? schema) =>
       this.schema.generate(schema, full: full, rotation: rotation);
+
+  /// A made-up `maxMessage` is the least the schema allows, so the hello names
+  /// the Core's own: the client refuses to send what is larger.
+  Object? _result(String name, Json method) {
+    final result = _generate(method['result']);
+    if (name != 'core.hello') {
+      return result;
+    }
+    final hello = result! as Json;
+    return {
+      ...hello,
+      'limits': {...hello['limits']! as Json, 'maxMessage': schema.maxMessage},
+    };
+  }
 
   int _alternatives(Object? event) {
     final resolved = schema.resolve(event);
