@@ -17,6 +17,12 @@ import org.junit.Test
 import kotlin.concurrent.thread
 
 private const val RESULT = """"result":{}"""
+
+private fun helloAnswer(maxMessage: Long = 64L * 1024 * 1024) =
+    """"result":{"protocol":1,"server":{"implementation":"concord","version":"1.0.0","build":"test"},""" +
+        """"platform":{"os":"android","privileged":false,"capabilities":[]},""" +
+        """"limits":{"maxMessage":$maxMessage,"maxBatchBytes":51200},"methods":["core.hello"],""" +
+        """"features":{"mitm":true,"ech":false,"systemStack":false},"engine":{"state":"created"}}"""
 private const val OPENED = """"result":{"sub":7,"snapshot":{}}"""
 
 private class FakeCore(
@@ -27,7 +33,7 @@ private class FakeCore(
     var opened = 0
     var refuseOpen = false
     var refuseSend = false
-    var hello: String? = RESULT
+    var hello: String? = helloAnswer()
     var loseAfterAnswering: String? = null
 
     /** Runs on each message the client hands over; false fails its send. */
@@ -99,6 +105,19 @@ class CoreClientTest {
         assertEquals(1, answer.get("x").asInt)
         val greeting = core.sent.first().getAsJsonObject("params")
         assertEquals(1, greeting.getAsJsonObject("protocol").get("max").asInt)
+    }
+
+    @Test
+    fun `a hello that names no message limit fails the session and releases it`() {
+        val core = FakeCore()
+        core.hello = RESULT
+        val client = CoreClient(core)
+
+        val error = assertThrows(CoreCallException::class.java) { client.call("a") }
+
+        assertEquals("unavailable", error.kind)
+        assertEquals(listOf(1L), core.closed)
+        assertEquals(listOf("core.hello"), core.methods())
     }
 
     @Test
@@ -281,7 +300,7 @@ class CoreClientTest {
         late.join(2_000)
         val lateDone = !late.isAlive
         val hello = core.sent.last { it.get("method").asString == "core.hello" }
-        core.push("""{"jsonrpc":"2.0","id":${hello.get("id").asLong},$RESULT}""")
+        core.push("""{"jsonrpc":"2.0","id":${hello.get("id").asLong},${helloAnswer()}}""")
         opening.join(2_000)
 
         assertTrue(lateDone)
@@ -347,7 +366,7 @@ class CoreClientTest {
     @Test
     fun `a call larger than the Core takes fails at once and leaves the session`() {
         val core = FakeCore()
-        core.hello = """"result":{"limits":{"maxMessage":200}}"""
+        core.hello = helloAnswer(maxMessage = 200)
         val client = CoreClient(core)
         client.call("a")
 
@@ -362,7 +381,7 @@ class CoreClientTest {
     @Test
     fun `a watch larger than the Core takes is lost at once and never sent`() {
         val core = FakeCore { _, _ -> OPENED }
-        core.hello = """"result":{"limits":{"maxMessage":200}}"""
+        core.hello = helloAnswer(maxMessage = 200)
         val client = CoreClient(core)
         var lost = 0
 

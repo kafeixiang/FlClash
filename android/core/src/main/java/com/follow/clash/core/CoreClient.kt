@@ -51,7 +51,7 @@ private class Session {
     var handle = 0L
 
     @Volatile
-    var maxMessage = Long.MAX_VALUE
+    var maxMessage = 0L
     val ended = AtomicBoolean()
     val pending = ConcurrentHashMap<Long, Pending>()
     val watches = ConcurrentHashMap<Long, Watch>()
@@ -287,7 +287,8 @@ class CoreClient(
             try {
                 check(transport.send(opened, envelope(id, "core.hello", greeting))) { "the core refused the session" }
                 val greeted = hello.get(timeoutMillis, TimeUnit.MILLISECONDS) as? JsonObject
-                greeted?.getAsJsonObject("limits")?.get("maxMessage")?.let { opening.maxMessage = it.asLong }
+                val limit = greeted?.getAsJsonObject("limits")?.get("maxMessage")
+                opening.maxMessage = checkNotNull(limit) { "the hello names no message limit" }.asLong
             } catch (error: Exception) {
                 val failure = CoreCallException("unavailable", "the core did not greet: ${error.message}", error)
                 end(opening, failure)
