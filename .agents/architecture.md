@@ -2388,8 +2388,8 @@ older Helper must be reinstalled) uses 32-character lowercase-hex session owners
 - `POST /start` rejects unknown JSON fields and validates `{address, sessionId}` and, on Linux, the socket owner, which
   leaves a running Core alone. It then releases any previously managed Core before verifying the Core, so no Core
   starts beside an older one, and returns `{sessionId, pid}`. A Core whose exit cannot be confirmed — the old one, or a
-  new one the Helper could not confine or hand its session — stays the managed Core, and every `/start` fails until a
-  `/stop` or `/start` confirms that exit. Once the Core is confined, the Helper passes `sessionId` to it as one line on
+  new one the Helper could not confine or hand its session — stays the managed Core, and every `/start` fails until the
+  Helper confirms that exit: on a `/stop` or `/start`, or when the Core's output ends. Once the Core is confined, the Helper passes `sessionId` to it as one line on
   its standard input, then closes it; it is the Core's IPC token and appears in no argument list, environment, or log. On Windows, `/start` also sets
   `CONCORD_HOME_OWNER_SID` in the Core's environment to the service's registered owner SID so the elevated Core can
   verify home-directory ownership.
