@@ -2,7 +2,7 @@ use crate::service::logs::{lock_surviving_poison, log_message};
 use crate::service::protocol::{stop_decision, StopDecision};
 use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions};
-use std::io::{Error, Read, Write};
+use std::io::{BufRead, BufReader, Error, Read, Write};
 #[cfg(windows)]
 use std::os::windows::fs::OpenOptionsExt;
 #[cfg(windows)]
@@ -268,11 +268,31 @@ impl VerifiedCore {
     }
 }
 
-/// A Core that cannot take its session is stopped as an unconfined one is.
-pub(super) fn confine_and_hand_over(child: &mut Child, session_id: &str) -> Result<CoreJob, Error> {
+/// A Core that cannot be watched or given its session is stopped, unconfined.
+pub(super) fn prepare_core(child: &mut Child, session_id: &str) -> Result<CoreJob, Error> {
     let job = CoreJob::bind(child)?;
+    watch_output(child, session_id)?;
     hand_over_session(child, session_id)?;
     Ok(job)
+}
+
+fn watch_output(child: &mut Child, session_id: &str) -> Result<(), Error> {
+    let Some(stderr) = child.stderr.take() else {
+        return Ok(());
+    };
+    let session_id = session_id.to_string();
+    thread::Builder::new()
+        .name("core-output".to_string())
+        .spawn(move || {
+            for line in BufReader::new(stderr).lines() {
+                match line {
+                    Ok(output) => log_message(output),
+                    Err(_) => break,
+                }
+            }
+            reap_exited_core(&session_id);
+        })?;
+    Ok(())
 }
 
 /// The session ID is the Core's IPC token: one line on its standard input, which
@@ -607,7 +627,7 @@ mod tests {
                 pid = Some(child.id().to_string());
                 Ok::<_, Error>(child)
             },
-            |child| confine_and_hand_over(child, session_id),
+            |child| prepare_core(child, session_id),
         );
 
         assert!(matches!(started, Err(StartFailure::Confine(_))));

@@ -1,12 +1,12 @@
-use crate::service::core::{
-    confine_and_hand_over, probe_helper_path, reap_exited_core, start_managed_core,
-    stop_managed_core, StartFailure, VerifiedCore, EXPECTED_CORE_SHA256, MANAGED_CORE,
-};
 #[cfg(not(any(
     all(feature = "windows-service", target_os = "windows"),
     target_os = "linux"
 )))]
 use crate::service::core::{ensure_core_sha256_configured, release_managed_core_on_shutdown};
+use crate::service::core::{
+    prepare_core, probe_helper_path, start_managed_core, stop_managed_core, StartFailure,
+    VerifiedCore, EXPECTED_CORE_SHA256, MANAGED_CORE,
+};
 use crate::service::logs::{lock_surviving_poison, log_message, snapshot_logs};
 use crate::service::protocol::{
     is_allowed_core_address, is_allowed_host, is_valid_session_id, parse_ping_query, ErrorDetails,
@@ -31,7 +31,7 @@ use std::convert::Infallible;
 ))]
 use std::future::pending;
 use std::future::Future;
-use std::io::{BufRead, Error};
+use std::io::Error;
 #[cfg(not(any(
     all(feature = "windows-service", target_os = "windows"),
     target_os = "linux"
@@ -41,7 +41,6 @@ use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
-use std::{io, thread};
 use tokio::io::{AsyncRead, AsyncWrite};
 #[cfg(not(any(
     all(feature = "windows-service", target_os = "windows"),
@@ -150,29 +149,10 @@ fn launch(start_params: StartParams) -> HttpResponse {
         start_params.session_id.clone(),
         || {
             let core = VerifiedCore::open().map_err(SpawnFailure::Verification)?;
-            let mut child = core
-                .spawn(&start_params.address)
-                .map_err(SpawnFailure::Launch)?;
-            if let Some(stderr) = child.stderr.take() {
-                let reader = io::BufReader::new(stderr);
-                let session_id = start_params.session_id.clone();
-                thread::spawn(move || {
-                    for line in reader.lines() {
-                        match line {
-                            Ok(output) => {
-                                log_message(output);
-                            }
-                            Err(_) => {
-                                break;
-                            }
-                        }
-                    }
-                    reap_exited_core(&session_id);
-                });
-            }
-            Ok(child)
+            core.spawn(&start_params.address)
+                .map_err(SpawnFailure::Launch)
         },
-        |child| confine_and_hand_over(child, &start_params.session_id),
+        |child| prepare_core(child, &start_params.session_id),
     );
     match started {
         Ok(pid) => json_response(
@@ -672,6 +652,7 @@ mod tests {
     use crate::service::core::test_support::{
         adopt_core, lock_process_state, managed, spawn_placeholder_core,
     };
+    use std::io;
 
     #[cfg(not(target_os = "linux"))]
     const ALLOWED_CORE_ADDRESS: &str = r"\\.\pipe\FlClashCore_0123456789abcdef0123456789abcdef";
