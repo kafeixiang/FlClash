@@ -32,6 +32,7 @@ part 'actions/common.dart';
 part 'actions/setup.dart';
 part 'actions/setup_profile.dart';
 part 'actions/setup_apply.dart';
+part 'actions/setup_tun.dart';
 part 'actions/backup.dart';
 part 'actions/core.dart';
 part 'actions/system.dart';
