@@ -1,5 +1,7 @@
 package com.follow.clash
 
+import com.follow.clash.service.ManagedService
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -154,5 +156,78 @@ class BindingUnbinderTest {
         drain()
 
         assertEquals(0, calls)
+    }
+
+    @Test
+    fun `bind queues pending failed unbinds before binding the next service`() = runTest {
+        var attempts = 0
+        val handle = unbinder.create {
+            attempts++
+            if (attempts == 1) {
+                throw IllegalStateException("binder busy")
+            }
+        }
+        handle.markBound()
+        handle.requestUnbind()
+        drain()
+        assertEquals(1, attempts)
+
+        var queuedBeforeBind = -1
+        val system = PlatformServiceSystem(
+            unbinder = unbinder,
+            bindPlatform = { _, _, _ ->
+                queuedBeforeBind = queue.size
+                NoopBinding
+            },
+            stopPlatformServices = {},
+            startCoreListener = { Result.success(Unit) },
+            stopCoreListener = {},
+        )
+
+        system.bind(ServiceMode.VPN) {}
+        assertEquals(1, queuedBeforeBind)
+        assertEquals(1, queue.size)
+        drain()
+
+        assertEquals(2, attempts)
+    }
+
+    @Test
+    fun `stopServices queues pending failed unbinds before stopping services`() {
+        var attempts = 0
+        val handle = unbinder.create {
+            attempts++
+            if (attempts == 1) {
+                throw IllegalStateException("binder busy")
+            }
+        }
+        handle.markBound()
+        handle.requestUnbind()
+        drain()
+        assertEquals(1, attempts)
+
+        var queuedBeforeStop = -1
+        val system = PlatformServiceSystem(
+            unbinder = unbinder,
+            bindPlatform = { _, _, _ -> NoopBinding },
+            stopPlatformServices = { queuedBeforeStop = queue.size },
+            startCoreListener = { Result.success(Unit) },
+            stopCoreListener = {},
+        )
+
+        system.stopServices()
+        assertEquals(1, queuedBeforeStop)
+        assertEquals(1, queue.size)
+        drain()
+
+        assertEquals(2, attempts)
+    }
+
+    private object NoopBinding : ServiceBinding {
+        override suspend fun service(): ManagedService = error("unused")
+
+        override fun connectedService(): ManagedService? = null
+
+        override fun unbind() {}
     }
 }

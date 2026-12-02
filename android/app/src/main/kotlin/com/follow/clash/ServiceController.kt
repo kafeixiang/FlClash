@@ -25,7 +25,7 @@ import kotlin.coroutines.resume
 
 object ServiceController {
     internal val runner = ServiceRunner(
-        system = AndroidServiceSystem,
+        system = createAndroidServiceSystem(),
         scope = GlobalState,
         log = GlobalState::log,
         onLost = { request -> ServiceState.handleServiceLost(request) },
@@ -103,35 +103,53 @@ internal class BindingUnbinder(
     }
 }
 
-private object AndroidServiceSystem : ServiceSystem {
-    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
-    private val unbinder = BindingUnbinder(
-        postToMain = { action -> mainHandler.post(action) },
-        log = GlobalState::log,
-    )
-
+internal class PlatformServiceSystem(
+    private val unbinder: BindingUnbinder,
+    private val bindPlatform: suspend (ServiceMode, (String) -> Unit, BindingUnbinder) -> ServiceBinding,
+    private val stopPlatformServices: () -> Unit,
+    private val startCoreListener: () -> Result<Unit>,
+    private val stopCoreListener: () -> Unit,
+) : ServiceSystem {
     override suspend fun bind(mode: ServiceMode, onLost: (String) -> Unit): ServiceBinding {
         unbinder.retryPending()
-        val intent = when (mode) {
-            ServiceMode.VPN -> VpnService::class.intent
-            ServiceMode.PROXY -> ProxyService::class.intent
-        }
-        return ManagedServiceBinding(intent, onLost, unbinder).also { it.bind() }
+        return bindPlatform(mode, onLost, unbinder)
     }
 
     override fun stopServices() {
         unbinder.retryPending()
-        listOf(VpnService::class.intent, ProxyService::class.intent).forEach { intent ->
-            runCatching { GlobalState.application.stopService(intent) }
-                .onFailure { error ->
-                    GlobalState.log("Unable to stop ${intent.component?.className}: $error")
-                }
-        }
+        stopPlatformServices()
     }
 
-    override fun startListener(): Result<Unit> = Core.startListener()
+    override fun startListener(): Result<Unit> = startCoreListener()
 
-    override fun stopListener() = Core.stopListener()
+    override fun stopListener() = stopCoreListener()
+}
+
+private fun createAndroidServiceSystem(): ServiceSystem {
+    val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+    return PlatformServiceSystem(
+        unbinder = BindingUnbinder(
+            postToMain = { action -> mainHandler.post(action) },
+            log = GlobalState::log,
+        ),
+        bindPlatform = { mode, onLost, unbinder ->
+            val intent = when (mode) {
+                ServiceMode.VPN -> VpnService::class.intent
+                ServiceMode.PROXY -> ProxyService::class.intent
+            }
+            ManagedServiceBinding(intent, onLost, unbinder).also { it.bind() }
+        },
+        stopPlatformServices = {
+            listOf(VpnService::class.intent, ProxyService::class.intent).forEach { intent ->
+                runCatching { GlobalState.application.stopService(intent) }
+                    .onFailure { error ->
+                        GlobalState.log("Unable to stop ${intent.component?.className}: $error")
+                    }
+            }
+        },
+        startCoreListener = Core::startListener,
+        stopCoreListener = Core::stopListener,
+    )
 }
 
 private class ManagedServiceBinding(
