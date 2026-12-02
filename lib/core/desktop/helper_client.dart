@@ -54,6 +54,7 @@ final class HelperClient {
   final Future<String> Function() _readCoreSha256;
   final String Function() _baseUrl;
   String? _coreSha256Cache;
+  Future<String>? _coreSha256Read;
 
   HelperClient({
     Dio? dio,
@@ -67,11 +68,17 @@ final class HelperClient {
 
   // The bundled manifest.json is a fixed build artifact; a usable value is read
   // once. An empty result means it is unusable now, so the Helper is skipped.
-  Future<String> _readCoreSha256Once() async {
+  Future<String> _readCoreSha256Once() {
     final cached = _coreSha256Cache;
     if (cached != null) {
-      return cached;
+      return Future.value(cached);
     }
+    return _coreSha256Read ??= _readCoreSha256Uncached().whenComplete(
+      () => _coreSha256Read = null,
+    );
+  }
+
+  Future<String> _readCoreSha256Uncached() async {
     String coreSha256;
     try {
       coreSha256 = await _readCoreSha256();
@@ -162,7 +169,10 @@ final class HelperClient {
             () => cancelToken.cancel('helper ping deadline exceeded'),
           );
     try {
-      final coreSha256 = await _readCoreSha256Once();
+      final reading = _readCoreSha256Once();
+      final coreSha256 = await (timeout == null
+          ? reading
+          : reading.timeout(timeout));
       if (coreSha256.isEmpty) {
         _logPingFailure('Core manifest is missing or invalid', logFailure);
         return HelperReadiness.manifestMissing;

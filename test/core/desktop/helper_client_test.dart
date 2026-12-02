@@ -502,6 +502,35 @@ void main() {
     expect(adapter.requestCount, 0);
   });
 
+  test('a manifest read that never returns ends each probe at its deadline, '
+      'and the probes share that one read', () async {
+    var reads = 0;
+    final adapter = _ResponseAdapter(
+      (_) => throw StateError('ping should not be sent'),
+    );
+    final client = _client(
+      adapter,
+      readCoreSha256: () {
+        reads++;
+        return Completer<String>().future;
+      },
+    );
+    const deadline = Duration(milliseconds: 50);
+
+    final stopwatch = Stopwatch()..start();
+    expect(
+      await client.readiness(timeout: deadline, logFailure: false),
+      HelperReadiness.notReady,
+    );
+    expect(
+      await client.readiness(timeout: deadline, logFailure: false),
+      HelperReadiness.notReady,
+    );
+    expect(stopwatch.elapsed, lessThan(const Duration(seconds: 2)));
+    expect(reads, 1);
+    expect(adapter.requestCount, 0);
+  });
+
   test('the bundled manifest SHA is read only once across probes', () async {
     var reads = 0;
     final client = _client(
