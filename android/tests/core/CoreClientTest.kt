@@ -308,6 +308,30 @@ class CoreClientTest {
     }
 
     @Test
+    fun `a watch whose answer lands as its time runs out hands no event to the consumer it reported lost`() {
+        val core = FakeCore { _, _ -> null }
+        // The timeout logs its failure before the watch cleans up, while the open is still pending to its answer.
+        val ending = CountDownLatch(1)
+        val answered = CountDownLatch(1)
+        val client =
+            CoreClient(core, asyncTimeoutMillis = 50, log = {
+                ending.countDown()
+                answered.await()
+            })
+        val lost = CountDownLatch(1)
+        val seen = CopyOnWriteArrayList<Int>()
+        client.watch("traffic.watch", emptyMap(), { lost.countDown() }) { seen.add(1) }
+        assertTrue(ending.await(5, TimeUnit.SECONDS))
+
+        core.push("""{"jsonrpc":"2.0","id":${core.idOf("traffic.watch")},$OPENED}""")
+        answered.countDown()
+        assertTrue(lost.await(5, TimeUnit.SECONDS))
+        core.push("""{"jsonrpc":"2.0","method":"${'$'}/event","params":{"sub":7,"seq":1,"data":[{}]}}""")
+
+        assertTrue(seen.isEmpty())
+    }
+
+    @Test
     fun `a watch closed while it opens is neither lost nor withdrawn again when its time is up`() {
         val core = FakeCore { _, _ -> null }
         val client = CoreClient(core, asyncTimeoutMillis = 50)

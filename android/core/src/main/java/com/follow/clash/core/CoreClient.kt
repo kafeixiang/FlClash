@@ -183,7 +183,10 @@ class CoreClient(
         call.result.whenComplete { _, error ->
             reportFailure(method, error)
             if (error != null) {
-                call.session?.endings?.remove(call.id)
+                call.session?.let {
+                    it.endings.remove(call.id)
+                    it.watches.remove(sub.get())
+                }
                 lose()
             }
         }
