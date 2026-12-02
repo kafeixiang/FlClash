@@ -78,22 +78,16 @@ class CoreClient(
         method: String,
         params: Any? = null,
     ): CompletableFuture<JsonElement?> {
-        val result = begin(method, params).result
-        val timeout =
-            timeouts.schedule(
-                { result.completeExceptionally(CoreCallException("timeout", "$method did not answer in $asyncTimeoutMillis ms")) },
-                asyncTimeoutMillis,
-                TimeUnit.MILLISECONDS,
-            )
-        result.whenComplete { _, _ -> timeout.cancel(false) }
-        return result
+        val call = begin(method, params)
+        expire(call, method, asyncTimeoutMillis)
+        return call.result
     }
 
     fun call(
         method: String,
         params: Any? = null,
         timeoutMillis: Long = this.timeoutMillis,
-    ): JsonElement? = await(begin(method, params).result, method, timeoutMillis)
+    ): JsonElement? = await(begin(method, params), method, timeoutMillis)
 
     /** Opens a stream method for its snapshot alone and unsubscribes at once. */
     fun snapshot(
@@ -102,26 +96,45 @@ class CoreClient(
         timeoutMillis: Long = this.timeoutMillis,
     ): JsonObject? {
         val call = begin(method, params + ("credit" to 0))
-        try {
-            return await(call.result, method, timeoutMillis) as? JsonObject
-        } finally {
-            call.session?.let { notify(it, "\$/cancel", mapOf("id" to call.id)) }
-        }
+        val opened = await(call, method, timeoutMillis)
+        cancel(call)
+        return opened as? JsonObject
     }
 
     private fun await(
-        future: CompletableFuture<JsonElement?>,
+        call: Call,
         method: String,
         timeoutMillis: Long,
     ): JsonElement? {
         try {
-            return future.get(timeoutMillis, TimeUnit.MILLISECONDS)
+            return call.result.get(timeoutMillis, TimeUnit.MILLISECONDS)
         } catch (error: ExecutionException) {
             throw error.cause as? CoreCallException ?: CoreCallException(null, error.message.orEmpty(), error)
         } catch (error: TimeoutException) {
-            future.cancel(true)
+            if (call.result.cancel(true)) cancel(call)
             throw CoreCallException("timeout", "$method did not answer in $timeoutMillis ms", error)
         }
+    }
+
+    private fun expire(
+        call: Call,
+        method: String,
+        millis: Long,
+    ) {
+        val timeout =
+            timeouts.schedule(
+                {
+                    val error = CoreCallException("timeout", "$method did not answer in $millis ms")
+                    if (call.result.completeExceptionally(error)) cancel(call)
+                },
+                millis,
+                TimeUnit.MILLISECONDS,
+            )
+        call.result.whenComplete { _, _ -> timeout.cancel(false) }
+    }
+
+    private fun cancel(call: Call) {
+        call.session?.let { notify(it, "\$/cancel", mapOf("id" to call.id)) }
     }
 
     /** Calls for the effect alone; a failure is logged. */

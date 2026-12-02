@@ -30,8 +30,8 @@ private class FakeCore(
     var greet = true
     var loseAfterAnswering: String? = null
 
-    /** Runs before a request goes out; false fails its send. */
-    var beforeSend: ((method: String) -> Boolean)? = null
+    /** Runs on each message the client hands over; false fails its send. */
+    var onSend: ((method: String) -> Boolean)? = null
     val delivering: ThreadLocal<Boolean> = ThreadLocal.withInitial { false }
     private val receivers = ConcurrentHashMap<Long, FrameReceiver>()
 
@@ -49,8 +49,8 @@ private class FakeCore(
         if (refuseSend) return false
         val message = JsonParser.parseString(String(frame)).asJsonObject
         val method = message.get("method").asString
-        if (beforeSend?.invoke(method) == false) return false
         sent.add(message)
+        if (onSend?.invoke(method) == false) return false
         val id = message.get("id") ?: return true
         val tail =
             when {
@@ -79,6 +79,13 @@ private class FakeCore(
     }
 
     fun methods() = sent.map { it.get("method").asString }
+
+    fun cancelled() =
+        sent
+            .filter { it.get("method").asString == "${'$'}/cancel" }
+            .map { it.getAsJsonObject("params").get("id").asLong }
+
+    fun idOf(method: String) = sent.first { it.get("method").asString == method }.get("id").asLong
 }
 
 class CoreClientTest {
@@ -132,7 +139,7 @@ class CoreClientTest {
     }
 
     @Test
-    fun `a call that is never answered times out`() {
+    fun `a call that is never answered times out and is withdrawn from the Core`() {
         val core = FakeCore { _, _ -> null }
 
         val error =
@@ -141,12 +148,18 @@ class CoreClientTest {
             }
 
         assertEquals("timeout", error.kind)
+        assertEquals(listOf(core.idOf("a")), core.cancelled())
     }
 
     @Test
-    fun `an async call that is never answered fails once its time is up`() {
+    fun `an async call that is never answered fails once its time is up and is withdrawn from the Core`() {
         val core = FakeCore { _, _ -> null }
         val client = CoreClient(core, asyncTimeoutMillis = 50)
+        val cancelling = CountDownLatch(1)
+        core.onSend = { method ->
+            if (method == "${'$'}/cancel") cancelling.countDown()
+            true
+        }
 
         val error =
             assertThrows(ExecutionException::class.java) {
@@ -154,6 +167,8 @@ class CoreClientTest {
             }
 
         assertEquals("timeout", (error.cause as CoreCallException).kind)
+        assertTrue(cancelling.await(5, TimeUnit.SECONDS))
+        assertEquals(listOf(core.idOf("a")), core.cancelled())
     }
 
     @Test
@@ -199,9 +214,9 @@ class CoreClientTest {
         var lost = 0
         val seen = mutableListOf<Int>()
         lateinit var waiting: CompletableFuture<JsonElement?>
-        core.beforeSend = { method ->
+        core.onSend = { method ->
             if (method == "late") {
-                core.beforeSend = null
+                core.onSend = null
                 core.refuseSend = true
                 client.send("trip")
                 core.refuseSend = false
@@ -246,7 +261,7 @@ class CoreClientTest {
         val sending = CountDownLatch(1)
         val release = CountDownLatch(1)
         val greeting = CountDownLatch(1)
-        core.beforeSend = { method ->
+        core.onSend = { method ->
             if (method == "late") {
                 sending.countDown()
                 release.await()
