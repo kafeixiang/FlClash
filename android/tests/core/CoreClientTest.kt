@@ -1,7 +1,10 @@
 package com.follow.clash.core
 
+import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
@@ -23,13 +26,16 @@ private class FakeCore(
     var refuseOpen = false
     var refuseSend = false
     var loseAfterAnswering: String? = null
+
+    /** Runs before a request goes out; false fails its send. */
+    var beforeSend: ((method: String) -> Boolean)? = null
     val delivering: ThreadLocal<Boolean> = ThreadLocal.withInitial { false }
-    private var receiver: FrameReceiver? = null
+    private val receivers = ConcurrentHashMap<Long, FrameReceiver>()
 
     override fun open(receiver: FrameReceiver): Long {
         if (refuseOpen) return 0
-        this.receiver = receiver
         opened++
+        receivers[opened.toLong()] = receiver
         return opened.toLong()
     }
 
@@ -39,9 +45,10 @@ private class FakeCore(
     ): Boolean {
         if (refuseSend) return false
         val message = JsonParser.parseString(String(frame)).asJsonObject
+        val method = message.get("method").asString
+        if (beforeSend?.invoke(method) == false) return false
         sent.add(message)
         val id = message.get("id") ?: return true
-        val method = message.get("method").asString
         val tail = if (method == "core.hello") RESULT else answer(method, message.getAsJsonObject("params"))
         if (tail != null) push("""{"jsonrpc":"2.0","id":${id.asLong},$tail}""")
         return method != loseAfterAnswering
@@ -51,10 +58,13 @@ private class FakeCore(
         closed.add(session)
     }
 
-    fun push(json: String) {
+    fun push(
+        json: String,
+        session: Long = opened.toLong(),
+    ) {
         delivering.set(true)
         try {
-            receiver!!.onFrame(json.toByteArray())
+            receivers.getValue(session).onFrame(json.toByteArray())
         } finally {
             delivering.set(false)
         }
@@ -172,6 +182,52 @@ class CoreClientTest {
         assertEquals(2, core.opened)
         assertEquals(listOf(1L), core.closed)
         assertEquals("c", core.methods().last())
+    }
+
+    @Test
+    fun `a late failure on an ended session settles nothing of the next one`() {
+        val core = FakeCore { method, _ -> if (method == "traffic.watch") OPENED else null }
+        val client = CoreClient(core)
+        var lost = 0
+        val seen = mutableListOf<Int>()
+        lateinit var waiting: CompletableFuture<JsonElement?>
+        core.beforeSend = { method ->
+            if (method == "late") {
+                core.beforeSend = null
+                core.refuseSend = true
+                client.send("trip")
+                core.refuseSend = false
+                waiting = client.callAsync("fresh")
+                client.watch("traffic.watch", emptyMap(), { lost++ }) { seen.add(1) }
+            }
+            method != "late"
+        }
+
+        val late = client.callAsync("late")
+        core.push("""{"jsonrpc":"2.0","method":"${'$'}/event","params":{"sub":7,"seq":1,"data":[{}]}}""")
+
+        assertTrue(late.isCompletedExceptionally)
+        assertEquals(2, core.opened)
+        assertFalse(waiting.isDone)
+        assertEquals(0, lost)
+        assertEquals(listOf(1), seen)
+    }
+
+    @Test
+    fun `an event of an ended session does not reach a watch of the same sub on the next one`() {
+        val core = FakeCore { method, _ -> if (method == "traffic.watch") OPENED else RESULT }
+        val client = CoreClient(core)
+        client.watch("traffic.watch", emptyMap()) {}
+        core.refuseSend = true
+        assertThrows(CoreCallException::class.java) { client.call("b") }
+        core.refuseSend = false
+        val seen = mutableListOf<Int>()
+        client.watch("traffic.watch", emptyMap()) { seen.add(it.asJsonObject.get("up").asInt) }
+
+        core.push("""{"jsonrpc":"2.0","method":"${'$'}/event","params":{"sub":7,"seq":9,"data":[{"up":1}]}}""", session = 1)
+        core.push("""{"jsonrpc":"2.0","method":"${'$'}/event","params":{"sub":7,"seq":1,"data":[{"up":2}]}}""", session = 2)
+
+        assertEquals(listOf(2), seen)
     }
 
     @Test
