@@ -48,6 +48,11 @@ final class _FakeIpcServer implements IpcServer {
     _add(IpcEventKind.connected, pid: pid, connection: connection);
   }
 
+  /// The connected event for a peer [acceptSilently] already took.
+  void announce([int? pid]) {
+    _add(IpcEventKind.connected, pid: pid, connection: peer);
+  }
+
   BigInt acceptSilently() {
     final connection = _nextPeer;
     _nextPeer += BigInt.one;
@@ -252,18 +257,37 @@ void main() {
       expect(server.sent, [utf8.encode('current')]);
     });
 
-    test('a handshake reply for a peer the native side has replaced is not '
-        'sent, and that handshake connects nothing', () async {
+    test('a peer replaced while it proves the session is dropped with its '
+        'queued frames, and the next peer proves that session', () async {
+      final delivered = <List<int>>[];
+      transport.frames.listen(delivered.add);
       await transport.open();
       transport.expectSession(_token);
+      final connected = transport.waitUntilConnected(
+        const Duration(seconds: 5),
+      );
       server.connect();
       server.acceptSilently();
 
       server.message(CoreHandshakePeer(_token).opening());
+      server.message(utf8.encode('stale'));
+      server.disconnect();
       await pumpEventQueue();
-
       expect(server.sent, isEmpty);
       expect(transport.connection, isNull);
+
+      server.announce(4321);
+      final core = CoreHandshakePeer(_token);
+      server.message(core.opening());
+      await pumpEventQueue();
+      server.message(core.answer(server.sent.removeLast()));
+      await pumpEventQueue();
+
+      expect((await connected).pid, 4321);
+      expect(transport.state, DesktopTransportState.connected);
+      server.message(utf8.encode('current'));
+      await pumpEventQueue();
+      expect(delivered, [utf8.encode('current')]);
     });
 
     test('refuses to send before it is open and after it is closed', () async {
