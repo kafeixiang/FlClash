@@ -113,6 +113,11 @@ fn launch_failure_response(error: &Error) -> HttpResponse {
     )
 }
 
+enum SpawnFailure {
+    Verification(Error),
+    Launch(Error),
+}
+
 fn start(start_params: StartParams) -> HttpResponse {
     if !is_allowed_core_address(&start_params.address) {
         return error_response(
@@ -132,17 +137,6 @@ fn start(start_params: StartParams) -> HttpResponse {
     if let Err(error) = super::linux::ensure_owner_socket(&start_params.address) {
         return error_response("invalidRequest", error.to_string(), StatusCode::BAD_REQUEST);
     }
-    launch(start_params)
-}
-
-enum SpawnFailure {
-    Verification(Error),
-    Launch(Error),
-}
-
-/// Releases the managed Core before anything else, so a request reaching this
-/// point must already be accepted: a rejected one has to leave it running.
-fn launch(start_params: StartParams) -> HttpResponse {
     let mut managed = lock_surviving_poison(&MANAGED_CORE);
     let started = start_managed_core(
         &mut managed,
@@ -648,9 +642,9 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::service::core::release_managed_core;
     use crate::service::core::test_support::{
-        adopt_core, lock_process_state, managed, spawn_placeholder_core,
+        adopt_core, install_core, is_idle, lock_process_state, reset_global_core,
+        running_child_is_alive, running_session, spawn_placeholder_core,
     };
     use std::io;
 
@@ -830,18 +824,15 @@ mod tests {
     #[allow(clippy::await_holding_lock)]
     async fn launch_releases_the_managed_core_before_rejecting_an_unverified_core() {
         let _state = lock_process_state();
-        *lock_surviving_poison(&MANAGED_CORE) = Some(managed(
-            "fedcba9876543210fedcba9876543210",
-            spawn_placeholder_core(),
-        ));
+        install_core("fedcba9876543210fedcba9876543210", spawn_placeholder_core());
 
-        let response = launch(StartParams {
+        let response = start(StartParams {
             address: ALLOWED_CORE_ADDRESS.to_string(),
             session_id: "0123456789abcdef0123456789abcdef".to_string(),
         });
 
         assert_eq!(response.status(), StatusCode::CONFLICT);
-        assert!(lock_surviving_poison(&MANAGED_CORE).is_none());
+        assert!(is_idle(&MANAGED_CORE));
         let body: serde_json::Value =
             serde_json::from_slice(&response_bytes(response).await).unwrap();
         assert_eq!(body["code"], "coreVerificationFailed");
@@ -871,7 +862,7 @@ mod tests {
             serde_json::from_slice(&response_bytes(response).await).unwrap();
         assert_eq!(body["stopped"], true);
         assert!(body.get("reason").is_none());
-        assert!(lock_surviving_poison(&MANAGED_CORE).is_none());
+        assert!(is_idle(&MANAGED_CORE));
     }
 
     #[tokio::test]
@@ -897,11 +888,12 @@ mod tests {
             serde_json::from_slice(&response_bytes(response).await).unwrap();
         assert_eq!(body["reason"], "sessionMismatch");
 
-        let mut managed = lock_surviving_poison(&MANAGED_CORE);
-        let core = managed.as_mut().expect("Core stays owned");
-        assert_eq!(core.session_id, "fedcba9876543210fedcba9876543210");
-        assert!(core.child.try_wait().unwrap().is_none());
-        release_managed_core(&mut managed).unwrap();
+        assert_eq!(
+            running_session(&MANAGED_CORE).as_deref(),
+            Some("fedcba9876543210fedcba9876543210")
+        );
+        assert!(running_child_is_alive(&MANAGED_CORE));
+        reset_global_core();
     }
 
     #[tokio::test]

@@ -503,8 +503,36 @@ pub(super) mod test_support {
         }
     }
 
+    pub(in crate::service) fn install_core(session_id: &str, child: Child) {
+        *lock_surviving_poison(&MANAGED_CORE) = Some(managed(session_id, child));
+    }
+
     pub(in crate::service) fn adopt_core(session_id: &str) {
-        *lock_surviving_poison(&MANAGED_CORE) = Some(managed(session_id, spawn_running_core()));
+        install_core(session_id, spawn_running_core());
+    }
+
+    pub(in crate::service) fn is_idle(managed: &Mutex<Option<ManagedCore>>) -> bool {
+        lock_surviving_poison(managed).is_none()
+    }
+
+    pub(in crate::service) fn running_session(
+        managed: &Mutex<Option<ManagedCore>>,
+    ) -> Option<String> {
+        lock_surviving_poison(managed)
+            .as_ref()
+            .map(|core| core.session_id.clone())
+    }
+
+    pub(in crate::service) fn running_child_is_alive(managed: &Mutex<Option<ManagedCore>>) -> bool {
+        match lock_surviving_poison(managed).as_mut() {
+            Some(core) => core.child.try_wait().unwrap().is_none(),
+            None => false,
+        }
+    }
+
+    pub(in crate::service) fn reset_global_core() {
+        let mut guard = lock_surviving_poison(&MANAGED_CORE);
+        release_managed_core(&mut guard).unwrap();
     }
 }
 
