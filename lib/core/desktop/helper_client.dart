@@ -269,6 +269,10 @@ final class HelperClient {
   /// slow to tear down its TUN reports as stopped rather than as a transport error.
   static const stopTimeout = Duration(seconds: 6);
 
+  /// Windows loopback retries SYN for ~2.2 s before delivering
+  /// ERROR_CONNECTION_REFUSED (1225) to ConnectEx.
+  static const stopConnectTimeout = Duration(seconds: 4);
+
   Future<HelperStartResponse> start({
     required String address,
     required String sessionId,
@@ -312,7 +316,11 @@ final class HelperClient {
       final response = await _dio.post<Object?>(
         '$baseUrl/stop',
         data: {'sessionId': sessionId},
-        options: _options(ResponseType.json, receiveTimeout: stopTimeout),
+        options: _options(
+          ResponseType.json,
+          connectTimeout: stopConnectTimeout,
+          receiveTimeout: stopTimeout,
+        ),
       );
       return _parseStopResponse(response, sessionId);
     } on HelperException {
@@ -453,11 +461,12 @@ final class HelperClient {
   Options _options(
     ResponseType responseType, {
     bool acceptAnyStatus = false,
+    Duration connectTimeout = const Duration(milliseconds: 300),
     Duration receiveTimeout = const Duration(seconds: 2),
   }) {
     return Options(
       responseType: responseType,
-      connectTimeout: const Duration(milliseconds: 300),
+      connectTimeout: connectTimeout,
       receiveTimeout: receiveTimeout,
       // The Helper reports readiness via non-2xx (400, 409, ...), so only
       // transport errors should surface as DioExceptions.

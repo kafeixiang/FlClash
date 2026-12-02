@@ -106,9 +106,11 @@ void main() {
   });
 
   test('stop waits out the Helper exit budget before giving up', () async {
+    Duration? connectTimeout;
     Duration? receiveTimeout;
     final client = _client(
       _ResponseAdapter((options) {
+        connectTimeout = options.connectTimeout;
         receiveTimeout = options.receiveTimeout;
         return _jsonResponse({'sessionId': _sessionId, 'stopped': true});
       }),
@@ -116,6 +118,8 @@ void main() {
 
     await client.stop(_sessionId);
 
+    expect(connectTimeout, HelperClient.stopConnectTimeout);
+    expect(connectTimeout, greaterThan(const Duration(seconds: 3)));
     expect(receiveTimeout, HelperClient.stopTimeout);
     expect(receiveTimeout, greaterThan(const Duration(milliseconds: 4500)));
   });
@@ -559,6 +563,7 @@ void main() {
         });
       final client = HelperClient(
         dio: dio,
+        baseUrl: 'http://127.0.0.1:47890',
         expectedHelperPath: () => r'C:\Helper.exe',
         readCoreSha256: () async => _coreSha256,
       );
@@ -1117,6 +1122,7 @@ HelperClient _client(
   final dio = Dio()..httpClientAdapter = adapter;
   return HelperClient(
     dio: dio,
+    baseUrl: 'http://127.0.0.1:47890',
     expectedHelperPath: expectedHelperPath ?? () => r'C:\Helper.exe',
     readCoreSha256: readCoreSha256 ?? () async => _coreSha256,
   );

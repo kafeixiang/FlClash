@@ -1046,6 +1046,7 @@ void main() {
       final dio = Dio()..httpClientAdapter = _CallbackAdapter(handler);
       return HelperClient(
         dio: dio,
+        baseUrl: 'http://127.0.0.1:47890',
         expectedHelperPath: () => r'C:\Helper.exe',
         readCoreSha256: () async => coreSha256,
       );
@@ -1366,7 +1367,12 @@ void main() {
         final sub = server.listen((socket) {
           accepted++;
           final current = accepted;
+          var responded = false;
           socket.listen((_) {
+            if (responded) {
+              return;
+            }
+            responded = true;
             if (current == 1) {
               socket.destroy();
               return;
