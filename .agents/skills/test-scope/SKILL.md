@@ -74,11 +74,6 @@ them alone, and that run decides the exit code; the bundle failures printed abov
 
 After a rerun, report the first run's count and the rerun's result, not just the last line.
 
-## No `rsFeature` Pass
-
-The rs line has no `rsFeature` checks left to turn on: `tool/strip_rs_feature.dart` removed them, so dev's
-`rsFeature` pass does not apply here and `make strip-check` finds nothing to strip.
-
 ## A Worktree Without the Concord Build
 
 The build hook builds Concord for every `flutter test`, which needs `cargo` and the toolchain pinned in
