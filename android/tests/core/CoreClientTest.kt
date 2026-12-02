@@ -27,7 +27,7 @@ private class FakeCore(
     var opened = 0
     var refuseOpen = false
     var refuseSend = false
-    var greet = true
+    var hello: String? = RESULT
     var loseAfterAnswering: String? = null
 
     /** Runs on each message the client hands over; false fails its send. */
@@ -55,8 +55,7 @@ private class FakeCore(
         val tail =
             when {
                 method != "core.hello" -> answer(method, message.getAsJsonObject("params"))
-                greet -> RESULT
-                else -> null
+                else -> hello
             }
         if (tail != null) push("""{"jsonrpc":"2.0","id":${id.asLong},$tail}""")
         return method != loseAfterAnswering
@@ -274,7 +273,7 @@ class CoreClientTest {
         core.refuseSend = true
         assertThrows(CoreCallException::class.java) { client.call("b") }
         core.refuseSend = false
-        core.greet = false
+        core.hello = null
         val opening = thread { client.call("c") }
         greeting.await()
 
@@ -319,6 +318,48 @@ class CoreClientTest {
 
         assertEquals(0, lost)
         assertEquals(listOf(core.idOf("traffic.watch")), core.cancelled())
+    }
+
+    @Test
+    fun `a call larger than the Core takes fails at once and leaves the session`() {
+        val core = FakeCore()
+        core.hello = """"result":{"limits":{"maxMessage":200}}"""
+        val client = CoreClient(core)
+        client.call("a")
+
+        val error = assertThrows(CoreCallException::class.java) { client.call("big", mapOf("blob" to "x".repeat(200))) }
+        client.call("b")
+
+        assertEquals("payload_too_large", error.kind)
+        assertEquals(listOf("core.hello", "a", "b"), core.methods())
+        assertEquals(1, core.opened)
+    }
+
+    @Test
+    fun `a watch larger than the Core takes is lost at once and never sent`() {
+        val core = FakeCore { _, _ -> OPENED }
+        core.hello = """"result":{"limits":{"maxMessage":200}}"""
+        val client = CoreClient(core)
+        var lost = 0
+
+        val watch = client.watch("traffic.watch", mapOf("blob" to "x".repeat(200)), { lost++ }) {}
+        watch.close()
+
+        assertEquals(1, lost)
+        assertEquals(listOf("core.hello"), core.methods())
+    }
+
+    @Test
+    fun `an error the Core cannot tie to a call is logged`() {
+        val core = FakeCore()
+        val logged = CopyOnWriteArrayList<String>()
+        val client = CoreClient(core, log = { logged.add(it) })
+        client.call("a")
+
+        core.push("""{"jsonrpc":"2.0","id":null,"error":{"code":-32017,"message":"too large","data":{"kind":"payload_too_large"}}}""")
+
+        assertEquals(1, logged.size)
+        assertTrue(logged.single().contains("too large"))
     }
 
     @Test

@@ -49,6 +49,9 @@ private class Watch(
 private class Session {
     @Volatile
     var handle = 0L
+
+    @Volatile
+    var maxMessage = Long.MAX_VALUE
     val ended = AtomicBoolean()
     val pending = ConcurrentHashMap<Long, Pending>()
     val watches = ConcurrentHashMap<Long, Watch>()
@@ -220,10 +223,16 @@ class CoreClient(
                 future.completeExceptionally(error)
                 return Call(id, null, future)
             }
+        val frame = envelope(id, method, params)
+        if (frame.size > live.maxMessage) {
+            val reason = "$method is ${frame.size} bytes, more than the ${live.maxMessage} the core takes"
+            future.completeExceptionally(CoreCallException("payload_too_large", reason))
+            return Call(id, null, future)
+        }
         live.pending[id] = Pending(future, onResult)
         onLost?.let { live.endings[id] = it }
         future.whenComplete { _, _ -> live.pending.remove(id) }
-        if (live.ended.get() || !transport.send(live.handle, envelope(id, method, params))) lost(live)
+        if (live.ended.get() || !transport.send(live.handle, frame)) lost(live)
         return Call(id, live, future)
     }
 
@@ -272,7 +281,8 @@ class CoreClient(
                 )
             try {
                 check(transport.send(opened, envelope(id, "core.hello", greeting))) { "the core refused the session" }
-                hello.get(timeoutMillis, TimeUnit.MILLISECONDS)
+                val greeted = hello.get(timeoutMillis, TimeUnit.MILLISECONDS) as? JsonObject
+                greeted?.getAsJsonObject("limits")?.get("maxMessage")?.let { opening.maxMessage = it.asLong }
             } catch (error: Exception) {
                 val failure = CoreCallException("unavailable", "the core did not greet: ${error.message}", error)
                 end(opening, failure)
@@ -314,6 +324,10 @@ class CoreClient(
         when {
             id != null && !id.isJsonNull -> answer(live, id.asLong, message)
             message.get("method")?.asString == "\$/event" -> event(live, message.getAsJsonObject("params"))
+            message.get("error") is JsonObject -> {
+                val error = failure(message.getAsJsonObject("error"))
+                log("the core refused a message it could not tie to a call: ${error.message}")
+            }
         }
         return true
     }
