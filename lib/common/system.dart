@@ -136,17 +136,18 @@ class System {
   static const _serviceDisabled = 4;
 
   /// Says nothing of whether it runs; a registration this account cannot
-  /// read counts as none.
+  /// read, or one the SCM has marked for deletion, counts as none.
   bool get helperServiceInstalled {
     if (Platform.isLinux) {
       return File(helperUnitPath).existsSync();
     }
     if (Platform.isWindows) {
-      final start = rust_api.readLocalMachineDword(
-        key: helperServiceKey,
-        value: 'Start',
-      );
-      return start != null && start != _serviceDisabled;
+      int? read(String value) =>
+          rust_api.readLocalMachineDword(key: helperServiceKey, value: value);
+      final start = read('Start');
+      return start != null &&
+          start != _serviceDisabled &&
+          read('DeleteFlag') != 1;
     }
     return false;
   }
