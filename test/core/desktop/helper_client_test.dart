@@ -531,6 +531,56 @@ void main() {
     expect(adapter.requestCount, 0);
   });
 
+  group('a manifest read that ends after its probe gave up', () {
+    late List<Completer<String>> reads;
+    late HelperClient client;
+    const deadline = Duration(milliseconds: 50);
+
+    setUp(() {
+      reads = [];
+      client = _client(
+        _ResponseAdapter(
+          (_) => ResponseBody.fromString(
+            r'C:\Helper.exe',
+            HttpStatus.ok,
+            headers: {
+              helperProtocolVersionHeader: [helperProtocolVersion],
+              Headers.contentTypeHeader: ['text/plain'],
+            },
+          ),
+        ),
+        readCoreSha256: () => (reads..add(Completer<String>())).last.future,
+      );
+    });
+
+    test('keeps the SHA it read for the next probe', () async {
+      expect(
+        await client.readiness(timeout: deadline, logFailure: false),
+        HelperReadiness.notReady,
+      );
+      reads.single.complete(_coreSha256);
+      await pumpEventQueue();
+
+      expect(await client.readiness(), HelperReadiness.ready);
+      expect(reads, hasLength(1));
+    });
+
+    test('is read again by the next probe when it fails', () async {
+      expect(
+        await client.readiness(timeout: deadline, logFailure: false),
+        HelperReadiness.notReady,
+      );
+      reads.single.completeError(const FileSystemException('locked'));
+      await pumpEventQueue();
+
+      final next = client.readiness();
+      await pumpEventQueue();
+      expect(reads, hasLength(2));
+      reads.last.complete(_coreSha256);
+      expect(await next, HelperReadiness.ready);
+    });
+  });
+
   test('the bundled manifest SHA is read only once across probes', () async {
     var reads = 0;
     final client = _client(
