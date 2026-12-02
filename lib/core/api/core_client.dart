@@ -302,6 +302,8 @@ final class CoreClient {
 
   /// Messages go out in the order sent: one after a large message waits for it.
   /// With [generation], one the connection has moved past by then fails unsent.
+  /// One above the session's limit fails unsent: the Core would skip it and
+  /// answer with no id to settle.
   void _send(
     Map<String, Object?> message, {
     bool Function()? isWanted,
@@ -309,6 +311,15 @@ final class CoreClient {
     int? generation,
   }) {
     void deliver(List<int> frame) {
+      final limit = _session?.maxMessage;
+      if (limit != null && frame.length > limit) {
+        throw CoreMethodException(
+          code: 'payload_too_large',
+          message:
+              '${message['method']} is ${frame.length} bytes, more than the '
+              '$limit the Core takes',
+        );
+      }
       if (generation == null) {
         _channel.send(frame);
       } else if (!_channel.sendTo(frame, generation)) {
@@ -438,7 +449,15 @@ final class CoreClient {
 
   void _onResponse(Map<String, Object?> message) {
     final id = message['id'];
+    final error = message['error'];
     if (id is! int) {
+      if (error is Map) {
+        commonPrint.log(
+          'The Core refused a message it could not tie to a call: '
+          '${error['message']}',
+          logLevel: LogLevel.warning,
+        );
+      }
       return;
     }
     final pending = _pending.remove(id);
@@ -446,7 +465,6 @@ final class CoreClient {
       return;
     }
     pending.timer?.cancel();
-    final error = message['error'];
     if (error is Map) {
       pending.completer.completeError(
         CoreMethodException.fromError(Map<String, Object?>.from(error)),

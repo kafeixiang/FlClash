@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:fl_clash/core/api/core_client.dart';
 import 'package:fl_clash/core/api/dto.dart';
 import 'package:fl_clash/core/api/errors.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_channel.dart';
@@ -13,6 +14,18 @@ import 'fake_channel.dart';
 Future<void> settle() => Future<void>.delayed(Duration.zero);
 
 JsonMap _object(Object? value) => value as JsonMap;
+
+Map<String, Object?> _limits(int maxMessage) => {
+  'limits': {'maxMessage': maxMessage, 'maxBatchBytes': 65536},
+};
+
+final _tooLarge = throwsA(
+  isA<CoreMethodException>().having(
+    (error) => error.code,
+    'code',
+    'payload_too_large',
+  ),
+);
 
 /// Lets pending microtasks run but no event, such as an isolate's result.
 Future<void> _runMicrotasks() async {
@@ -368,6 +381,69 @@ void main() {
       expect(channel.calls('mitm.readModule'), isEmpty);
     });
 
+    test('fails a call above the session limit at once and sends nothing, '
+        'and the session goes on', () async {
+      await connect();
+      final ready = client.ready();
+      await settle();
+      channel.answerHello(extra: _limits(200));
+      await ready;
+      await expectLater(
+        client.call<Object?>(
+          'config.apply',
+          params: {'text': 'x' * 200},
+          decode: (result) => result,
+          timeout: const Duration(seconds: 2),
+        ),
+        _tooLarge,
+      );
+      expect(channel.calls('config.apply'), isEmpty);
+      final small = client.call<Object?>(
+        'engine.state',
+        decode: (result) => result,
+      );
+      await settle();
+      channel.answer(channel.lastCall('engine.state')['id'], 'state');
+      expect(await small, 'state');
+    });
+
+    test('fails a large call above the session limit once it is encoded '
+        'and sends nothing', () async {
+      await connect();
+      final ready = client.ready();
+      await settle();
+      channel.answerHello(extra: _limits(coreOffloadBytes + 100));
+      await ready;
+      await expectLater(
+        client.call<Object?>(
+          'mitm.readModule',
+          params: {'text': 'x' * (coreOffloadBytes + 100)},
+          decode: (result) => result,
+          timeout: const Duration(seconds: 5),
+        ),
+        _tooLarge,
+      );
+      expect(channel.calls('mitm.readModule'), isEmpty);
+    });
+
+    test('logs an error answer it cannot tie to a call', () async {
+      final logs = <String>[];
+      final original = debugPrint;
+      debugPrint = (message, {wrapWidth}) => logs.add(message ?? '');
+      addTearDown(() => debugPrint = original);
+      await connect();
+      channel.push({
+        'jsonrpc': '2.0',
+        'id': null,
+        'error': {
+          'code': -32017,
+          'message': 'a message of 9 bytes is larger than 8',
+          'data': {'kind': 'payload_too_large', 'limit': 8},
+        },
+      });
+      expect(logs.single, contains('a message of 9 bytes is larger than 8'));
+    });
+
     test('decodes a small response on the calling isolate', () async {
       await connect();
       final result = client.call<String?>(
@@ -575,6 +651,24 @@ void main() {
       await done.future;
       expect(frames.last.events, [3, 0]);
     });
+
+    test(
+      'ends with an error when its open is above the session limit',
+      () async {
+        final (stream, _) = await open(params: {'filter': 'x' * 200});
+        final errors = <Object>[];
+        stream.listen((_) {}, onError: errors.add);
+        await settle();
+        channel.answerHello(extra: _limits(200));
+        await settle();
+        expect(
+          (errors.single as CoreMethodException).code,
+          'payload_too_large',
+        );
+        expect(channel.calls('traffic.watch'), isEmpty);
+        expect(client.watchCount, 0);
+      },
+    );
 
     test('reports a failed open as an error', () async {
       final (stream, _) = await open();
