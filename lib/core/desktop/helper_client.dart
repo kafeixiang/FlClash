@@ -33,17 +33,19 @@ final class HelperStopResponse {
   });
 }
 
+enum HelperTransportOutcome { uncertain, notSent, refused }
+
 final class HelperException implements Exception {
   final String code;
   final String message;
   final Object? details;
-  final bool unreachable;
+  final HelperTransportOutcome transport;
 
   const HelperException({
     required this.code,
     required this.message,
     this.details,
-    this.unreachable = false,
+    this.transport = HelperTransportOutcome.uncertain,
   });
 
   @override
@@ -324,7 +326,6 @@ final class HelperClient {
           throw HelperException(
             code: reason,
             message: 'Helper refused to stop the requested Core session',
-            details: data,
           );
         }
       }
@@ -402,10 +403,27 @@ final class HelperClient {
       code: 'transportError',
       message: 'Helper $operation request failed',
       details: error.toString(),
-      unreachable:
-          error.type == DioExceptionType.connectionError ||
-          error.type == DioExceptionType.connectionTimeout,
+      transport: _classifyTransport(error),
     );
+  }
+
+  static HelperTransportOutcome _classifyTransport(DioException error) {
+    if (error.type == DioExceptionType.connectionTimeout) {
+      return HelperTransportOutcome.notSent;
+    }
+    if (error.type == DioExceptionType.connectionError) {
+      if (error.error case final SocketException socketError) {
+        final refusedCode = Platform.isWindows
+            ? 10061
+            : Platform.isMacOS
+            ? 61
+            : 111;
+        return socketError.osError?.errorCode == refusedCode
+            ? HelperTransportOutcome.refused
+            : HelperTransportOutcome.notSent;
+      }
+    }
+    return HelperTransportOutcome.uncertain;
   }
 
   Map<String, Object?>? _mapFrom(Object? data) {

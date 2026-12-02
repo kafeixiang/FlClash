@@ -2400,11 +2400,14 @@ older Helper must be reinstalled) uses 32-character lowercase-hex session owners
   environment, or log. On Windows, `/start` also sets `CONCORD_HOME_OWNER_SID` in the Core's environment to the
   service's registered owner SID so the elevated Core can verify home-directory ownership.
 - `POST /stop` validates `{sessionId}` and only acts on the matching session (an in-flight or running mismatch is HTTP
-  409). Matching `Verifying` clears the slot immediately and returns HTTP 200 `notRunning` without waiting for
-  verification I/O; matching `Spawning` marks the start cancelled while keeping the slot occupied and returns HTTP 500
-  `coreStopFailed` so the app holds an `UnconfirmedHelperSession` leftover until `/stop` confirms exit (or the Helper
-  becomes unreachable, in which case its job/cgroup took the Core down), while the returning spawn binds its job and
-  retires the child without handing over the session token.
+  409). On an idle slot it records `sessionId` in a bounded FIFO tombstone cache (up to 8 entries) and returns HTTP 200
+  `notRunning`, so a late `/start` for the same session returns HTTP 409 `startCancelled` without spawning. Matching
+  `Verifying` clears the slot immediately and returns HTTP 200 `notRunning` without waiting for verification I/O;
+  matching `Spawning` marks the start cancelled while keeping the slot occupied and returns HTTP 500 `coreStopFailed` so
+  the app holds an `UnconfirmedHelperSession` leftover until `/stop` confirms exit (or a connection-stage
+  `ECONNREFUSED`/`WSAECONNREFUSED` proves the Helper is no longer listening, in which case its job/cgroup took the Core
+  down; timeouts and truncated responses remain uncertain and keep the leftover), while the returning spawn binds its
+  job and retires the child without handing over the session token.
 - `GET /logs` exposes the bounded recent Helper/Core stderr buffer with `no-store` caching.
 
 `/start` and `/stop` take at most 4096 bytes and need a `Content-Length` (HTTP 413 and 411 otherwise); `HelperClient`
@@ -2429,4 +2432,5 @@ stop contract, Dart-side peer-PID verification on Windows and, on Unix, the Core
 mode `0600` in a `0700` directory so only the owning user (and the root-effective Core) can connect, and the transport
 handshake that a listener without the token cannot complete. When the Helper service itself shuts down, it marks shutdown monotonically so no new `/start` can commit, clears any
 `Verifying` slot, marks any `Spawning` slot cancelled (preserving ownership so a returning child is bound and retired),
-and stops any running Core without dropping an unconfirmed child; under systemd the unit's control group does the same.
+and stops any running Core without dropping an unconfirmed child before unpublishing its Windows runtime port registry
+entry; under systemd the unit's control group does the same.

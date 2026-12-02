@@ -1032,6 +1032,14 @@ void main() {
     const coreSha256 =
         '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
+    int connectionRefusedErrno() {
+      return Platform.isWindows
+          ? 10061
+          : Platform.isMacOS
+          ? 61
+          : 111;
+    }
+
     HelperClient createHelperClient(
       ResponseBody Function(RequestOptions options) handler,
     ) {
@@ -1054,7 +1062,7 @@ void main() {
     }
 
     test(
-      'unreachable Helper on start skips stop and leaves no leftover',
+      'unsent start (connection timeout) skips stop and leaves no leftover',
       () async {
         var readiness = HelperReadiness.ready;
         var stopRequests = 0;
@@ -1066,7 +1074,7 @@ void main() {
           }
           throw DioException(
             requestOptions: options,
-            type: DioExceptionType.connectionError,
+            type: DioExceptionType.connectionTimeout,
           );
         });
         final resolver = HelperLauncherResolver(
@@ -1108,7 +1116,78 @@ void main() {
     );
 
     test(
-      'unconfirmed Helper start blocks idle and direct fallback until confirmed',
+      'truncated response header after start enters leftover and blocks direct',
+      () async {
+        var readiness = HelperReadiness.ready;
+        var stopMode = '500';
+        var stopRequests = 0;
+        final transport = FakeDesktopCoreTransport();
+        final direct = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+        final client = createHelperClient((options) {
+          if (options.path.endsWith('/start')) {
+            throw DioException(
+              requestOptions: options,
+              type: DioExceptionType.connectionError,
+              error: const HttpException(
+                'Connection closed before full header was received',
+              ),
+            );
+          }
+          stopRequests++;
+          if (stopMode == '500') {
+            return jsonBody({
+              'code': 'coreStopFailed',
+              'message': 'Core start is in progress; cancellation requested',
+            }, statusCode: HttpStatus.internalServerError);
+          }
+          return jsonBody({
+            'sessionId': _sessionId,
+            'stopped': false,
+            'reason': 'notRunning',
+          });
+        });
+        final resolver = HelperLauncherResolver(
+          hasHelper: true,
+          directLauncher: direct,
+          helperLauncher: HelperLauncher(client),
+          helperReady: () async => readiness,
+          awaitHelper: () async => readiness == HelperReadiness.ready,
+        );
+        final lifecycle = DesktopCoreLifecycle(
+          transport: transport,
+          launcherResolver: resolver,
+          greet: () async {},
+          helperDemand: () => null,
+          sessionIdFactory: () => _sessionId,
+          verifyPeerPid: true,
+          timeouts: const DesktopCoreTimeouts(
+            ready: Duration(seconds: 1),
+            connection: Duration(seconds: 1),
+            disconnection: Duration(seconds: 1),
+          ),
+        );
+
+        final first = lifecycle.start();
+        transport.ready();
+        await expectLater(first, throwsA(_hasCode('start_failed')));
+        expect(stopRequests, 1);
+
+        readiness = HelperReadiness.notReady;
+        await expectLater(lifecycle.start(), throwsA(_hasCode('stop_failed')));
+        expect(direct.startCount, 0);
+        expect(stopRequests, 2);
+
+        stopMode = '200';
+        final recovered = lifecycle.start();
+        await direct.started;
+        transport.connect(pid: 42, generation: 1);
+        expect((await recovered).session?.owner, CoreProcessOwner.direct);
+        await _closeRunning(lifecycle, transport, direct.lease, 1);
+      },
+    );
+
+    test(
+      'leftover stays blocking on 500, receiveTimeout, and connectionTimeout until 200',
       () async {
         var readiness = HelperReadiness.ready;
         var stopMode = '500';
@@ -1129,10 +1208,16 @@ void main() {
               'message': 'Core start is in progress; cancellation requested',
             }, statusCode: HttpStatus.internalServerError);
           }
-          if (stopMode == 'timeout') {
+          if (stopMode == 'receiveTimeout') {
             throw DioException(
               requestOptions: options,
               type: DioExceptionType.receiveTimeout,
+            );
+          }
+          if (stopMode == 'connectionTimeout') {
+            throw DioException(
+              requestOptions: options,
+              type: DioExceptionType.connectionTimeout,
             );
           }
           return jsonBody({
@@ -1174,15 +1259,20 @@ void main() {
         expect(stopRequests, 2);
 
         readiness = HelperReadiness.notReady;
-        stopMode = 'timeout';
+        stopMode = 'receiveTimeout';
         await expectLater(lifecycle.start(), throwsA(_hasCode('stop_failed')));
         expect(direct.startCount, 0);
         expect(stopRequests, 3);
 
+        stopMode = 'connectionTimeout';
+        await expectLater(lifecycle.start(), throwsA(_hasCode('stop_failed')));
+        expect(direct.startCount, 0);
+        expect(stopRequests, 4);
+
         stopMode = '200';
         await lifecycle.stop();
         expect(lifecycle.state, isA<DesktopCoreIdle>());
-        expect(stopRequests, 4);
+        expect(stopRequests, 5);
 
         final recovered = lifecycle.start();
         await direct.started;
@@ -1196,7 +1286,7 @@ void main() {
     );
 
     test(
-      'Helper crash clears unconfirmed leftover so subsequent start recovers',
+      'ECONNREFUSED on leftover stop confirms Helper exit and recovers start',
       () async {
         var readiness = HelperReadiness.ready;
         var helperDead = false;
@@ -1215,6 +1305,13 @@ void main() {
             throw DioException(
               requestOptions: options,
               type: DioExceptionType.connectionError,
+              error: SocketException(
+                'Connection refused',
+                osError: OSError(
+                  'Connection refused',
+                  connectionRefusedErrno(),
+                ),
+              ),
             );
           }
           return jsonBody({
