@@ -90,7 +90,7 @@ pub(super) fn start_managed_core<P: CoreProcess, E>(
     managed: &mut Option<ManagedCore<P>>,
     session_id: String,
     spawn: impl FnOnce() -> Result<P, E>,
-    bind: impl FnOnce(&P) -> Result<CoreJob, Error>,
+    bind: impl FnOnce(&mut P) -> Result<CoreJob, Error>,
 ) -> Result<u32, StartFailure<E>> {
     release_managed_core(managed).map_err(StartFailure::Release)?;
     let child = spawn().map_err(StartFailure::Spawn)?;
@@ -125,14 +125,14 @@ impl<P: CoreProcess> ManagedCore<P> {
     fn adopt(
         session_id: String,
         child: P,
-        bind: impl FnOnce(&P) -> Result<CoreJob, Error>,
+        bind: impl FnOnce(&mut P) -> Result<CoreJob, Error>,
     ) -> Result<Self, Unconfined<P>> {
         let mut core = Self {
             session_id,
             child,
             _job: None,
         };
-        match bind(&core.child) {
+        match bind(&mut core.child) {
             Ok(job) => {
                 core._job = Some(job);
                 Ok(core)
@@ -253,7 +253,7 @@ impl VerifiedCore {
         })
     }
 
-    pub(super) fn spawn(&self, address: &str, session_id: &str) -> Result<Child, Error> {
+    pub(super) fn spawn(&self, address: &str) -> Result<Child, Error> {
         let mut command = Command::new(&self.path);
         command
             .current_dir(&self.directory)
@@ -264,14 +264,15 @@ impl VerifiedCore {
         adopt_core_owner(&mut command)?;
         #[cfg(all(feature = "windows-service", target_os = "windows"))]
         home_owner::apply_home_owner_sid(&mut command, super::windows::core_owner_sid()?)?;
-        let mut child = command.spawn()?;
-        if let Err(error) = hand_over_session(&mut child, session_id) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(error);
-        }
-        Ok(child)
+        command.spawn()
     }
+}
+
+/// A Core that cannot take its session is stopped as an unconfined one is.
+pub(super) fn confine_and_hand_over(child: &mut Child, session_id: &str) -> Result<CoreJob, Error> {
+    let job = CoreJob::bind(child)?;
+    hand_over_session(child, session_id)?;
+    Ok(job)
 }
 
 /// The session ID is the Core's IPC token: one line on its standard input, which
@@ -476,7 +477,7 @@ pub(super) mod test_support {
     }
 
     pub(in crate::service) fn managed(session_id: &str, child: Child) -> ManagedCore {
-        match ManagedCore::adopt(session_id.to_string(), child, CoreJob::bind) {
+        match ManagedCore::adopt(session_id.to_string(), child, |child| CoreJob::bind(child)) {
             Ok(core) => core,
             Err(unconfined) => panic!("could not adopt the Core: {}", unconfined.error),
         }
@@ -578,7 +579,7 @@ mod tests {
                 spawned = true;
                 Ok::<_, Error>(HeldCore(Rc::new(Cell::new(true))))
             },
-            |_: &HeldCore| -> Result<CoreJob, Error> { unreachable!("nothing was spawned") },
+            |_: &mut HeldCore| -> Result<CoreJob, Error> { unreachable!("nothing was spawned") },
         );
         assert!(matches!(restarted, Err(StartFailure::Release(_))));
         assert!(!spawned, "no Core may start while one is unconfirmed");
@@ -588,6 +589,36 @@ mod tests {
         let stopped = stop_managed_core(&mut slot, FIRST).unwrap();
         assert_eq!(stopped, StopDecision::Stop);
         assert!(slot.is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_core_that_cannot_take_its_session_is_stopped_before_it_is_given_up() {
+        let _state = lock_process_state();
+        let session_id = "0123456789abcdef0123456789abcdef";
+        let mut slot = None;
+        let mut pid = None;
+
+        let started = start_managed_core(
+            &mut slot,
+            session_id.to_string(),
+            || {
+                let child = spawn_running_core();
+                pid = Some(child.id().to_string());
+                Ok::<_, Error>(child)
+            },
+            |child| confine_and_hand_over(child, session_id),
+        );
+
+        assert!(matches!(started, Err(StartFailure::Confine(_))));
+        assert!(slot.is_none());
+        let alive = Command::new("kill")
+            .args(["-0", &pid.unwrap()])
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        assert!(!alive, "a Core without its session must have been reaped");
     }
 
     #[test]
