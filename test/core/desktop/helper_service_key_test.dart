@@ -5,7 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 String _rustConst(String file, String name) {
   final source = File('services/helper/src/service/$file').readAsStringSync();
-  final match = RegExp('const $name: &str = r?"([^"]+)";').firstMatch(source);
+  final match = RegExp(
+    r'^\s*(?:pub(?:\([^)]*\))?\s+)?const ' + name + r': &str = r?"([^"]+)";',
+    multiLine: true,
+  ).firstMatch(source);
   if (match == null) {
     fail('$name is not a string constant in $file');
   }
