@@ -51,14 +51,19 @@ final class CoreProcessStopResult {
   int get hashCode => Object.hash(stopped, exitConfirmed);
 }
 
-abstract interface class CoreProcessLease {
+abstract interface class CoreProcessCleanup {
   String get sessionId;
 
   CoreProcessOwner get owner;
 
-  int get pid;
+  int? get pid;
 
   Future<CoreProcessStopResult> stop(Duration timeout);
+}
+
+abstract interface class CoreProcessLease implements CoreProcessCleanup {
+  @override
+  int get pid;
 }
 
 final class DesktopCoreSession {

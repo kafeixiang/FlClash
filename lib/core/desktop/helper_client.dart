@@ -37,11 +37,13 @@ final class HelperException implements Exception {
   final String code;
   final String message;
   final Object? details;
+  final bool unreachable;
 
   const HelperException({
     required this.code,
     required this.message,
     this.details,
+    this.unreachable = false,
   });
 
   @override
@@ -400,6 +402,9 @@ final class HelperClient {
       code: 'transportError',
       message: 'Helper $operation request failed',
       details: error.toString(),
+      unreachable:
+          error.type == DioExceptionType.connectionError ||
+          error.type == DioExceptionType.connectionTimeout,
     );
   }
 

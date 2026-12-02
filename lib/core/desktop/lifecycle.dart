@@ -66,7 +66,7 @@ final class _Live extends _Core {
 /// A process still to be stopped: one being stopped now, lost to a crash, or
 /// whose exit could not be confirmed. Nothing starts while it remains.
 final class _Leftover extends _Core {
-  final CoreProcessLease lease;
+  final CoreProcessCleanup lease;
 
   const _Leftover(this.lease);
 }
@@ -345,6 +345,18 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
       lease = null;
       _core = candidate;
       _publish(DesktopCoreRunning(candidate.session));
+    } on UnconfirmedCoreLaunchException catch (error) {
+      if (!_closingDown) {
+        _core = _Leftover(error.leftover);
+      }
+      throw _failure(
+        code: 'start_failed',
+        phase: DesktopCorePhase.starting,
+        revision: revision,
+        lease: error.leftover,
+        cause: error.cause,
+        stackTrace: error.causeStackTrace,
+      );
     } on DesktopCoreFailure {
       rethrow;
     } catch (error, stackTrace) {
@@ -379,7 +391,7 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
 
   /// Gives [lease] up once its process is confirmed gone. Until then it stays
   /// the leftover Core, unless the application is exiting anyway.
-  Future<void> _release(CoreProcessLease lease, int revision) async {
+  Future<void> _release(CoreProcessCleanup lease, int revision) async {
     try {
       final result = await lease.stop(timeouts.disconnection);
       if (!result.exitConfirmed) {
@@ -531,7 +543,7 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
     required String code,
     required DesktopCorePhase phase,
     required int revision,
-    CoreProcessLease? lease,
+    CoreProcessCleanup? lease,
     int? connectionGeneration,
     Object? cause,
     StackTrace? stackTrace,

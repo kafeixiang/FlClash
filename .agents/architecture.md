@@ -2388,14 +2388,23 @@ older Helper must be reinstalled) uses 32-character lowercase-hex session owners
 - `GET /ping?coreSha256=...` returns the current Helper executable path with `x-flclash-helper-protocol` when the
   requested SHA matches.
 - `POST /start` rejects unknown JSON fields and validates `{address, sessionId}` and, on Linux, the socket owner, which
-  leaves a running Core alone. It then releases any previously managed Core before verifying the Core, so no Core
-  starts beside an older one, and returns `{sessionId, pid}`. A Core whose exit cannot be confirmed — the old one, or a
-  new one the Helper could not confine or hand its session — stays the managed Core, and every `/start` fails until the
-  Helper confirms that exit: on a `/stop` or `/start`, or when the Core's output ends. Once the Core is confined, the Helper passes `sessionId` to it as one line on
-  its standard input, then closes it; it is the Core's IPC token and appears in no argument list, environment, or log. On Windows, `/start` also sets
-  `CONCORD_HOME_OWNER_SID` in the Core's environment to the service's registered owner SID so the elevated Core can
-  verify home-directory ownership.
-- `POST /stop` validates `{sessionId}` and only stops the matching managed Core. A session mismatch is HTTP 409.
+  leaves a running Core alone. Each independent launch attempt uses a fresh `sessionId`. It releases any previously
+  managed Core under the manager lock, reserves an in-flight slot identified by a monotonic `op_id`, and releases the
+  lock during Core SHA256 verification and process `spawn()` so a stalled volume never blocks concurrent `/stop` or
+  `/start` calls; a concurrent `/start` returns HTTP 409 `coreStartInProgress`, and a start cancelled while in flight
+  returns HTTP 409 `startCancelled` (neither triggers a compensation `/stop` in `HelperLauncher`). A Core whose exit
+  cannot be confirmed — the old one, a cancelled spawn, or a new one the Helper could not confine or hand its session —
+  stays the managed Core, and every `/start` fails until the Helper confirms that exit: on a `/stop` or `/start`, or
+  when the Core's output ends (matched by `op_id`). Once the Core is confined, the Helper passes `sessionId` to it as
+  one line on its standard input, then closes it; it is the Core's IPC token and appears in no argument list,
+  environment, or log. On Windows, `/start` also sets `CONCORD_HOME_OWNER_SID` in the Core's environment to the
+  service's registered owner SID so the elevated Core can verify home-directory ownership.
+- `POST /stop` validates `{sessionId}` and only acts on the matching session (an in-flight or running mismatch is HTTP
+  409). Matching `Verifying` clears the slot immediately and returns HTTP 200 `notRunning` without waiting for
+  verification I/O; matching `Spawning` marks the start cancelled while keeping the slot occupied and returns HTTP 500
+  `coreStopFailed` so the app holds an `UnconfirmedHelperSession` leftover until `/stop` confirms exit (or the Helper
+  becomes unreachable, in which case its job/cgroup took the Core down), while the returning spawn binds its job and
+  retires the child without handing over the session token.
 - `GET /logs` exposes the bounded recent Helper/Core stderr buffer with `no-store` caching.
 
 `/start` and `/stop` take at most 4096 bytes and need a `Content-Length` (HTTP 413 and 411 otherwise); `HelperClient`
@@ -2418,5 +2427,6 @@ address namespace (`\\.\pipe\FlClashCore_<32 hex>` on Windows, `/run/user/<uid>/
 `/tmp/FlClash/<32 hex>.sock` on Linux, the directory owned by the Helper owner and closed to others), the session-scoped
 stop contract, Dart-side peer-PID verification on Windows and, on Unix, the Core socket that `plugins/rust_api` sets to
 mode `0600` in a `0700` directory so only the owning user (and the root-effective Core) can connect, and the transport
-handshake that a listener without the token cannot complete. When the Helper service itself shuts
-down, it unconditionally stops the Core process it owns; under systemd the unit's control group does the same.
+handshake that a listener without the token cannot complete. When the Helper service itself shuts down, it marks shutdown monotonically so no new `/start` can commit, clears any
+`Verifying` slot, marks any `Spawning` slot cancelled (preserving ownership so a returning child is bound and retired),
+and stops any running Core without dropping an unconfirmed child; under systemd the unit's control group does the same.

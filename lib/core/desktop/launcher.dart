@@ -119,6 +119,23 @@ final class DirectCoreLease implements CoreProcessLease {
   }
 }
 
+const _noCleanupHelperStartErrors = {'coreStartInProgress', 'startCancelled'};
+
+final class UnconfirmedCoreLaunchException implements Exception {
+  final CoreProcessCleanup leftover;
+  final Object cause;
+  final StackTrace causeStackTrace;
+
+  const UnconfirmedCoreLaunchException({
+    required this.leftover,
+    required this.cause,
+    required this.causeStackTrace,
+  });
+
+  @override
+  String toString() => 'UnconfirmedCoreLaunchException($cause)';
+}
+
 final class HelperLauncher implements CoreProcessLauncher {
   final HelperClient client;
   final ProcessLivenessProbe livenessProbe;
@@ -142,6 +159,11 @@ final class HelperLauncher implements CoreProcessLauncher {
         livenessProbe: livenessProbe,
       );
     } catch (error, stackTrace) {
+      if (error is HelperException &&
+          (_noCleanupHelperStartErrors.contains(error.code) ||
+              error.unreachable)) {
+        Error.throwWithStackTrace(error, stackTrace);
+      }
       try {
         await client.stop(sessionId);
       } catch (releaseError) {
@@ -149,6 +171,17 @@ final class HelperLauncher implements CoreProcessLauncher {
           'Failed to release the Helper session after a start failure: '
           '${compactError(releaseError)}',
           logLevel: LogLevel.warning,
+        );
+        if (releaseError is HelperException && releaseError.unreachable) {
+          Error.throwWithStackTrace(error, stackTrace);
+        }
+        throw UnconfirmedCoreLaunchException(
+          leftover: UnconfirmedHelperSession(
+            sessionId: sessionId,
+            client: client,
+          ),
+          cause: error,
+          causeStackTrace: stackTrace,
         );
       }
       Error.throwWithStackTrace(error, stackTrace);
@@ -271,6 +304,63 @@ final class HelperCoreLease implements CoreProcessLease {
       }
       commonPrint.log(
         'Helper is unreachable and Core $pid has already exited; '
+        'its session is released',
+        logLevel: LogLevel.warning,
+      );
+      return const CoreProcessStopResult(stopped: false, exitConfirmed: true);
+    }
+    return CoreProcessStopResult(
+      stopped: response.stopped,
+      exitConfirmed: true,
+    );
+  }
+}
+
+final class UnconfirmedHelperSession implements CoreProcessCleanup {
+  @override
+  final String sessionId;
+
+  final HelperClient _client;
+  Future<CoreProcessStopResult>? _stopOperation;
+
+  UnconfirmedHelperSession({
+    required this.sessionId,
+    required HelperClient client,
+  }) : _client = client;
+
+  @override
+  CoreProcessOwner get owner => CoreProcessOwner.helper;
+
+  @override
+  int? get pid => null;
+
+  @override
+  Future<CoreProcessStopResult> stop(Duration timeout) {
+    final stopOperation = _stopOperation;
+    if (stopOperation != null) {
+      return stopOperation;
+    }
+    final nextOperation = _stop().onError((
+      Object error,
+      StackTrace stackTrace,
+    ) {
+      _stopOperation = null;
+      Error.throwWithStackTrace(error, stackTrace);
+    });
+    _stopOperation = nextOperation;
+    return nextOperation;
+  }
+
+  Future<CoreProcessStopResult> _stop() async {
+    final HelperStopResponse response;
+    try {
+      response = await _client.stop(sessionId);
+    } on HelperException catch (error) {
+      if (!error.unreachable) {
+        rethrow;
+      }
+      commonPrint.log(
+        'Helper is unreachable while releasing unconfirmed session $sessionId; '
         'its session is released',
         logLevel: LogLevel.warning,
       );

@@ -343,7 +343,7 @@ void main() {
           if (options.path.endsWith('/start')) {
             throw DioException(
               requestOptions: options,
-              type: DioExceptionType.connectionError,
+              type: DioExceptionType.receiveTimeout,
             );
           }
           return _jsonResponse({
@@ -357,7 +357,11 @@ void main() {
 
       await expectLater(
         launcher.start(sessionId: _sessionId, address: 'test-address'),
-        throwsA(isA<HelperException>()),
+        throwsA(
+          isA<HelperException>()
+              .having((error) => error.code, 'code', 'transportError')
+              .having((error) => error.unreachable, 'unreachable', isFalse),
+        ),
       );
 
       expect(requests.map((request) => request.path), [
@@ -367,6 +371,172 @@ void main() {
       expect(requests.last.data, {'sessionId': _sessionId});
     },
   );
+
+  test(
+    'Helper launcher skips stop when Helper is unreachable on start',
+    () async {
+      for (final type in [
+        DioExceptionType.connectionError,
+        DioExceptionType.connectionTimeout,
+      ]) {
+        final requests = <RequestOptions>[];
+        final client = _client(
+          _ResponseAdapter((options) {
+            requests.add(options);
+            throw DioException(requestOptions: options, type: type);
+          }),
+        );
+        final launcher = HelperLauncher(client);
+
+        await expectLater(
+          launcher.start(sessionId: _sessionId, address: 'test-address'),
+          throwsA(
+            isA<HelperException>()
+                .having((error) => error.code, 'code', 'transportError')
+                .having((error) => error.unreachable, 'unreachable', isTrue),
+          ),
+        );
+
+        expect(requests.map((request) => request.path), [endsWith('/start')]);
+      }
+    },
+  );
+
+  test(
+    'Helper launcher skips stop on coreStartInProgress and startCancelled',
+    () async {
+      for (final code in ['coreStartInProgress', 'startCancelled']) {
+        final requests = <RequestOptions>[];
+        final client = _client(
+          _ResponseAdapter((options) {
+            requests.add(options);
+            return _jsonResponse({
+              'code': code,
+              'message': 'conflict',
+            }, statusCode: HttpStatus.conflict);
+          }),
+        );
+        final launcher = HelperLauncher(client);
+
+        await expectLater(
+          launcher.start(sessionId: _sessionId, address: 'test-address'),
+          throwsA(
+            isA<HelperException>().having((error) => error.code, 'code', code),
+          ),
+        );
+
+        expect(requests.map((request) => request.path), [endsWith('/start')]);
+      }
+    },
+  );
+
+  test(
+    'concurrent Helper start with the same session does not stop the winner',
+    () async {
+      final winnerGate = Completer<void>();
+      var startRequests = 0;
+      var stopRequests = 0;
+      final dio = Dio()
+        ..httpClientAdapter = _AsyncResponseAdapter((options) async {
+          if (options.path.endsWith('/stop')) {
+            stopRequests++;
+            return _jsonResponse({'sessionId': _sessionId, 'stopped': true});
+          }
+          startRequests++;
+          if (startRequests == 1) {
+            await winnerGate.future;
+            return _jsonResponse({'sessionId': _sessionId, 'pid': 6456});
+          }
+          return _jsonResponse({
+            'code': 'coreStartInProgress',
+            'message': 'another Core start is already in progress',
+          }, statusCode: HttpStatus.conflict);
+        });
+      final client = HelperClient(
+        dio: dio,
+        expectedHelperPath: () => r'C:\Helper.exe',
+        readCoreSha256: () async => _coreSha256,
+      );
+      final launcher = HelperLauncher(client);
+
+      final first = launcher.start(
+        sessionId: _sessionId,
+        address: 'test-address',
+      );
+      await pumpEventQueue();
+      await expectLater(
+        launcher.start(sessionId: _sessionId, address: 'test-address'),
+        throwsA(
+          isA<HelperException>().having(
+            (error) => error.code,
+            'code',
+            'coreStartInProgress',
+          ),
+        ),
+      );
+      expect(stopRequests, 0);
+
+      winnerGate.complete();
+      final lease = await first;
+      expect(lease.pid, 6456);
+      expect(stopRequests, 0);
+    },
+  );
+
+  test('Helper launcher raises UnconfirmedCoreLaunchException only when stop '
+      'fails while Helper stays reachable', () async {
+    final reachableClient = _client(
+      _ResponseAdapter((options) {
+        if (options.path.endsWith('/start')) {
+          throw DioException(
+            requestOptions: options,
+            type: DioExceptionType.receiveTimeout,
+          );
+        }
+        return _jsonResponse({
+          'code': 'coreStopFailed',
+          'message': 'Core start is in progress; cancellation requested',
+        }, statusCode: HttpStatus.internalServerError);
+      }),
+    );
+    await expectLater(
+      HelperLauncher(
+        reachableClient,
+      ).start(sessionId: _sessionId, address: 'test-address'),
+      throwsA(
+        isA<UnconfirmedCoreLaunchException>()
+            .having((e) => e.leftover.sessionId, 'sessionId', _sessionId)
+            .having((e) => e.leftover.pid, 'pid', isNull),
+      ),
+    );
+
+    final crashedClient = _client(
+      _ResponseAdapter((options) {
+        if (options.path.endsWith('/start')) {
+          throw DioException(
+            requestOptions: options,
+            type: DioExceptionType.receiveTimeout,
+          );
+        }
+        throw DioException(
+          requestOptions: options,
+          type: DioExceptionType.connectionError,
+        );
+      }),
+    );
+    await expectLater(
+      HelperLauncher(
+        crashedClient,
+      ).start(sessionId: _sessionId, address: 'test-address'),
+      throwsA(
+        isA<HelperException>().having(
+          (error) => error.code,
+          'code',
+          'transportError',
+        ),
+      ),
+    );
+  });
 
   test('ping requires protocol 6 and the expected Helper path', () async {
     final adapter = _ResponseAdapter((options) {
@@ -858,6 +1028,22 @@ final class _ResponseAdapter implements HttpClientAdapter {
     requestCount++;
     return response(options);
   }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+final class _AsyncResponseAdapter implements HttpClientAdapter {
+  final Future<ResponseBody> Function(RequestOptions options) response;
+
+  _AsyncResponseAdapter(this.response);
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) => response(options);
 
   @override
   void close({bool force = false}) {}

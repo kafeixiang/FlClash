@@ -1,7 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:fl_clash/core/api/channels/socket_channel.dart';
 import 'package:fl_clash/core/api/core_client.dart';
+import 'package:fl_clash/core/desktop/helper_client.dart';
+import 'package:fl_clash/core/desktop/launcher.dart';
 import 'package:fl_clash/core/desktop/lifecycle.dart';
 import 'package:fl_clash/core/desktop/model.dart';
 import 'package:fl_clash/core/desktop/transport.dart';
@@ -1021,6 +1027,256 @@ void main() {
 
     await expectLater(lifecycle.start(), throwsA(_hasCode('lifecycle_closed')));
   });
+
+  group('Helper unconfirmed launch leftover', () {
+    const coreSha256 =
+        '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
+    HelperClient createHelperClient(
+      ResponseBody Function(RequestOptions options) handler,
+    ) {
+      final dio = Dio()..httpClientAdapter = _CallbackAdapter(handler);
+      return HelperClient(
+        dio: dio,
+        expectedHelperPath: () => r'C:\Helper.exe',
+        readCoreSha256: () async => coreSha256,
+      );
+    }
+
+    ResponseBody jsonBody(Map<String, Object?> body, {int statusCode = 200}) {
+      return ResponseBody.fromString(
+        jsonEncode(body),
+        statusCode,
+        headers: {
+          Headers.contentTypeHeader: ['application/json'],
+        },
+      );
+    }
+
+    test(
+      'unreachable Helper on start skips stop and leaves no leftover',
+      () async {
+        var readiness = HelperReadiness.ready;
+        var stopRequests = 0;
+        final transport = FakeDesktopCoreTransport();
+        final direct = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+        final client = createHelperClient((options) {
+          if (options.path.endsWith('/stop')) {
+            stopRequests++;
+          }
+          throw DioException(
+            requestOptions: options,
+            type: DioExceptionType.connectionError,
+          );
+        });
+        final resolver = HelperLauncherResolver(
+          hasHelper: true,
+          directLauncher: direct,
+          helperLauncher: HelperLauncher(client),
+          helperReady: () async => readiness,
+          awaitHelper: () async => readiness == HelperReadiness.ready,
+        );
+        final lifecycle = DesktopCoreLifecycle(
+          transport: transport,
+          launcherResolver: resolver,
+          greet: () async {},
+          helperDemand: () => null,
+          sessionIdFactory: () => _sessionId,
+          verifyPeerPid: true,
+          timeouts: const DesktopCoreTimeouts(
+            ready: Duration(seconds: 1),
+            connection: Duration(seconds: 1),
+            disconnection: Duration(seconds: 1),
+          ),
+        );
+
+        final first = lifecycle.start();
+        transport.ready();
+        await expectLater(first, throwsA(_hasCode('start_failed')));
+        expect(stopRequests, 0);
+        expect(direct.startCount, 0);
+
+        readiness = HelperReadiness.notReady;
+        final fallbackStart = lifecycle.start();
+        await direct.started;
+        transport.connect(pid: 42, generation: 1);
+        final result = await fallbackStart;
+        expect(result.session?.owner, CoreProcessOwner.direct);
+        expect(direct.startCount, 1);
+        await _closeRunning(lifecycle, transport, direct.lease, 1);
+      },
+    );
+
+    test(
+      'unconfirmed Helper start blocks idle and direct fallback until confirmed',
+      () async {
+        var readiness = HelperReadiness.ready;
+        var stopMode = '500';
+        var stopRequests = 0;
+        final transport = FakeDesktopCoreTransport();
+        final direct = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+        final client = createHelperClient((options) {
+          if (options.path.endsWith('/start')) {
+            throw DioException(
+              requestOptions: options,
+              type: DioExceptionType.receiveTimeout,
+            );
+          }
+          stopRequests++;
+          if (stopMode == '500') {
+            return jsonBody({
+              'code': 'coreStopFailed',
+              'message': 'Core start is in progress; cancellation requested',
+            }, statusCode: HttpStatus.internalServerError);
+          }
+          if (stopMode == 'timeout') {
+            throw DioException(
+              requestOptions: options,
+              type: DioExceptionType.receiveTimeout,
+            );
+          }
+          return jsonBody({
+            'sessionId': _sessionId,
+            'stopped': false,
+            'reason': 'notRunning',
+          });
+        });
+        final resolver = HelperLauncherResolver(
+          hasHelper: true,
+          directLauncher: direct,
+          helperLauncher: HelperLauncher(client),
+          helperReady: () async => readiness,
+          awaitHelper: () async => readiness == HelperReadiness.ready,
+        );
+        final lifecycle = DesktopCoreLifecycle(
+          transport: transport,
+          launcherResolver: resolver,
+          greet: () async {},
+          helperDemand: () => null,
+          sessionIdFactory: () => _sessionId,
+          verifyPeerPid: true,
+          timeouts: const DesktopCoreTimeouts(
+            ready: Duration(seconds: 1),
+            connection: Duration(seconds: 1),
+            disconnection: Duration(seconds: 1),
+          ),
+        );
+        final states = <DesktopCoreState>[];
+        final sub = lifecycle.states.listen(states.add);
+
+        final first = lifecycle.start();
+        transport.ready();
+        await expectLater(first, throwsA(_hasCode('start_failed')));
+        expect(stopRequests, 1);
+
+        await expectLater(lifecycle.stop(), throwsA(_hasCode('stop_failed')));
+        expect(states.whereType<DesktopCoreIdle>(), isEmpty);
+        expect(stopRequests, 2);
+
+        readiness = HelperReadiness.notReady;
+        stopMode = 'timeout';
+        await expectLater(lifecycle.start(), throwsA(_hasCode('stop_failed')));
+        expect(direct.startCount, 0);
+        expect(stopRequests, 3);
+
+        stopMode = '200';
+        await lifecycle.stop();
+        expect(lifecycle.state, isA<DesktopCoreIdle>());
+        expect(stopRequests, 4);
+
+        final recovered = lifecycle.start();
+        await direct.started;
+        transport.connect(pid: 42, generation: 1);
+        final result = await recovered;
+        expect(result.session?.owner, CoreProcessOwner.direct);
+        expect(direct.startCount, 1);
+        await sub.cancel();
+        await _closeRunning(lifecycle, transport, direct.lease, 1);
+      },
+    );
+
+    test(
+      'Helper crash clears unconfirmed leftover so subsequent start recovers',
+      () async {
+        var readiness = HelperReadiness.ready;
+        var helperDead = false;
+        var stopRequests = 0;
+        final transport = FakeDesktopCoreTransport();
+        final direct = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+        final client = createHelperClient((options) {
+          if (options.path.endsWith('/start')) {
+            throw DioException(
+              requestOptions: options,
+              type: DioExceptionType.receiveTimeout,
+            );
+          }
+          stopRequests++;
+          if (helperDead) {
+            throw DioException(
+              requestOptions: options,
+              type: DioExceptionType.connectionError,
+            );
+          }
+          return jsonBody({
+            'code': 'coreStopFailed',
+            'message': 'Core start is in progress; cancellation requested',
+          }, statusCode: HttpStatus.internalServerError);
+        });
+        final resolver = HelperLauncherResolver(
+          hasHelper: true,
+          directLauncher: direct,
+          helperLauncher: HelperLauncher(client),
+          helperReady: () async => readiness,
+          awaitHelper: () async => readiness == HelperReadiness.ready,
+        );
+        final lifecycle = DesktopCoreLifecycle(
+          transport: transport,
+          launcherResolver: resolver,
+          greet: () async {},
+          helperDemand: () => null,
+          sessionIdFactory: () => _sessionId,
+          verifyPeerPid: true,
+          timeouts: const DesktopCoreTimeouts(
+            ready: Duration(seconds: 1),
+            connection: Duration(seconds: 1),
+            disconnection: Duration(seconds: 1),
+          ),
+        );
+
+        final first = lifecycle.start();
+        transport.ready();
+        await expectLater(first, throwsA(_hasCode('start_failed')));
+        expect(stopRequests, 1);
+
+        helperDead = true;
+        readiness = HelperReadiness.notReady;
+        final recovered = lifecycle.start();
+        await direct.started;
+        transport.connect(pid: 42, generation: 1);
+        final result = await recovered;
+        expect(result.session?.owner, CoreProcessOwner.direct);
+        expect(direct.startCount, 1);
+        expect(stopRequests, 2);
+        await _closeRunning(lifecycle, transport, direct.lease, 1);
+      },
+    );
+  });
+}
+
+final class _CallbackAdapter implements HttpClientAdapter {
+  final ResponseBody Function(RequestOptions options) handler;
+
+  _CallbackAdapter(this.handler);
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => handler(options);
+
+  @override
+  void close({bool force = false}) {}
 }
 
 Matcher _hasCode(String code) {
