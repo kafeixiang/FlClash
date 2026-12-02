@@ -241,7 +241,7 @@ Turning a module on asks first when it declares scripts FlClash runs (`declaredS
 holds: it changes network settings, skips certificate verification for some hosts, or sets client source addresses
 (`acceptMitmModule` in `lib/features/mitm/module_editor.dart`). A module added with either starts off; an update
 keeps whether it is on. None of this has met users: settle its interaction, listed in the MITM section of the core
-integration notes (`docs/rust-core/integration.md`, local only), before the rs build ships.
+integration notes (`docs/rust-core/integration.md`, local only), before a release ships it.
 
 ## Lifecycle Ownership And Convergence
 

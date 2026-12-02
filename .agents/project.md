@@ -5,9 +5,8 @@ Clash configuration. It supports Android, Windows, macOS, and Linux, drawing its
 
 ## Branches
 
-Development happens on `rs`: every branch starts from it and lands on it. `dev`, the line built around the Go core, no
-longer moves and takes nothing new. If `rs` does not become the next stable release, it is split back onto `dev` and
-rebased then; until that happens there is nothing to port between the two.
+`rs` is the release line, built around the Concord core: every branch starts from it and lands on it. `dev`, the old
+line built around the Go core, is frozen and takes nothing new.
 
 ## Version Notes
 
