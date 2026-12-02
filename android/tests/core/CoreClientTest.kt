@@ -474,6 +474,25 @@ class CoreClientTest {
     }
 
     @Test
+    fun `a snapshot whose wait is interrupted still unsubscribes`() {
+        val core = FakeCore { _, _ -> null }
+        val client = CoreClient(core)
+        val sending = CountDownLatch(1)
+        core.onSend = { method ->
+            if (method == "engine.state") sending.countDown()
+            true
+        }
+        val waiter = thread { runCatching { client.snapshot("engine.state", emptyMap()) } }
+        sending.await()
+
+        waiter.interrupt()
+        waiter.join(5_000)
+
+        assertFalse(waiter.isAlive)
+        assertEquals(listOf(core.idOf("engine.state")), core.cancelled())
+    }
+
+    @Test
     fun `closing a watch cancels its request and drops later events`() {
         val core = FakeCore { _, _ -> OPENED }
         val client = CoreClient(core)

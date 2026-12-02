@@ -99,9 +99,11 @@ class CoreClient(
         timeoutMillis: Long = this.timeoutMillis,
     ): JsonObject? {
         val call = begin(method, params + ("credit" to 0))
-        val opened = await(call, method, timeoutMillis)
-        cancel(call)
-        return opened as? JsonObject
+        try {
+            return await(call, method, timeoutMillis) as? JsonObject
+        } finally {
+            cancel(call)
+        }
     }
 
     private fun await(
