@@ -4,10 +4,10 @@
 )))]
 use crate::service::core::{ensure_core_sha256_configured, release_managed_core_on_shutdown};
 use crate::service::core::{
-    prepare_core, probe_helper_path, start_managed_core, stop_managed_core, StartFailure,
-    VerifiedCore, EXPECTED_CORE_SHA256, MANAGED_CORE,
+    hand_over_session, probe_helper_path, start_managed_core, stop_managed_core, watch_output,
+    CoreJob, CoreManager, StartFailure, VerifiedCore, EXPECTED_CORE_SHA256, MANAGED_CORE,
 };
-use crate::service::logs::{lock_surviving_poison, log_message, snapshot_logs};
+use crate::service::logs::{log_message, snapshot_logs};
 use crate::service::protocol::{
     is_allowed_core_address, is_allowed_host, is_valid_session_id, parse_ping_query, ErrorDetails,
     ErrorResponse, PingParams, StartParams, StartResponse, StopDecision, StopParams, StopResponse,
@@ -119,6 +119,20 @@ enum SpawnFailure {
 }
 
 fn start(start_params: StartParams) -> HttpResponse {
+    start_with(
+        &MANAGED_CORE,
+        start_params,
+        VerifiedCore::open,
+        |core, address| core.spawn(address),
+    )
+}
+
+fn start_with<V>(
+    manager: &std::sync::Mutex<CoreManager>,
+    start_params: StartParams,
+    verify: impl FnOnce() -> Result<V, Error>,
+    spawn: impl FnOnce(V, &str) -> Result<std::process::Child, Error>,
+) -> HttpResponse {
     if !is_allowed_core_address(&start_params.address) {
         return error_response(
             "invalidRequest",
@@ -137,16 +151,15 @@ fn start(start_params: StartParams) -> HttpResponse {
     if let Err(error) = super::linux::ensure_owner_socket(&start_params.address) {
         return error_response("invalidRequest", error.to_string(), StatusCode::BAD_REQUEST);
     }
-    let mut managed = lock_surviving_poison(&MANAGED_CORE);
+    let session_id = start_params.session_id.clone();
     let started = start_managed_core(
-        &mut managed,
-        start_params.session_id.clone(),
-        || {
-            let core = VerifiedCore::open().map_err(SpawnFailure::Verification)?;
-            core.spawn(&start_params.address)
-                .map_err(SpawnFailure::Launch)
-        },
-        |child| prepare_core(child, &start_params.session_id),
+        manager,
+        session_id.clone(),
+        || verify().map_err(SpawnFailure::Verification),
+        |verified| spawn(verified, &start_params.address).map_err(SpawnFailure::Launch),
+        |child| CoreJob::bind(child),
+        watch_output,
+        |child| hand_over_session(child, &session_id),
     );
     match started {
         Ok(pid) => json_response(
@@ -166,6 +179,11 @@ fn start(start_params: StartParams) -> HttpResponse {
                 StatusCode::INTERNAL_SERVER_ERROR,
             )
         }
+        Err(StartFailure::InProgress) => error_response(
+            "coreStartInProgress",
+            "another Core start is already in progress",
+            StatusCode::CONFLICT,
+        ),
         Err(StartFailure::Spawn(SpawnFailure::Verification(error))) => error_response(
             "coreVerificationFailed",
             error.to_string(),
@@ -194,8 +212,7 @@ fn stop_core(stop_params: StopParams) -> HttpResponse {
             StatusCode::BAD_REQUEST,
         );
     }
-    let mut managed = lock_surviving_poison(&MANAGED_CORE);
-    match stop_managed_core(&mut managed, &stop_params.session_id) {
+    match stop_managed_core(&MANAGED_CORE, &stop_params.session_id) {
         Ok(StopDecision::NotRunning) => json_response(
             &StopResponse {
                 session_id: stop_params.session_id,
