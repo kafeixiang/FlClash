@@ -182,12 +182,14 @@ class CoreClient(
                 lose()
             }
         }
+        expire(call, method, asyncTimeoutMillis)
         return AutoCloseable {
             if (closed.getAndSet(true)) return@AutoCloseable
+            call.result.complete(null)
             val live = call.session ?: return@AutoCloseable
             live.endings.remove(call.id)
             live.watches.remove(sub.get())
-            notify(live, "\$/cancel", mapOf("id" to call.id))
+            cancel(call)
         }
     }
 

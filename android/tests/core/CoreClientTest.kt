@@ -291,6 +291,37 @@ class CoreClientTest {
     }
 
     @Test
+    fun `a watch the Core never opens is lost once its time is up and withdrawn from the Core`() {
+        val core = FakeCore { _, _ -> null }
+        val client = CoreClient(core, asyncTimeoutMillis = 50)
+        val lost = CountDownLatch(1)
+        val cancelling = CountDownLatch(1)
+        core.onSend = { method ->
+            if (method == "${'$'}/cancel") cancelling.countDown()
+            true
+        }
+
+        client.watch("traffic.watch", emptyMap(), { lost.countDown() }) {}
+
+        assertTrue(lost.await(5, TimeUnit.SECONDS))
+        assertTrue(cancelling.await(5, TimeUnit.SECONDS))
+        assertEquals(listOf(core.idOf("traffic.watch")), core.cancelled())
+    }
+
+    @Test
+    fun `a watch closed while it opens is neither lost nor withdrawn again when its time is up`() {
+        val core = FakeCore { _, _ -> null }
+        val client = CoreClient(core, asyncTimeoutMillis = 50)
+        var lost = 0
+
+        client.watch("traffic.watch", emptyMap(), { lost++ }) {}.close()
+        Thread.sleep(300)
+
+        assertEquals(0, lost)
+        assertEquals(listOf(core.idOf("traffic.watch")), core.cancelled())
+    }
+
+    @Test
     fun `a watch hands out each event of a batch and gives credit back`() {
         val core = FakeCore { method, _ -> if (method == "traffic.watch") OPENED else RESULT }
         val client = CoreClient(core)
