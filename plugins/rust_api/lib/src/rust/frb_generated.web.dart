@@ -237,7 +237,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  RegistryKeyAccess dco_decode_registry_key_access(dynamic raw);
+
+  @protected
   RustFoldRange dco_decode_rust_fold_range(dynamic raw);
+
+  @protected
+  ServiceRegistration dco_decode_service_registration(dynamic raw);
 
   @protected
   TitleBarStyle dco_decode_title_bar_style(dynamic raw);
@@ -514,7 +520,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  RegistryKeyAccess sse_decode_registry_key_access(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RustFoldRange sse_decode_rust_fold_range(SseDeserializer deserializer);
+
+  @protected
+  ServiceRegistration sse_decode_service_registration(
+    SseDeserializer deserializer,
+  );
 
   @protected
   TitleBarStyle sse_decode_title_bar_style(SseDeserializer deserializer);
@@ -842,7 +858,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_registry_key_access(
+    RegistryKeyAccess self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_rust_fold_range(RustFoldRange self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_service_registration(
+    ServiceRegistration self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_title_bar_style(TitleBarStyle self, SseSerializer serializer);

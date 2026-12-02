@@ -2227,8 +2227,10 @@ UTF-8 bytes rather than a `String` so that decoding them stays off the UI isolat
   format (the Windows Run value is the bare unquoted path), so an entry an older build registered reads as enabled
   and is removed on disable. `SMAppService` is not tied to a thread, so these are plain worker-pool calls. It also
   registers the `clash` URL schemes under `HKCU\Software\Classes` on Windows, and `readLocalMachineDword` is the
-  synchronous HKLM read behind the Helper port and the Smart App Control state. The Linux scheme handler stays in
-  `lib/common/protocol.dart`: it is a desktop file and an `xdg-mime` call, with nothing native to replace.
+  synchronous HKLM read behind the Helper port and the Smart App Control state. `readServiceRegistration` reads a
+  service's `Start` and `DeleteFlag` through one open of its key and tells a missing key from one it cannot read. The
+  Linux scheme handler stays in `lib/common/protocol.dart`: it is a desktop file and an `xdg-mime` call, with nothing
+  native to replace.
 - `device/` reports the OS major version `System.init` hands to bootstrap: the macOS major version from
   `NSProcessInfo` and `RtlGetVersion`'s major version on Windows, which is 10 on Windows 11 as well. Android takes the
   API level and whether the device is a TV (`FEATURE_TELEVISION` or `FEATURE_LEANBACK`) from `AppPlugin`'s

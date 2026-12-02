@@ -1,3 +1,5 @@
+use crate::api::launch::ServiceRegistration;
+
 #[cfg(any(windows, test))]
 #[cfg_attr(not(windows), allow(dead_code))]
 mod entries;
@@ -47,6 +49,20 @@ pub fn register_url_scheme(scheme: &str, executable: &str) -> bool {
     {
         let _ = (scheme, executable);
         false
+    }
+}
+
+pub fn read_service_registration(key: &str) -> ServiceRegistration {
+    #[cfg(windows)]
+    return windows::read_service_registration(key);
+    #[cfg(not(windows))]
+    {
+        let _ = key;
+        ServiceRegistration {
+            access: crate::api::launch::RegistryKeyAccess::Absent,
+            start: None,
+            delete_flag: None,
+        }
     }
 }
 
