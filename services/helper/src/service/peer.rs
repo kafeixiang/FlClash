@@ -279,8 +279,8 @@ where
         .map_err(|error| anyhow::anyhow!("publish helper server port: {error}"))?;
     on_started()?;
     serve_incoming(|| accept_authorized(&listener, &owner_sid), shutdown).await;
-    drop(published);
     release_managed_core_on_shutdown();
+    drop(published);
 
     Ok(())
 }

@@ -1,6 +1,7 @@
 use crate::service::logs::{lock_surviving_poison, log_message};
 use crate::service::protocol::StopDecision;
 use sha2::{Digest, Sha256};
+use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Error, Read, Write};
 #[cfg(windows)]
@@ -27,12 +28,14 @@ pub(super) const EXPECTED_CORE_SHA256: &str = env!("CORE_SHA256");
 const CORE_EXIT_TIMEOUT: Duration = Duration::from_millis(1500);
 const CORE_GRACEFUL_EXIT_TIMEOUT: Duration = Duration::from_millis(3000);
 const CORE_EXIT_POLL_INTERVAL: Duration = Duration::from_millis(20);
+const MAX_CANCELLED_SESSIONS: usize = 8;
 
 pub(super) static MANAGED_CORE: Mutex<CoreManager> = Mutex::new(CoreManager::new());
 
 pub(super) struct CoreManager<P = Child, J = CoreJob> {
     next_op_id: u64,
     shutting_down: bool,
+    cancelled_sessions: VecDeque<String>,
     slot: CoreSlot<P, J>,
 }
 
@@ -41,7 +44,31 @@ impl<P, J> CoreManager<P, J> {
         Self {
             next_op_id: 1,
             shutting_down: false,
+            cancelled_sessions: VecDeque::new(),
             slot: CoreSlot::Idle,
+        }
+    }
+
+    fn record_cancelled(&mut self, session_id: &str) {
+        if self.cancelled_sessions.iter().any(|id| id == session_id) {
+            return;
+        }
+        if self.cancelled_sessions.len() >= MAX_CANCELLED_SESSIONS {
+            self.cancelled_sessions.pop_front();
+        }
+        self.cancelled_sessions.push_back(session_id.to_string());
+    }
+
+    fn take_cancelled(&mut self, session_id: &str) -> bool {
+        if let Some(pos) = self
+            .cancelled_sessions
+            .iter()
+            .position(|id| id == session_id)
+        {
+            self.cancelled_sessions.remove(pos);
+            true
+        } else {
+            false
         }
     }
 
@@ -199,7 +226,7 @@ impl<'a, P: CoreProcess, J> VerifyingClaim<'a, P, J> {
         session_id: &str,
     ) -> Result<Self, StartFailure> {
         let mut guard = lock_surviving_poison(manager);
-        if guard.shutting_down {
+        if guard.shutting_down || guard.take_cancelled(session_id) {
             return Err(StartFailure::Cancelled);
         }
         match std::mem::replace(&mut guard.slot, CoreSlot::Idle) {
@@ -382,7 +409,10 @@ pub(super) fn stop_managed_core<P: CoreProcess, J>(
 ) -> Result<StopDecision, Error> {
     let mut guard = lock_surviving_poison(manager);
     match guard.slot.session_id() {
-        None => Ok(StopDecision::NotRunning),
+        None => {
+            guard.record_cancelled(session_id);
+            Ok(StopDecision::NotRunning)
+        }
         Some(current) if current != session_id => Ok(StopDecision::SessionMismatch),
         Some(_) => guard.cancel_slot(true),
     }
@@ -754,6 +784,7 @@ pub(super) mod test_support {
     pub(in crate::service) fn install_core(session_id: &str, child: Child) -> u64 {
         let mut guard = lock_surviving_poison(&MANAGED_CORE);
         guard.shutting_down = false;
+        guard.cancelled_sessions.clear();
         let op_id = guard.next_op_id;
         guard.next_op_id += 1;
         let mut core = managed(session_id, child);
@@ -788,6 +819,7 @@ pub(super) mod test_support {
         let mut guard = lock_surviving_poison(&MANAGED_CORE);
         guard.cancel_slot(false).unwrap();
         guard.shutting_down = false;
+        guard.cancelled_sessions.clear();
     }
 }
 
@@ -995,6 +1027,108 @@ mod tests {
         let stopped = stop_managed_core(&manager, SESSION_A).unwrap();
         assert_eq!(stopped, StopDecision::Stop);
         assert!(is_idle_of(&manager));
+    }
+
+    #[test]
+    fn stop_before_start_registers_tombstones_late_start_and_bounds_cache() {
+        let manager = Arc::new(Mutex::new(CoreManager::<HeldCore, TrackedJob>::new()));
+        let arrived = Arc::new(Barrier::new(2));
+        let release = Arc::new(Barrier::new(2));
+        let verified = Arc::new(AtomicUsize::new(0));
+        let spawned = Arc::new(AtomicUsize::new(0));
+
+        let t_manager = manager.clone();
+        let t_arrived = arrived.clone();
+        let t_release = release.clone();
+        let t_verified = verified.clone();
+        let t_spawned = spawned.clone();
+        let handle = thread::spawn(move || {
+            t_arrived.wait();
+            t_release.wait();
+            start_managed_core(
+                &t_manager,
+                SESSION_A.to_string(),
+                || {
+                    t_verified.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                },
+                |()| {
+                    t_spawned.fetch_add(1, Ordering::SeqCst);
+                    Ok(HeldCore::new(true).0)
+                },
+                |_| Ok(TrackedJob(Arc::new(AtomicBool::new(false)))),
+                |_, _| Ok(()),
+                |_| Ok(()),
+            )
+        });
+
+        arrived.wait();
+        assert_eq!(
+            stop_managed_core(&manager, SESSION_A).unwrap(),
+            StopDecision::NotRunning
+        );
+        release.wait();
+
+        assert!(matches!(
+            handle.join().unwrap(),
+            Err(StartFailure::Cancelled)
+        ));
+        assert_eq!(verified.load(Ordering::SeqCst), 0);
+        assert_eq!(spawned.load(Ordering::SeqCst), 0);
+        assert!(is_idle_of(&manager));
+
+        assert_eq!(
+            start_managed_core(
+                &manager,
+                SESSION_B.to_string(),
+                || Ok(()),
+                |()| Ok(HeldCore::new(true).0),
+                |_| Ok(TrackedJob(Arc::new(AtomicBool::new(false)))),
+                |_, _| Ok(()),
+                |_| Ok(()),
+            )
+            .unwrap(),
+            42
+        );
+        assert_eq!(
+            stop_managed_core(&manager, SESSION_B).unwrap(),
+            StopDecision::Stop
+        );
+
+        let sessions: Vec<String> = (0..=MAX_CANCELLED_SESSIONS)
+            .map(|i| format!("{i:032x}"))
+            .collect();
+        for session in &sessions {
+            assert_eq!(
+                stop_managed_core(&manager, session).unwrap(),
+                StopDecision::NotRunning
+            );
+        }
+        assert!(matches!(
+            start_managed_core(
+                &manager,
+                sessions.last().unwrap().clone(),
+                || Ok(()),
+                |()| Ok(HeldCore::new(true).0),
+                |_| Ok(TrackedJob(Arc::new(AtomicBool::new(false)))),
+                |_, _| Ok(()),
+                |_| Ok(()),
+            ),
+            Err(StartFailure::Cancelled)
+        ));
+        assert_eq!(
+            start_managed_core(
+                &manager,
+                sessions[0].clone(),
+                || Ok(()),
+                |()| Ok(HeldCore::new(true).0),
+                |_| Ok(TrackedJob(Arc::new(AtomicBool::new(false)))),
+                |_, _| Ok(()),
+                |_| Ok(()),
+            )
+            .unwrap(),
+            42
+        );
     }
 
     #[test]
@@ -1712,7 +1846,26 @@ mod tests {
     fn assign_job_failure_returns_error_and_closes_job_handle() {
         use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount};
 
-        let _state = lock_process_state();
+        const CHILD_ENV: &str = "FLCLASH_HELPER_HANDLE_LEAK_CHILD";
+        if std::env::var_os(CHILD_ENV).is_none() {
+            let output = Command::new(std::env::current_exe().expect("test binary path"))
+                .args([
+                    "--exact",
+                    "service::core::tests::assign_job_failure_returns_error_and_closes_job_handle",
+                    "--test-threads=1",
+                ])
+                .env(CHILD_ENV, "1")
+                .output()
+                .expect("run isolated handle-leak check");
+            assert!(
+                output.status.success(),
+                "isolated handle-leak check failed:\nstdout: {}\nstderr: {}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr),
+            );
+            return;
+        }
+
         let count_handles = || -> u32 {
             let mut count = 0u32;
             let ok = unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut count) };
@@ -1733,8 +1886,8 @@ mod tests {
             assert_eq!(err.raw_os_error(), Some(6));
         }
         let after = count_handles();
-        assert!(
-            after <= before + 2,
+        assert_eq!(
+            after, before,
             "failed CoreJob::bind_handle leaked handles: before={before} after={after}"
         );
     }

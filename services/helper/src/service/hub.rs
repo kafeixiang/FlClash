@@ -916,8 +916,89 @@ mod tests {
         reset_global_core();
     }
 
+    #[cfg(not(target_os = "linux"))]
+    struct TestCoreAddress(String);
+
+    #[cfg(not(target_os = "linux"))]
+    impl TestCoreAddress {
+        fn new() -> Self {
+            Self(ALLOWED_CORE_ADDRESS.to_string())
+        }
+
+        fn as_str(&self) -> &str {
+            &self.0
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    struct TestCoreAddress {
+        path: PathBuf,
+        _listener: std::os::unix::net::UnixListener,
+        prev_uid: Option<std::ffi::OsString>,
+        prev_gid: Option<std::ffi::OsString>,
+    }
+
+    #[cfg(target_os = "linux")]
+    impl TestCoreAddress {
+        fn new() -> Self {
+            use std::os::unix::fs::PermissionsExt;
+
+            // SAFETY: geteuid/getegid have no preconditions.
+            let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+            let dir = {
+                let run_dir = PathBuf::from(format!("/run/user/{uid}"));
+                if run_dir.is_dir() {
+                    run_dir.join("FlClash")
+                } else {
+                    PathBuf::from("/tmp/FlClash")
+                }
+            };
+            std::fs::create_dir_all(&dir).expect("create Core socket directory");
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
+                .expect("secure Core socket directory");
+            let id = format!("{:032x}", std::process::id());
+            let path = dir.join(format!("{id}.sock"));
+            let _ = std::fs::remove_file(&path);
+            let listener =
+                std::os::unix::net::UnixListener::bind(&path).expect("bind test Core socket");
+            let prev_uid = std::env::var_os("FLCLASH_HELPER_OWNER_UID");
+            let prev_gid = std::env::var_os("FLCLASH_HELPER_OWNER_GID");
+            std::env::set_var("FLCLASH_HELPER_OWNER_UID", uid.to_string());
+            std::env::set_var("FLCLASH_HELPER_OWNER_GID", gid.to_string());
+            Self {
+                path,
+                _listener: listener,
+                prev_uid,
+                prev_gid,
+            }
+        }
+
+        fn as_str(&self) -> &str {
+            self.path.to_str().expect("UTF-8 test Core socket path")
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Drop for TestCoreAddress {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.path);
+            match &self.prev_uid {
+                Some(v) => std::env::set_var("FLCLASH_HELPER_OWNER_UID", v),
+                None => std::env::remove_var("FLCLASH_HELPER_OWNER_UID"),
+            }
+            match &self.prev_gid {
+                Some(v) => std::env::set_var("FLCLASH_HELPER_OWNER_GID", v),
+                None => std::env::remove_var("FLCLASH_HELPER_OWNER_GID"),
+            }
+        }
+    }
+
     #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
     async fn start_with_maps_concurrent_start_and_stop_during_verification() {
+        let _state = lock_process_state();
+        let address = TestCoreAddress::new();
+        let worker_address = address.as_str().to_string();
         let manager = Arc::new(std::sync::Mutex::new(CoreManager::new()));
         let (entered_tx, entered_rx) = std::sync::mpsc::channel();
         let (release_tx, release_rx) = std::sync::mpsc::channel();
@@ -927,7 +1008,7 @@ mod tests {
             start_with(
                 &worker_manager,
                 StartParams {
-                    address: ALLOWED_CORE_ADDRESS.to_string(),
+                    address: worker_address,
                     session_id: "0123456789abcdef0123456789abcdef".to_string(),
                 },
                 move || {
@@ -945,7 +1026,7 @@ mod tests {
         let competing = start_with(
             &manager,
             StartParams {
-                address: ALLOWED_CORE_ADDRESS.to_string(),
+                address: address.as_str().to_string(),
                 session_id: "fedcba9876543210fedcba9876543210".to_string(),
             },
             || unreachable!("competing start should be rejected before verification"),
@@ -978,13 +1059,16 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
     async fn start_with_wires_prepare_core_and_retires_child_on_delivery_failure() {
+        let _state = lock_process_state();
+        let address = TestCoreAddress::new();
         let manager = std::sync::Mutex::new(CoreManager::new());
         let mut spawned_pid = None;
         let response = start_with(
             &manager,
             StartParams {
-                address: ALLOWED_CORE_ADDRESS.to_string(),
+                address: address.as_str().to_string(),
                 session_id: "0123456789abcdef0123456789abcdef".to_string(),
             },
             || Ok(()),
