@@ -183,11 +183,12 @@ class CoreClient(
         call.result.whenComplete { _, error ->
             reportFailure(method, error)
             if (error != null) {
+                // Closed first: an answer registering the watch now either sees it or has set sub before it is read.
+                lose()
                 call.session?.let {
                     it.endings.remove(call.id)
                     it.watches.remove(sub.get())
                 }
-                lose()
             }
         }
         expire(call, method, asyncTimeoutMillis)
