@@ -252,6 +252,20 @@ void main() {
       expect(server.sent, [utf8.encode('current')]);
     });
 
+    test('a handshake reply for a peer the native side has replaced is not '
+        'sent, and that handshake connects nothing', () async {
+      await transport.open();
+      transport.expectSession(_token);
+      server.connect();
+      server.acceptSilently();
+
+      server.message(CoreHandshakePeer(_token).opening());
+      await pumpEventQueue();
+
+      expect(server.sent, isEmpty);
+      expect(transport.connection, isNull);
+    });
+
     test('refuses to send before it is open and after it is closed', () async {
       expect(() => transport.send(const [1]), throwsStateError);
 

@@ -233,8 +233,9 @@ final class IpcCoreTransport implements DesktopCoreTransport {
   void _continueHandshake(IpcHandshake handshake, Uint8List frame) {
     try {
       final reply = handshake.receive(frame);
-      if (reply != null) {
-        _listener?.server.send(message: reply);
+      if (reply != null && !_replyToPendingPeer(reply)) {
+        _endHandshake();
+        return;
       }
     } on IpcAuthException catch (error) {
       _rejectPeer(error);
@@ -249,6 +250,14 @@ final class IpcCoreTransport implements DesktopCoreTransport {
       _endHandshake();
       _connect(pid, peer);
     }
+  }
+
+  bool _replyToPendingPeer(Uint8List reply) {
+    final server = _listener?.server;
+    final peer = _pendingPeer;
+    return server != null &&
+        peer != null &&
+        server.sendTo(message: reply, connection: peer);
   }
 
   void _endHandshake() {
