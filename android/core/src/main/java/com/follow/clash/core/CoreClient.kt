@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /** An error answer of the Core; [kind] is the stable `error.data.kind`, [message] is for people only. */
 class CoreCallException(
@@ -70,9 +71,7 @@ class CoreClient(
     private val gson = Gson()
     private val lock = Any()
     private val ids = AtomicLong()
-
-    @Volatile
-    private var session: Session? = null
+    private val session = AtomicReference<Session?>()
 
     /** A call whose answer arrives when the Core has done it; it fails with [CoreCallException]. */
     fun callAsync(
@@ -180,12 +179,7 @@ class CoreClient(
     }
 
     fun close() {
-        val ended: Session?
-        synchronized(lock) {
-            ended = session
-            session = null
-        }
-        ended?.let { end(it, CoreCallException("unavailable", "the session was closed")) }
+        session.getAndSet(null)?.let { end(it, CoreCallException("unavailable", "the session was closed")) }
     }
 
     private fun reportFailure(
@@ -244,9 +238,11 @@ class CoreClient(
         return gson.toJson(message).toByteArray()
     }
 
+    /** Only openers wait on each other here: a session's end must not wait out another's hello. */
     private fun ensureReady(): Session {
+        session.get()?.let { return it }
         synchronized(lock) {
-            session?.let { return it }
+            session.get()?.let { return it }
             val opening = Session()
             val opened = transport.open { frame -> onFrame(opening, frame) }
             if (opened == 0L) throw CoreCallException("unavailable", "the core is not running")
@@ -267,15 +263,13 @@ class CoreClient(
                 end(opening, failure)
                 throw failure
             }
-            session = opening
+            session.set(opening)
             return opening
         }
     }
 
     private fun lost(live: Session) {
-        synchronized(lock) {
-            if (session === live) session = null
-        }
+        session.compareAndSet(live, null)
         end(live, CoreCallException("unavailable", "the session was lost"))
     }
 

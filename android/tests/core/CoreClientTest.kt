@@ -6,6 +6,7 @@ import com.google.gson.JsonParser
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
@@ -13,6 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.concurrent.thread
 
 private const val RESULT = """"result":{}"""
 private const val OPENED = """"result":{"sub":7,"snapshot":{}}"""
@@ -25,6 +27,7 @@ private class FakeCore(
     var opened = 0
     var refuseOpen = false
     var refuseSend = false
+    var greet = true
     var loseAfterAnswering: String? = null
 
     /** Runs before a request goes out; false fails its send. */
@@ -49,7 +52,12 @@ private class FakeCore(
         if (beforeSend?.invoke(method) == false) return false
         sent.add(message)
         val id = message.get("id") ?: return true
-        val tail = if (method == "core.hello") RESULT else answer(method, message.getAsJsonObject("params"))
+        val tail =
+            when {
+                method != "core.hello" -> answer(method, message.getAsJsonObject("params"))
+                greet -> RESULT
+                else -> null
+            }
         if (tail != null) push("""{"jsonrpc":"2.0","id":${id.asLong},$tail}""")
         return method != loseAfterAnswering
     }
@@ -228,6 +236,43 @@ class CoreClientTest {
         core.push("""{"jsonrpc":"2.0","method":"${'$'}/event","params":{"sub":7,"seq":1,"data":[{"up":2}]}}""", session = 2)
 
         assertEquals(listOf(2), seen)
+    }
+
+    @Test
+    fun `a session lost late does not wait out the hello of the next one`() {
+        val core = FakeCore()
+        val client = CoreClient(core, timeoutMillis = 10_000)
+        client.call("a")
+        val sending = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val greeting = CountDownLatch(1)
+        core.beforeSend = { method ->
+            if (method == "late") {
+                sending.countDown()
+                release.await()
+            }
+            if (method == "core.hello") greeting.countDown()
+            method != "late"
+        }
+        val late = thread { runCatching { client.call("late") } }
+        sending.await()
+        core.refuseSend = true
+        assertThrows(CoreCallException::class.java) { client.call("b") }
+        core.refuseSend = false
+        core.greet = false
+        val opening = thread { client.call("c") }
+        greeting.await()
+
+        release.countDown()
+        late.join(2_000)
+        val lateDone = !late.isAlive
+        val hello = core.sent.last { it.get("method").asString == "core.hello" }
+        core.push("""{"jsonrpc":"2.0","id":${hello.get("id").asLong},$RESULT}""")
+        opening.join(2_000)
+
+        assertTrue(lateDone)
+        assertFalse(opening.isAlive)
+        assertEquals("c", core.methods().last())
     }
 
     @Test
