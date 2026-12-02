@@ -32,17 +32,29 @@ void main() {
       _release('v1.2.0-rs.3'),
     ];
 
-    test('keeps the newest two prereleases of the published line', () {
+    test('keeps the newest two prereleases', () {
       expect(prereleasesToPrune(releases, 'v1.2.0-pre.3'), [
         'v1.2.0-pre.2',
         'v1.2.0-pre.1',
       ]);
-      expect(prereleasesToPrune(releases, 'v1.2.0-rs.4'), ['v1.2.0-rs.1']);
+    });
+
+    test('leaves the -rs.N releases of the Concord preview', () {
+      final pruned = prereleasesToPrune([
+        ...releases,
+        _release('v1.2.0'),
+      ], 'v1.2.0');
+
+      expect(pruned, isNot(anyElement(contains('-rs.'))));
+      expect(
+        () => prereleasesToPrune(releases, 'v1.2.0-rs.4'),
+        throwsArgumentError,
+      );
     });
 
     test('never deletes a stable release', () {
       final everything = [
-        for (final tag in ['v1.2.0-pre.3', 'v1.2.0-rs.4', 'v1.2.0'])
+        for (final tag in ['v1.2.0-pre.3', 'v1.2.0'])
           ...prereleasesToPrune([...releases, _release('v1.2.0')], tag),
       ];
 
@@ -107,10 +119,6 @@ void main() {
       expect(
         prereleasesToPrune([...late, _release('v1.3.0-pre.1')], 'v1.3.0-pre.1'),
         ['v1.2.0-pre.2', 'v1.2.0-pre.1'],
-      );
-      expect(
-        prereleasesToPrune([...late, _release('v1.2.0-rs.1')], 'v1.2.0-rs.1'),
-        isEmpty,
       );
     });
 

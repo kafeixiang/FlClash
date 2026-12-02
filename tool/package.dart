@@ -276,7 +276,6 @@ Future<int> _package(ArgResults results) async {
     root: root,
     os: os,
     arch: arch,
-    line: detectReleaseLine(root),
     version: resolved.version,
     channel: env,
     commit: resolved.commit,
@@ -305,7 +304,7 @@ Future<int> _package(ArgResults results) async {
   if (dryRun) {
     stdout
       ..writeln(
-        'line ${context.line.name}, version ${context.version}, '
+        'version ${context.version}, '
         'channel $env, commit ${context.commit}'
         '${resolved.tag == null ? '' : ', tag ${resolved.tag}'}',
       )

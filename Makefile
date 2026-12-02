@@ -10,13 +10,13 @@ SHELL := /bin/bash
 ##> APP_ENV=name   package: dev, pre (default) or stable
 ##> TAG=vX.Y.Z     package: release tag to name the build after
 ##> DEVICE=id      run: flutter device to run on
-##> KIND=name      release-plan: pre, rs (default) or stable
+##> KIND=name      release-plan: pre (default) or stable
 
 CARGO := env -u all_proxy -u ALL_PROXY CARGO_INCREMENTAL=0 cargo
 CORE_MAX_BYTES ?= 30000000
 # concord/.agents/commands.md lists the same crates: the members that declare default features.
 CORE_FEATURE_CRATES := concord-common concord-engine concord-mitm
-KIND ?= rs
+KIND ?= pre
 
 PACKAGE := dart tool/package.dart
 PACKAGE_FLAGS = $(if $(ARCH),--arch $(ARCH)) $(if $(FORM),--targets $(FORM)) \
@@ -194,7 +194,7 @@ run: ## Run a safe mode debug build, the only kind allowed on a shared host; DEV
 
 ##@ Release
 
-release-plan: ## Print the next release tag and its notes without changing anything; KIND=pre|rs|stable
+release-plan: ## Print the next release tag and its notes without changing anything; KIND=pre|stable
 	bash tool/release.sh $(KIND) --dry-run
 
 ##@ Clean

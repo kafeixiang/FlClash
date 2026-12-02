@@ -375,8 +375,7 @@ git push origin main && git push origin v0.8.96
 ```
 
 The tag decides the version, not a commit. A release tag is `vX.Y.Z`, `vX.Y.Z-pre.N`, or `vX.Y.Z-pre.N+M`, where `+M`
-rebuilds prerelease N after a fix, or `vX.Y.Z-rs.N[+M]`, which releases the Concord build exactly as a pre tag does;
-the `version` job rejects any other `v*` tag. It writes `X.Y.Z` from the tag into
+rebuilds prerelease N after a fix; the `version` job rejects any other `v*` tag. It writes `X.Y.Z` from the tag into
 `pubspec.yaml` for the build and upload jobs, with a build number of the tag run's UTC `YYYYMMDDHH`, raised above the
 committed one when that is not already larger, because Android refuses an update with a lower versionCode. The app's
 version name stays `X.Y.Z` for a prerelease too, so the packager hands the build its tag as `RELEASE_TAG`, and the
@@ -395,7 +394,6 @@ the patch when pubspec still names an already tagged one), prints the notes the 
 tool/release.sh pre --dry-run            # plan and notes, changes nothing
 tool/release.sh pre --push               # tag vX.Y.Z-pre.N on HEAD, push; no commit
 tool/release.sh pre --rebuild --push     # tag vX.Y.Z-pre.N+M on HEAD after a fix
-tool/release.sh rs --push                # tag vX.Y.Z-rs.N on HEAD (the rs branch), push; no commit
 tool/release.sh stable --push            # changelog, pause for edits, chore(release) commit, tag, push
 ```
 
@@ -446,13 +444,13 @@ dart tool/publish.dart --dry-run prune v0.9.5-pre.1 --releases releases.json
 ```
 
 The update channel in the general settings picks what the update check offers. Stable asks for `releases/latest`.
-Prerelease reads the release list and takes the highest version among stable and prerelease releases of the app's line,
+Prerelease reads the release list and takes the highest version among `vX.Y.Z` and `vX.Y.Z-pre.N` releases,
 counting only releases whose checksum file is uploaded. Once the API's unauthenticated hourly quota is spent, it falls
 back to `releases.atom`, which is not counted but carries no notes and lists bare tags too, so a tag counts there only
 after a HEAD request finds its checksum file.
 
-The rs line publishes only `-rs.N` prereleases, so it hides the channel and always reads the list, where its line
-is the rs releases alone.
+The `-rs.N` releases the Concord preview published stay on GitHub. Semver ranks `rs` above `pre`, so the update check,
+the packager and the prerelease prune skip every prerelease that is not `pre.N` (`ReleaseVersion.isPublished`).
 
 ### Release File Names
 
