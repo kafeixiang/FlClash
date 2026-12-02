@@ -280,7 +280,8 @@ callers must not try to reuse a closed platform implementation.
   `initStatus` waits for that. A restart applies the run under way or begins its own, which it ends before it
   reports.
 - When the TUN is on and the Helper grants it (authorized this run, or its service registered: the unit file on
-  Linux, the service key on Windows unless it is disabled), a launch waits for the Helper within `waitForHelperService`'s deadline. The
+  Linux, the service key on Windows unless it is disabled or marked for deletion), a launch waits for the Helper within
+  `waitForHelperService`'s deadline, which also bounds each probe's read of the Core manifest. The
   launch asks `SetupAction.helperDemand` once and its session keeps the answer: the grant, or the installed Helper. A
   session that needed the Helper and runs direct fails the TUN authorization the usual way and runs on without it,
   unless what it needed the Helper for has changed since.
