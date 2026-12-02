@@ -184,6 +184,11 @@ fn start_with<V>(
             "another Core start is already in progress",
             StatusCode::CONFLICT,
         ),
+        Err(StartFailure::Cancelled) => error_response(
+            "startCancelled",
+            "Core start was cancelled",
+            StatusCode::CONFLICT,
+        ),
         Err(StartFailure::Spawn(SpawnFailure::Verification(error))) => error_response(
             "coreVerificationFailed",
             error.to_string(),
@@ -205,6 +210,10 @@ fn start_with<V>(
 }
 
 fn stop_core(stop_params: StopParams) -> HttpResponse {
+    stop_core_in(&MANAGED_CORE, stop_params)
+}
+
+fn stop_core_in(manager: &std::sync::Mutex<CoreManager>, stop_params: StopParams) -> HttpResponse {
     if !is_valid_session_id(&stop_params.session_id) {
         return error_response(
             "invalidRequest",
@@ -212,7 +221,7 @@ fn stop_core(stop_params: StopParams) -> HttpResponse {
             StatusCode::BAD_REQUEST,
         );
     }
-    match stop_managed_core(&MANAGED_CORE, &stop_params.session_id) {
+    match stop_managed_core(manager, &stop_params.session_id) {
         Ok(StopDecision::NotRunning) => json_response(
             &StopResponse {
                 session_id: stop_params.session_id,
@@ -911,6 +920,67 @@ mod tests {
         );
         assert!(running_child_is_alive(&MANAGED_CORE));
         reset_global_core();
+    }
+
+    #[tokio::test]
+    async fn start_with_maps_concurrent_start_and_stop_during_verification() {
+        let manager = Arc::new(std::sync::Mutex::new(CoreManager::new()));
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+
+        let worker_manager = Arc::clone(&manager);
+        let worker = std::thread::spawn(move || {
+            start_with(
+                &worker_manager,
+                StartParams {
+                    address: ALLOWED_CORE_ADDRESS.to_string(),
+                    session_id: "0123456789abcdef0123456789abcdef".to_string(),
+                },
+                move || {
+                    entered_tx.send(()).unwrap();
+                    release_rx.recv().unwrap();
+                    Ok(())
+                },
+                |(), _| unreachable!("cancelled before spawn"),
+            )
+        });
+        entered_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("first start entered verification");
+
+        let competing = start_with(
+            &manager,
+            StartParams {
+                address: ALLOWED_CORE_ADDRESS.to_string(),
+                session_id: "fedcba9876543210fedcba9876543210".to_string(),
+            },
+            || unreachable!("competing start should be rejected before verification"),
+            |(), _| unreachable!("competing start should not spawn"),
+        );
+        assert_eq!(competing.status(), StatusCode::CONFLICT);
+        let competing_body: serde_json::Value =
+            serde_json::from_slice(&response_bytes(competing).await).unwrap();
+        assert_eq!(competing_body["code"], "coreStartInProgress");
+
+        let stop = stop_core_in(
+            &manager,
+            StopParams {
+                session_id: "0123456789abcdef0123456789abcdef".to_string(),
+            },
+        );
+        assert_eq!(stop.status(), StatusCode::OK);
+        let stop_body: serde_json::Value =
+            serde_json::from_slice(&response_bytes(stop).await).unwrap();
+        assert_eq!(stop_body["stopped"], false);
+        assert_eq!(stop_body["reason"], "notRunning");
+
+        release_tx.send(()).unwrap();
+        let cancelled = worker.join().expect("start worker finished");
+        assert_eq!(cancelled.status(), StatusCode::CONFLICT);
+        let cancelled_body: serde_json::Value =
+            serde_json::from_slice(&response_bytes(cancelled).await).unwrap();
+        assert_eq!(cancelled_body["code"], "startCancelled");
+        assert!(is_idle(&manager));
     }
 
     #[tokio::test]
