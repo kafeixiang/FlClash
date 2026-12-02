@@ -339,7 +339,7 @@ class _LogsViewState extends ConsumerState<LogsView>
           child: RecordFeedList<Log>(
             physics: _physics,
             reverse: true,
-            shrinkWrap: table == null,
+            shrinkWrap: true,
             grouped: table == null,
             controller: _scrollController,
             padding: padding,

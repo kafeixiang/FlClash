@@ -194,6 +194,9 @@ void main() {
 
     expect(find.byType(LogItem), findsOneWidget);
     expect(find.text('broken'), findsOneWidget);
+    final header = tester.getRect(find.byType(TableColumnResizer));
+    final row = tester.getRect(find.byType(LogItem));
+    expect(row.top - header.bottom, closeTo(2, 1));
   });
 
   testWidgets('the menu sets the Core log level', (tester) async {
