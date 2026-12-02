@@ -395,7 +395,6 @@ void main() {
   test(
     'Helper launcher skips stop when start never reached the Helper',
     () async {
-      final refusedCode = _connectionRefusedErrno();
       final cases =
           <(DioException Function(RequestOptions), HelperTransportOutcome)>[
             (
@@ -413,17 +412,18 @@ void main() {
               ),
               HelperTransportOutcome.notSent,
             ),
-            (
-              (options) => DioException(
-                requestOptions: options,
-                type: DioExceptionType.connectionError,
-                error: SocketException(
-                  'Connection refused',
-                  osError: OSError('Connection refused', refusedCode),
+            for (final refusedCode in _connectionRefusedErrnos())
+              (
+                (options) => DioException(
+                  requestOptions: options,
+                  type: DioExceptionType.connectionError,
+                  error: SocketException(
+                    'Connection refused',
+                    osError: OSError('Connection refused', refusedCode),
+                  ),
                 ),
+                HelperTransportOutcome.refused,
               ),
-              HelperTransportOutcome.refused,
-            ),
           ];
       for (final (buildError, expectedOutcome) in cases) {
         final requests = <RequestOptions>[];
@@ -623,36 +623,38 @@ void main() {
       );
     }
 
-    final refusedClient = _client(
-      _ResponseAdapter((options) {
-        if (options.path.endsWith('/start')) {
+    for (final refusedCode in _connectionRefusedErrnos()) {
+      final refusedClient = _client(
+        _ResponseAdapter((options) {
+          if (options.path.endsWith('/start')) {
+            throw DioException(
+              requestOptions: options,
+              type: DioExceptionType.receiveTimeout,
+            );
+          }
           throw DioException(
             requestOptions: options,
-            type: DioExceptionType.receiveTimeout,
+            type: DioExceptionType.connectionError,
+            error: SocketException(
+              'Connection refused',
+              osError: OSError('Connection refused', refusedCode),
+            ),
           );
-        }
-        throw DioException(
-          requestOptions: options,
-          type: DioExceptionType.connectionError,
-          error: SocketException(
-            'Connection refused',
-            osError: OSError('Connection refused', _connectionRefusedErrno()),
+        }),
+      );
+      await expectLater(
+        HelperLauncher(
+          refusedClient,
+        ).start(sessionId: _sessionId, address: 'test-address'),
+        throwsA(
+          isA<HelperException>().having(
+            (error) => error.code,
+            'code',
+            'transportError',
           ),
-        );
-      }),
-    );
-    await expectLater(
-      HelperLauncher(
-        refusedClient,
-      ).start(sessionId: _sessionId, address: 'test-address'),
-      throwsA(
-        isA<HelperException>().having(
-          (error) => error.code,
-          'code',
-          'transportError',
         ),
-      ),
-    );
+      );
+    }
   });
 
   test('ping requires protocol 6 and the expected Helper path', () async {
@@ -1166,10 +1168,10 @@ final class _AsyncResponseAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-int _connectionRefusedErrno() {
+List<int> _connectionRefusedErrnos() {
   return Platform.isWindows
-      ? 10061
+      ? const [10061, 1225]
       : Platform.isMacOS
-      ? 61
-      : 111;
+      ? const [61]
+      : const [111];
 }

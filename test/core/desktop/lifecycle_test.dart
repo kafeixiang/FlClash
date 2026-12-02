@@ -1032,12 +1032,12 @@ void main() {
     const coreSha256 =
         '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
-    int connectionRefusedErrno() {
+    List<int> connectionRefusedErrnos() {
       return Platform.isWindows
-          ? 10061
+          ? const [10061, 1225]
           : Platform.isMacOS
-          ? 61
-          : 111;
+          ? const [61]
+          : const [111];
     }
 
     HelperClient createHelperClient(
@@ -1288,37 +1288,113 @@ void main() {
     test(
       'ECONNREFUSED on leftover stop confirms Helper exit and recovers start',
       () async {
+        for (final refusedCode in connectionRefusedErrnos()) {
+          var readiness = HelperReadiness.ready;
+          var helperDead = false;
+          var stopRequests = 0;
+          final transport = FakeDesktopCoreTransport();
+          final direct = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+          final client = createHelperClient((options) {
+            if (options.path.endsWith('/start')) {
+              throw DioException(
+                requestOptions: options,
+                type: DioExceptionType.receiveTimeout,
+              );
+            }
+            stopRequests++;
+            if (helperDead) {
+              throw DioException(
+                requestOptions: options,
+                type: DioExceptionType.connectionError,
+                error: SocketException(
+                  'Connection refused',
+                  osError: OSError('Connection refused', refusedCode),
+                ),
+              );
+            }
+            return jsonBody({
+              'code': 'coreStopFailed',
+              'message': 'Core start is in progress; cancellation requested',
+            }, statusCode: HttpStatus.internalServerError);
+          });
+          final resolver = HelperLauncherResolver(
+            hasHelper: true,
+            directLauncher: direct,
+            helperLauncher: HelperLauncher(client),
+            helperReady: () async => readiness,
+            awaitHelper: () async => readiness == HelperReadiness.ready,
+          );
+          final lifecycle = DesktopCoreLifecycle(
+            transport: transport,
+            launcherResolver: resolver,
+            greet: () async {},
+            helperDemand: () => null,
+            sessionIdFactory: () => _sessionId,
+            verifyPeerPid: true,
+            timeouts: const DesktopCoreTimeouts(
+              ready: Duration(seconds: 1),
+              connection: Duration(seconds: 1),
+              disconnection: Duration(seconds: 1),
+            ),
+          );
+
+          final first = lifecycle.start();
+          transport.ready();
+          await expectLater(first, throwsA(_hasCode('start_failed')));
+          expect(stopRequests, 1);
+
+          helperDead = true;
+          readiness = HelperReadiness.notReady;
+          final recovered = lifecycle.start();
+          await direct.started;
+          transport.connect(pid: 42, generation: 1);
+          final result = await recovered;
+          expect(result.session?.owner, CoreProcessOwner.direct);
+          expect(direct.startCount, 1);
+          expect(stopRequests, 2);
+          await _closeRunning(lifecycle, transport, direct.lease, 1);
+        }
+      },
+    );
+
+    test(
+      'real loopback connection refusal clears leftover and lets direct start proceed',
+      () async {
+        final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        final port = server.port;
+        var accepted = 0;
+        final sub = server.listen((socket) {
+          accepted++;
+          final current = accepted;
+          socket.listen((_) {
+            if (current == 1) {
+              socket.destroy();
+              return;
+            }
+            const body =
+                '{"code":"coreStopFailed","message":"cancellation requested"}';
+            socket.write(
+              'HTTP/1.1 500 Internal Server Error\r\n'
+              'Content-Type: application/json\r\n'
+              'Content-Length: ${body.length}\r\n'
+              'Connection: close\r\n\r\n$body',
+            );
+            unawaited(socket.flush().then((_) => socket.close()));
+          });
+        });
+        addTearDown(() async {
+          await sub.cancel();
+          await server.close();
+        });
+
         var readiness = HelperReadiness.ready;
-        var helperDead = false;
-        var stopRequests = 0;
         final transport = FakeDesktopCoreTransport();
         final direct = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
-        final client = createHelperClient((options) {
-          if (options.path.endsWith('/start')) {
-            throw DioException(
-              requestOptions: options,
-              type: DioExceptionType.receiveTimeout,
-            );
-          }
-          stopRequests++;
-          if (helperDead) {
-            throw DioException(
-              requestOptions: options,
-              type: DioExceptionType.connectionError,
-              error: SocketException(
-                'Connection refused',
-                osError: OSError(
-                  'Connection refused',
-                  connectionRefusedErrno(),
-                ),
-              ),
-            );
-          }
-          return jsonBody({
-            'code': 'coreStopFailed',
-            'message': 'Core start is in progress; cancellation requested',
-          }, statusCode: HttpStatus.internalServerError);
-        });
+        final client = HelperClient(
+          baseUrl: 'http://127.0.0.1:$port',
+          expectedHelperPath: () => r'C:\Helper.exe',
+          readCoreSha256: () async => coreSha256,
+        );
         final resolver = HelperLauncherResolver(
           hasHelper: true,
           directLauncher: direct,
@@ -1343,9 +1419,10 @@ void main() {
         final first = lifecycle.start();
         transport.ready();
         await expectLater(first, throwsA(_hasCode('start_failed')));
-        expect(stopRequests, 1);
+        expect(accepted, 2);
 
-        helperDead = true;
+        await sub.cancel();
+        await server.close();
         readiness = HelperReadiness.notReady;
         final recovered = lifecycle.start();
         await direct.started;
@@ -1353,7 +1430,6 @@ void main() {
         final result = await recovered;
         expect(result.session?.owner, CoreProcessOwner.direct);
         expect(direct.startCount, 1);
-        expect(stopRequests, 2);
         await _closeRunning(lifecycle, transport, direct.lease, 1);
       },
     );

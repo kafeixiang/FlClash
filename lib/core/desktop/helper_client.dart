@@ -413,12 +413,13 @@ final class HelperClient {
     }
     if (error.type == DioExceptionType.connectionError) {
       if (error.error case final SocketException socketError) {
-        final refusedCode = Platform.isWindows
-            ? 10061
+        final code = socketError.osError?.errorCode;
+        final refused = Platform.isWindows
+            ? (code == 10061 || code == 1225)
             : Platform.isMacOS
-            ? 61
-            : 111;
-        return socketError.osError?.errorCode == refusedCode
+            ? code == 61
+            : code == 111;
+        return refused
             ? HelperTransportOutcome.refused
             : HelperTransportOutcome.notSent;
       }
