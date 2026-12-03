@@ -4,6 +4,10 @@ import 'src/concord_schema.dart';
 
 const concordTiersOutput = 'lib/features/editor/generated/concord_tiers.dart';
 
+/// `dart format` joins a section that fits on one line, and the pre-commit
+/// hook formats this output.
+const _pageWidth = 80;
+
 String renderConcordTiers(ConcordSchema schema) {
   final out = StringBuffer()
     ..writeln(
@@ -15,9 +19,18 @@ String renderConcordTiers(ConcordSchema schema) {
     ..writeln()
     ..writeln('const concordKeyTiers = <String, Map<String, ConcordTier>>{');
   for (final MapEntry(key: section, value: tiers) in schema.sections.entries) {
+    final entries = [
+      for (final MapEntry(:key, :value) in tiers.entries)
+        "'$key': ConcordTier.$value",
+    ];
+    final line = "  '$section': {${entries.join(', ')}},";
+    if (line.length <= _pageWidth) {
+      out.writeln(line);
+      continue;
+    }
     out.writeln("  '$section': {");
-    for (final MapEntry(:key, :value) in tiers.entries) {
-      out.writeln("    '$key': ConcordTier.$value,");
+    for (final entry in entries) {
+      out.writeln('    $entry,');
     }
     out.writeln('  },');
   }
