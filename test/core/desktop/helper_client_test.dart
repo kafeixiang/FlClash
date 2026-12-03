@@ -460,6 +460,10 @@ void main() {
   test(
     'real IOHttpClientAdapter separates ECONNREFUSED from truncated response headers',
     () async {
+      final bindingOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = bindingOverrides);
+
       final closedServer = await ServerSocket.bind(
         InternetAddress.loopbackIPv4,
         0,
