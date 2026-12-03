@@ -119,8 +119,6 @@ final class DirectCoreLease implements CoreProcessLease {
   }
 }
 
-const _noCleanupHelperStartErrors = {'coreStartInProgress', 'startCancelled'};
-
 final class UnconfirmedCoreLaunchException implements Exception {
   final CoreProcessCleanup leftover;
   final Object cause;
@@ -160,8 +158,7 @@ final class HelperLauncher implements CoreProcessLauncher {
       );
     } catch (error, stackTrace) {
       if (error is HelperException &&
-          (_noCleanupHelperStartErrors.contains(error.code) ||
-              error.transport != HelperTransportOutcome.uncertain)) {
+          error.transport != HelperTransportOutcome.uncertain) {
         Error.throwWithStackTrace(error, stackTrace);
       }
       try {

@@ -1,7 +1,6 @@
 use crate::service::logs::{lock_surviving_poison, log_message};
 use crate::service::protocol::StopDecision;
 use sha2::{Digest, Sha256};
-use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Error, Read, Write};
 #[cfg(windows)]
@@ -28,15 +27,13 @@ pub(super) const EXPECTED_CORE_SHA256: &str = env!("CORE_SHA256");
 const CORE_EXIT_TIMEOUT: Duration = Duration::from_millis(1500);
 const CORE_GRACEFUL_EXIT_TIMEOUT: Duration = Duration::from_millis(3000);
 const CORE_EXIT_POLL_INTERVAL: Duration = Duration::from_millis(20);
-const MAX_CANCELLED_SESSIONS: usize = 8;
 
 pub(super) static MANAGED_CORE: Mutex<CoreManager> = Mutex::new(CoreManager::new());
 
 pub(super) struct CoreManager<P = Child, J = CoreJob> {
     next_op_id: u64,
     shutting_down: bool,
-    cancelled_sessions: VecDeque<String>,
-    slot: CoreSlot<P, J>,
+    slot: Option<ManagedCore<P, J>>,
 }
 
 impl<P, J> CoreManager<P, J> {
@@ -44,108 +41,7 @@ impl<P, J> CoreManager<P, J> {
         Self {
             next_op_id: 1,
             shutting_down: false,
-            cancelled_sessions: VecDeque::new(),
-            slot: CoreSlot::Idle,
-        }
-    }
-
-    fn record_cancelled(&mut self, session_id: &str) {
-        if self.cancelled_sessions.iter().any(|id| id == session_id) {
-            return;
-        }
-        if self.cancelled_sessions.len() >= MAX_CANCELLED_SESSIONS {
-            self.cancelled_sessions.pop_front();
-        }
-        self.cancelled_sessions.push_back(session_id.to_string());
-    }
-
-    fn take_cancelled(&mut self, session_id: &str) -> bool {
-        if let Some(pos) = self
-            .cancelled_sessions
-            .iter()
-            .position(|id| id == session_id)
-        {
-            self.cancelled_sessions.remove(pos);
-            true
-        } else {
-            false
-        }
-    }
-
-    fn is_verifying(&self, op_id: u64) -> bool {
-        !self.shutting_down
-            && matches!(&self.slot, CoreSlot::Verifying { op_id: current, .. } if *current == op_id)
-    }
-
-    fn is_spawning_active(&self, op_id: u64) -> bool {
-        !self.shutting_down
-            && matches!(
-                &self.slot,
-                CoreSlot::Spawning { op_id: current, cancelled: false, .. } if *current == op_id
-            )
-    }
-
-    fn clear_in_flight(&mut self, op_id: u64) {
-        if matches!(
-            &self.slot,
-            CoreSlot::Verifying { op_id: current, .. } | CoreSlot::Spawning { op_id: current, .. }
-            if *current == op_id
-        ) {
-            self.slot = CoreSlot::Idle;
-        }
-    }
-}
-
-impl<P: CoreProcess, J> CoreManager<P, J> {
-    fn cancel_slot(&mut self, fail_on_spawning: bool) -> Result<StopDecision, Error> {
-        match std::mem::replace(&mut self.slot, CoreSlot::Idle) {
-            CoreSlot::Idle | CoreSlot::Verifying { .. } => Ok(StopDecision::NotRunning),
-            CoreSlot::Spawning {
-                op_id, session_id, ..
-            } => {
-                self.slot = CoreSlot::Spawning {
-                    op_id,
-                    session_id,
-                    cancelled: true,
-                };
-                if fail_on_spawning {
-                    Err(Error::other(
-                        "Core start is in progress; cancellation requested",
-                    ))
-                } else {
-                    Ok(StopDecision::NotRunning)
-                }
-            }
-            CoreSlot::Running(core) => {
-                retire_core(&mut self.slot, core)?;
-                Ok(StopDecision::Stop)
-            }
-        }
-    }
-}
-
-enum CoreSlot<P = Child, J = CoreJob> {
-    Idle,
-    Verifying {
-        op_id: u64,
-        session_id: String,
-    },
-    Spawning {
-        op_id: u64,
-        session_id: String,
-        cancelled: bool,
-    },
-    Running(ManagedCore<P, J>),
-}
-
-impl<P, J> CoreSlot<P, J> {
-    fn session_id(&self) -> Option<&str> {
-        match self {
-            Self::Idle => None,
-            Self::Verifying { session_id, .. } | Self::Spawning { session_id, .. } => {
-                Some(session_id.as_str())
-            }
-            Self::Running(core) => Some(core.session_id.as_str()),
+            slot: None,
         }
     }
 }
@@ -195,212 +91,56 @@ pub(super) struct ManagedCore<P = Child, J = CoreJob> {
 #[derive(Debug)]
 pub(super) enum StartFailure {
     Release(Error),
-    InProgress,
-    Cancelled,
     Verification(Error),
     Launch(Error),
     Confine(Error),
 }
 
-fn retire_core<P: CoreProcess, J>(
-    slot: &mut CoreSlot<P, J>,
-    mut core: ManagedCore<P, J>,
-) -> Result<(), Error> {
-    match core.terminate() {
-        Ok(()) => {
-            *slot = CoreSlot::Idle;
-            Ok(())
-        }
-        Err(error) => {
-            *slot = CoreSlot::Running(core);
-            Err(error)
-        }
+fn retire_core<P: CoreProcess, J>(slot: &mut Option<ManagedCore<P, J>>) -> Result<(), Error> {
+    if let Some(core) = slot {
+        core.terminate()?;
+        *slot = None;
     }
+    Ok(())
 }
 
-struct VerifyingClaim<'a, P: CoreProcess, J>(&'a Mutex<CoreManager<P, J>>, u64);
-
-impl<'a, P: CoreProcess, J> VerifyingClaim<'a, P, J> {
-    fn reserve(
-        manager: &'a Mutex<CoreManager<P, J>>,
-        session_id: &str,
-    ) -> Result<Self, StartFailure> {
-        let mut guard = lock_surviving_poison(manager);
-        if guard.shutting_down || guard.take_cancelled(session_id) {
-            return Err(StartFailure::Cancelled);
-        }
-        match std::mem::replace(&mut guard.slot, CoreSlot::Idle) {
-            slot @ (CoreSlot::Verifying { .. } | CoreSlot::Spawning { .. }) => {
-                guard.slot = slot;
-                return Err(StartFailure::InProgress);
-            }
-            CoreSlot::Running(core) => {
-                retire_core(&mut guard.slot, core).map_err(StartFailure::Release)?;
-            }
-            CoreSlot::Idle => {}
-        }
-        let op_id = guard.next_op_id;
-        guard.next_op_id += 1;
-        guard.slot = CoreSlot::Verifying {
-            op_id,
-            session_id: session_id.to_string(),
-        };
-        Ok(Self(manager, op_id))
-    }
-
-    fn into_spawning<V>(
-        self,
-        verified: Result<V, Error>,
-        session_id: &str,
-    ) -> Result<(SpawningClaim<'a, P, J>, V), StartFailure> {
-        let (manager, op_id) = (self.0, self.1);
-        let mut guard = lock_surviving_poison(manager);
-        let active = guard.is_verifying(op_id);
-        std::mem::forget(self);
-        if !active {
-            return Err(StartFailure::Cancelled);
-        }
-        match verified {
-            Ok(verified) => {
-                guard.slot = CoreSlot::Spawning {
-                    op_id,
-                    session_id: session_id.to_string(),
-                    cancelled: false,
-                };
-                Ok((SpawningClaim(manager, op_id), verified))
-            }
-            Err(error) => {
-                guard.slot = CoreSlot::Idle;
-                Err(StartFailure::Verification(error))
-            }
-        }
-    }
-}
-
-impl<P: CoreProcess, J> Drop for VerifyingClaim<'_, P, J> {
-    fn drop(&mut self) {
-        lock_surviving_poison(self.0).clear_in_flight(self.1);
-    }
-}
-
-struct SpawningClaim<'a, P: CoreProcess, J>(&'a Mutex<CoreManager<P, J>>, u64);
-
-impl<'a, P: CoreProcess, J> SpawningClaim<'a, P, J> {
-    fn into_owned<B: FnMut(&mut P) -> Result<J, Error>>(
-        self,
-        spawned: Result<P, Error>,
-        session_id: String,
-        bind: B,
-    ) -> Result<OwnedSpawn<'a, P, J, B>, StartFailure> {
-        let (manager, op_id) = (self.0, self.1);
-        std::mem::forget(self);
-        match spawned {
-            Ok(child) => Ok(OwnedSpawn {
-                manager,
-                core: Some(ManagedCore {
-                    op_id,
-                    session_id,
-                    child,
-                    _job: None,
-                }),
-                bind,
-            }),
-            Err(error) => {
-                let mut guard = lock_surviving_poison(manager);
-                let active = guard.is_spawning_active(op_id);
-                guard.clear_in_flight(op_id);
-                Err(if active {
-                    StartFailure::Launch(error)
-                } else {
-                    StartFailure::Cancelled
-                })
-            }
-        }
-    }
-}
-
-impl<P: CoreProcess, J> Drop for SpawningClaim<'_, P, J> {
-    fn drop(&mut self) {
-        lock_surviving_poison(self.0).clear_in_flight(self.1);
-    }
-}
-
-struct OwnedSpawn<'a, P: CoreProcess, J, B: FnMut(&mut P) -> Result<J, Error>> {
-    manager: &'a Mutex<CoreManager<P, J>>,
-    core: Option<ManagedCore<P, J>>,
-    bind: B,
-}
-
-impl<P: CoreProcess, J, B: FnMut(&mut P) -> Result<J, Error>> OwnedSpawn<'_, P, J, B> {
-    fn commit(
-        mut self,
-        watch: impl FnOnce(&mut P, u64) -> Result<(), Error>,
-        deliver: impl FnOnce(&mut P) -> Result<(), Error>,
-    ) -> Result<u32, StartFailure> {
-        let mut guard = lock_surviving_poison(self.manager);
-        let op_id = self.core.as_ref().expect("core owned").op_id;
-        if !guard.is_spawning_active(op_id) {
-            let mut core = self.core.take().expect("core owned");
-            core._job = (self.bind)(&mut core.child).ok();
-            return match retire_core(&mut guard.slot, core) {
-                Ok(()) => Err(StartFailure::Cancelled),
-                Err(error) => Err(StartFailure::Release(error)),
-            };
-        }
-        let result = {
-            let core = self.core.as_mut().expect("core owned");
-            prepare_core_with(
-                &mut core.child,
-                &mut self.bind,
-                |c| watch(c, op_id),
-                deliver,
-            )
-        };
-        let mut core = self.core.take().expect("core owned");
-        match result {
-            Ok(job) => {
-                let pid = core.child.id();
-                core._job = Some(job);
-                guard.slot = CoreSlot::Running(core);
-                Ok(pid)
-            }
-            Err(error) => {
-                let _ = retire_core(&mut guard.slot, core);
-                Err(StartFailure::Confine(error))
-            }
-        }
-    }
-}
-
-impl<P: CoreProcess, J, B: FnMut(&mut P) -> Result<J, Error>> Drop for OwnedSpawn<'_, P, J, B> {
-    fn drop(&mut self) {
-        let Some(mut core) = self.core.take() else {
-            return;
-        };
-        if core._job.is_none() {
-            core._job = (self.bind)(&mut core.child).ok();
-        }
-        let mut guard = lock_surviving_poison(self.manager);
-        let _ = retire_core(&mut guard.slot, core);
-    }
-}
-
-/// Releases any prior Core first, runs verification and spawn outside the lock,
-/// then commits or retires the spawned Core under its start operation identity.
 pub(super) fn start_managed_core<P: CoreProcess, J, V>(
     manager: &Mutex<CoreManager<P, J>>,
     session_id: String,
     verify: impl FnOnce() -> Result<V, Error>,
     spawn: impl FnOnce(V) -> Result<P, Error>,
-    bind: impl FnMut(&mut P) -> Result<J, Error>,
+    bind: impl FnOnce(&mut P) -> Result<J, Error>,
     watch: impl FnOnce(&mut P, u64) -> Result<(), Error>,
     deliver: impl FnOnce(&mut P) -> Result<(), Error>,
 ) -> Result<u32, StartFailure> {
-    let claim = VerifyingClaim::reserve(manager, &session_id)?;
-    let (spawning, verified) = claim.into_spawning(verify(), &session_id)?;
-    spawning
-        .into_owned(spawn(verified), session_id, bind)?
-        .commit(watch, deliver)
+    let mut guard = lock_surviving_poison(manager);
+    if guard.shutting_down {
+        return Err(StartFailure::Release(Error::other(
+            "Helper is shutting down",
+        )));
+    }
+    retire_core(&mut guard.slot).map_err(StartFailure::Release)?;
+    let verified = verify().map_err(StartFailure::Verification)?;
+    let child = spawn(verified).map_err(StartFailure::Launch)?;
+
+    let op_id = guard.next_op_id;
+    guard.next_op_id += 1;
+    let core = guard.slot.insert(ManagedCore {
+        op_id,
+        session_id,
+        child,
+        _job: None,
+    });
+    match prepare_core_with(&mut core.child, bind, |child| watch(child, op_id), deliver) {
+        Ok(job) => {
+            core._job = Some(job);
+            Ok(core.child.id())
+        }
+        Err(error) => {
+            let _ = retire_core(&mut guard.slot);
+            Err(StartFailure::Confine(error))
+        }
+    }
 }
 
 pub(super) fn stop_managed_core<P: CoreProcess, J>(
@@ -408,13 +148,13 @@ pub(super) fn stop_managed_core<P: CoreProcess, J>(
     session_id: &str,
 ) -> Result<StopDecision, Error> {
     let mut guard = lock_surviving_poison(manager);
-    match guard.slot.session_id() {
-        None => {
-            guard.record_cancelled(session_id);
-            Ok(StopDecision::NotRunning)
+    match &guard.slot {
+        None => Ok(StopDecision::NotRunning),
+        Some(core) if core.session_id != session_id => Ok(StopDecision::SessionMismatch),
+        Some(_) => {
+            retire_core(&mut guard.slot)?;
+            Ok(StopDecision::Stop)
         }
-        Some(current) if current != session_id => Ok(StopDecision::SessionMismatch),
-        Some(_) => guard.cancel_slot(true),
     }
 }
 
@@ -544,7 +284,7 @@ impl VerifiedCore {
     }
 }
 
-pub(super) fn prepare_core_with<P, J>(
+fn prepare_core_with<P, J>(
     child: &mut P,
     bind: impl FnOnce(&mut P) -> Result<J, Error>,
     watch: impl FnOnce(&mut P) -> Result<(), Error>,
@@ -677,7 +417,7 @@ pub(super) fn reap_exited_core(op_id: u64) {
     loop {
         {
             let mut guard = lock_surviving_poison(&MANAGED_CORE);
-            let CoreSlot::Running(core) = &mut guard.slot else {
+            let Some(core) = &mut guard.slot else {
                 return;
             };
             if core.op_id != op_id {
@@ -686,7 +426,7 @@ pub(super) fn reap_exited_core(op_id: u64) {
             match core.child.try_wait() {
                 Ok(Some(status)) => {
                     log_message(format!("Core exited on its own: {status}"));
-                    guard.slot = CoreSlot::Idle;
+                    guard.slot = None;
                     return;
                 }
                 Ok(None) => {}
@@ -705,7 +445,7 @@ pub(super) fn shutdown_managed_core<P: CoreProcess, J>(
 ) -> Result<(), Error> {
     let mut guard = lock_surviving_poison(manager);
     guard.shutting_down = true;
-    guard.cancel_slot(false).map(|_| ())
+    retire_core(&mut guard.slot)
 }
 
 pub(super) fn ensure_core_sha256_configured() -> anyhow::Result<()> {
@@ -784,12 +524,11 @@ pub(super) mod test_support {
     pub(in crate::service) fn install_core(session_id: &str, child: Child) -> u64 {
         let mut guard = lock_surviving_poison(&MANAGED_CORE);
         guard.shutting_down = false;
-        guard.cancelled_sessions.clear();
         let op_id = guard.next_op_id;
         guard.next_op_id += 1;
         let mut core = managed(session_id, child);
         core.op_id = op_id;
-        guard.slot = CoreSlot::Running(core);
+        guard.slot = Some(core);
         op_id
     }
 
@@ -797,29 +536,30 @@ pub(super) mod test_support {
         install_core(session_id, spawn_running_core())
     }
 
-    pub(in crate::service) fn is_idle(manager: &Mutex<CoreManager>) -> bool {
-        matches!(lock_surviving_poison(manager).slot, CoreSlot::Idle)
+    pub(in crate::service) fn is_idle<P, J>(manager: &Mutex<CoreManager<P, J>>) -> bool {
+        lock_surviving_poison(manager).slot.is_none()
     }
 
-    pub(in crate::service) fn running_session(manager: &Mutex<CoreManager>) -> Option<String> {
-        match &lock_surviving_poison(manager).slot {
-            CoreSlot::Running(core) => Some(core.session_id.clone()),
-            _ => None,
-        }
+    pub(in crate::service) fn running_session<P, J>(
+        manager: &Mutex<CoreManager<P, J>>,
+    ) -> Option<String> {
+        lock_surviving_poison(manager)
+            .slot
+            .as_ref()
+            .map(|core| core.session_id.clone())
     }
 
     pub(in crate::service) fn running_child_is_alive(manager: &Mutex<CoreManager>) -> bool {
-        match &mut lock_surviving_poison(manager).slot {
-            CoreSlot::Running(core) => core.child.try_wait().unwrap().is_none(),
-            _ => false,
-        }
+        lock_surviving_poison(manager)
+            .slot
+            .as_mut()
+            .is_some_and(|core| core.child.try_wait().unwrap().is_none())
     }
 
     pub(in crate::service) fn reset_global_core() {
         let mut guard = lock_surviving_poison(&MANAGED_CORE);
-        guard.cancel_slot(false).unwrap();
+        retire_core(&mut guard.slot).unwrap();
         guard.shutting_down = false;
-        guard.cancelled_sessions.clear();
     }
 }
 
@@ -828,12 +568,12 @@ mod tests {
     use super::home_owner::{apply_home_owner_sid, HOME_OWNER_SID_ENV};
     use super::test_support::{
         adopt_core, install_core, is_idle, lock_process_state, managed, reset_global_core,
-        running_child_is_alive, spawn_placeholder_core, spawn_running_core,
+        running_child_is_alive, running_session, spawn_placeholder_core, spawn_running_core,
     };
     use super::*;
     use std::io::ErrorKind;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    use std::sync::{Arc, Barrier};
+    use std::sync::Arc;
 
     const SESSION_A: &str = "0123456789abcdef0123456789abcdef";
     const SESSION_B: &str = "fedcba9876543210fedcba9876543210";
@@ -884,17 +624,6 @@ mod tests {
         fn drop(&mut self) {
             self.0.store(true, Ordering::SeqCst);
         }
-    }
-
-    fn running_session_of<P, J>(manager: &Mutex<CoreManager<P, J>>) -> Option<String> {
-        match &lock_surviving_poison(manager).slot {
-            CoreSlot::Running(core) => Some(core.session_id.clone()),
-            _ => None,
-        }
-    }
-
-    fn is_idle_of<P, J>(manager: &Mutex<CoreManager<P, J>>) -> bool {
-        matches!(lock_surviving_poison(manager).slot, CoreSlot::Idle)
     }
 
     #[cfg(unix)]
@@ -974,7 +703,7 @@ mod tests {
         );
 
         assert!(matches!(started, Err(StartFailure::Confine(_))));
-        assert!(is_idle_of(&manager));
+        assert!(is_idle(&manager));
         assert!(
             !is_pid_alive(pid.unwrap()),
             "the unconfined Core must have exited and been reaped"
@@ -996,11 +725,11 @@ mod tests {
             |_| unreachable!("deliver must not run after bind fails"),
         );
         assert!(matches!(started, Err(StartFailure::Confine(_))));
-        assert_eq!(running_session_of(&manager).as_deref(), Some(SESSION_A));
+        assert_eq!(running_session(&manager).as_deref(), Some(SESSION_A));
 
         let stopped = stop_managed_core(&manager, SESSION_B).unwrap();
         assert_eq!(stopped, StopDecision::SessionMismatch);
-        assert_eq!(running_session_of(&manager).as_deref(), Some(SESSION_A));
+        assert_eq!(running_session(&manager).as_deref(), Some(SESSION_A));
 
         let mut verified = false;
         let mut spawned = false;
@@ -1021,478 +750,55 @@ mod tests {
         );
         assert!(matches!(restarted, Err(StartFailure::Release(_))));
         assert!(!verified && !spawned);
-        assert_eq!(running_session_of(&manager).as_deref(), Some(SESSION_A));
+        assert_eq!(running_session(&manager).as_deref(), Some(SESSION_A));
 
         exited.store(true, Ordering::SeqCst);
         let stopped = stop_managed_core(&manager, SESSION_A).unwrap();
         assert_eq!(stopped, StopDecision::Stop);
-        assert!(is_idle_of(&manager));
+        assert!(is_idle(&manager));
     }
 
     #[test]
-    fn stop_before_start_registers_tombstones_late_start_and_bounds_cache() {
-        let manager = Arc::new(Mutex::new(CoreManager::<HeldCore, TrackedJob>::new()));
-        let arrived = Arc::new(Barrier::new(2));
-        let release = Arc::new(Barrier::new(2));
-        let verified = Arc::new(AtomicUsize::new(0));
-        let spawned = Arc::new(AtomicUsize::new(0));
+    fn shutdown_keeps_an_unconfirmed_core_and_rejects_new_starts() {
+        let manager: Mutex<CoreManager<HeldCore, TrackedJob>> = Mutex::new(CoreManager::new());
+        let (core, exited, kills) = HeldCore::new(false);
+        let job_dropped = Arc::new(AtomicBool::new(false));
 
-        let t_manager = manager.clone();
-        let t_arrived = arrived.clone();
-        let t_release = release.clone();
-        let t_verified = verified.clone();
-        let t_spawned = spawned.clone();
-        let handle = thread::spawn(move || {
-            t_arrived.wait();
-            t_release.wait();
-            start_managed_core(
-                &t_manager,
-                SESSION_A.to_string(),
-                || {
-                    t_verified.fetch_add(1, Ordering::SeqCst);
-                    Ok(())
-                },
-                |()| {
-                    t_spawned.fetch_add(1, Ordering::SeqCst);
-                    Ok(HeldCore::new(true).0)
-                },
-                |_| Ok(TrackedJob(Arc::new(AtomicBool::new(false)))),
-                |_, _| Ok(()),
-                |_| Ok(()),
-            )
-        });
-
-        arrived.wait();
-        assert_eq!(
-            stop_managed_core(&manager, SESSION_A).unwrap(),
-            StopDecision::NotRunning
-        );
-        release.wait();
-
-        assert!(matches!(
-            handle.join().unwrap(),
-            Err(StartFailure::Cancelled)
-        ));
-        assert_eq!(verified.load(Ordering::SeqCst), 0);
-        assert_eq!(spawned.load(Ordering::SeqCst), 0);
-        assert!(is_idle_of(&manager));
-
-        assert_eq!(
-            start_managed_core(
-                &manager,
-                SESSION_B.to_string(),
-                || Ok(()),
-                |()| Ok(HeldCore::new(true).0),
-                |_| Ok(TrackedJob(Arc::new(AtomicBool::new(false)))),
-                |_, _| Ok(()),
-                |_| Ok(()),
-            )
-            .unwrap(),
-            42
-        );
-        assert_eq!(
-            stop_managed_core(&manager, SESSION_B).unwrap(),
-            StopDecision::Stop
-        );
-
-        let sessions: Vec<String> = (0..=MAX_CANCELLED_SESSIONS)
-            .map(|i| format!("{i:032x}"))
-            .collect();
-        for session in &sessions {
-            assert_eq!(
-                stop_managed_core(&manager, session).unwrap(),
-                StopDecision::NotRunning
-            );
-        }
-        assert!(matches!(
-            start_managed_core(
-                &manager,
-                sessions.last().unwrap().clone(),
-                || Ok(()),
-                |()| Ok(HeldCore::new(true).0),
-                |_| Ok(TrackedJob(Arc::new(AtomicBool::new(false)))),
-                |_, _| Ok(()),
-                |_| Ok(()),
-            ),
-            Err(StartFailure::Cancelled)
-        ));
-        assert_eq!(
-            start_managed_core(
-                &manager,
-                sessions[0].clone(),
-                || Ok(()),
-                |()| Ok(HeldCore::new(true).0),
-                |_| Ok(TrackedJob(Arc::new(AtomicBool::new(false)))),
-                |_, _| Ok(()),
-                |_| Ok(()),
-            )
-            .unwrap(),
-            42
-        );
-    }
-
-    #[test]
-    fn stop_does_not_wait_for_verification_io_and_cancels_the_start() {
-        let manager = Arc::new(Mutex::new(CoreManager::<HeldCore, TrackedJob>::new()));
-        let entered_verify = Arc::new(Barrier::new(2));
-        let release_verify = Arc::new(Barrier::new(2));
-        let spawns = Arc::new(AtomicUsize::new(0));
-
-        let t_manager = manager.clone();
-        let t_entered = entered_verify.clone();
-        let t_release = release_verify.clone();
-        let t_spawns = spawns.clone();
-        let handle = thread::spawn(move || {
-            start_managed_core(
-                &t_manager,
-                SESSION_A.to_string(),
-                || {
-                    t_entered.wait();
-                    t_release.wait();
-                    Ok::<_, Error>(())
-                },
-                |()| {
-                    t_spawns.fetch_add(1, Ordering::SeqCst);
-                    Ok(HeldCore::new(true).0)
-                },
-                |_| Ok(TrackedJob(Arc::new(AtomicBool::new(false)))),
-                |_, _| Ok(()),
-                |_| Ok(()),
-            )
-        });
-
-        entered_verify.wait();
-        assert_eq!(
-            stop_managed_core(&manager, SESSION_B).unwrap(),
-            StopDecision::SessionMismatch
-        );
-        assert_eq!(
-            stop_managed_core(&manager, SESSION_A).unwrap(),
-            StopDecision::NotRunning
-        );
-        assert!(is_idle_of(&manager));
-
-        release_verify.wait();
-        let result = handle.join().unwrap();
-        assert!(matches!(result, Err(StartFailure::Cancelled)));
-        assert_eq!(spawns.load(Ordering::SeqCst), 0);
-        assert!(is_idle_of(&manager));
-    }
-
-    #[test]
-    fn concurrent_start_observes_in_flight_verify_and_spawn_without_blocking() {
-        for pause_in_spawn in [false, true] {
-            let manager = Arc::new(Mutex::new(CoreManager::<HeldCore, TrackedJob>::new()));
-            let entered = Arc::new(Barrier::new(2));
-            let release = Arc::new(Barrier::new(2));
-
-            let t_manager = manager.clone();
-            let t_entered = entered.clone();
-            let t_release = release.clone();
-            let handle = thread::spawn(move || {
-                start_managed_core(
-                    &t_manager,
-                    SESSION_A.to_string(),
-                    || {
-                        if !pause_in_spawn {
-                            t_entered.wait();
-                            t_release.wait();
-                        }
-                        Ok::<_, Error>(())
-                    },
-                    |()| {
-                        if pause_in_spawn {
-                            t_entered.wait();
-                            t_release.wait();
-                        }
-                        Ok(HeldCore::new(true).0)
-                    },
-                    |_| Ok(TrackedJob(Arc::new(AtomicBool::new(false)))),
-                    |_, _| Ok(()),
-                    |_| Ok(()),
-                )
-            });
-
-            entered.wait();
-            let mut second_verified = false;
-            let mut second_spawned = false;
-            let second = start_managed_core(
-                &manager,
-                SESSION_B.to_string(),
-                || {
-                    second_verified = true;
-                    Ok::<_, Error>(())
-                },
-                |()| {
-                    second_spawned = true;
-                    Ok(HeldCore::new(true).0)
-                },
-                |_| Ok(TrackedJob(Arc::new(AtomicBool::new(false)))),
-                |_, _| Ok(()),
-                |_| Ok(()),
-            );
-            assert!(matches!(second, Err(StartFailure::InProgress)));
-            assert!(!second_verified && !second_spawned);
-
-            release.wait();
-            assert_eq!(handle.join().unwrap().unwrap(), 42);
-            assert_eq!(running_session_of(&manager).as_deref(), Some(SESSION_A));
-        }
-    }
-
-    #[test]
-    fn stop_during_spawn_binds_job_skips_handover_and_retires_or_keeps_leftover() {
-        for exit_confirmed in [true, false] {
-            let manager = Arc::new(Mutex::new(CoreManager::<HeldCore, TrackedJob>::new()));
-            let entered_spawn = Arc::new(Barrier::new(2));
-            let release_spawn = Arc::new(Barrier::new(2));
-            let (core, exited, kills) = HeldCore::new(exit_confirmed);
-            let job_bound = Arc::new(AtomicBool::new(false));
-            let job_dropped = Arc::new(AtomicBool::new(false));
-            let watched = Arc::new(AtomicBool::new(false));
-            let delivered = Arc::new(AtomicBool::new(false));
-
-            let t_manager = manager.clone();
-            let t_entered = entered_spawn.clone();
-            let t_release = release_spawn.clone();
-            let t_bound = job_bound.clone();
-            let t_dropped = job_dropped.clone();
-            let t_watched = watched.clone();
-            let t_delivered = delivered.clone();
-            let handle = thread::spawn(move || {
-                start_managed_core(
-                    &t_manager,
-                    SESSION_A.to_string(),
-                    || Ok::<_, Error>(()),
-                    |()| {
-                        t_entered.wait();
-                        t_release.wait();
-                        Ok(core)
-                    },
-                    |_| {
-                        t_bound.store(true, Ordering::SeqCst);
-                        Ok(TrackedJob(t_dropped.clone()))
-                    },
-                    |_, _| {
-                        t_watched.store(true, Ordering::SeqCst);
-                        Ok(())
-                    },
-                    |_| {
-                        t_delivered.store(true, Ordering::SeqCst);
-                        Ok(())
-                    },
-                )
-            });
-
-            entered_spawn.wait();
-            assert!(stop_managed_core(&manager, SESSION_A).is_err());
-            let busy = start_managed_core(
-                &manager,
-                SESSION_B.to_string(),
-                || Ok::<_, Error>(()),
-                |()| Ok(HeldCore::new(true).0),
-                |_| Ok(TrackedJob(Arc::new(AtomicBool::new(false)))),
-                |_, _| Ok(()),
-                |_| Ok(()),
-            );
-            assert!(matches!(busy, Err(StartFailure::InProgress)));
-
-            release_spawn.wait();
-            let result = handle.join().unwrap();
-            assert!(job_bound.load(Ordering::SeqCst));
-            assert!(!watched.load(Ordering::SeqCst));
-            assert!(!delivered.load(Ordering::SeqCst));
-            assert!(kills.load(Ordering::SeqCst) >= 1);
-
-            if exit_confirmed {
-                assert!(matches!(result, Err(StartFailure::Cancelled)));
-                assert!(is_idle_of(&manager));
-                assert!(job_dropped.load(Ordering::SeqCst));
-            } else {
-                assert!(matches!(result, Err(StartFailure::Release(_))));
-                assert_eq!(running_session_of(&manager).as_deref(), Some(SESSION_A));
-                assert!(!job_dropped.load(Ordering::SeqCst));
-
-                exited.store(true, Ordering::SeqCst);
-                assert_eq!(
-                    stop_managed_core(&manager, SESSION_A).unwrap(),
-                    StopDecision::Stop
-                );
-                assert!(is_idle_of(&manager));
-                assert!(job_dropped.load(Ordering::SeqCst));
-            }
-        }
-    }
-
-    #[test]
-    fn verify_completion_after_cancellation_reports_cancelled_and_preserves_newer_core() {
-        for verify_succeeds in [true, false] {
-            let manager = Arc::new(Mutex::new(CoreManager::<HeldCore, TrackedJob>::new()));
-            let entered = Arc::new(Barrier::new(2));
-            let release = Arc::new(Barrier::new(2));
-            let spawns = Arc::new(AtomicUsize::new(0));
-
-            let t_manager = manager.clone();
-            let t_entered = entered.clone();
-            let t_release = release.clone();
-            let t_spawns = spawns.clone();
-            let handle = thread::spawn(move || {
-                start_managed_core(
-                    &t_manager,
-                    SESSION_A.to_string(),
-                    || {
-                        t_entered.wait();
-                        t_release.wait();
-                        if verify_succeeds {
-                            Ok(())
-                        } else {
-                            Err(Error::other("verify failed"))
-                        }
-                    },
-                    |()| {
-                        t_spawns.fetch_add(1, Ordering::SeqCst);
-                        Ok(HeldCore::new(true).0)
-                    },
-                    |_| Ok(TrackedJob(Arc::new(AtomicBool::new(false)))),
-                    |_, _| Ok(()),
-                    |_| Ok(()),
-                )
-            });
-
-            entered.wait();
-            assert_eq!(
-                stop_managed_core(&manager, SESSION_A).unwrap(),
-                StopDecision::NotRunning
-            );
-            assert!(start_managed_core(
-                &manager,
-                SESSION_B.to_string(),
-                || Ok::<_, Error>(()),
-                |()| Ok(HeldCore::new(true).0),
-                |_| Ok(TrackedJob(Arc::new(AtomicBool::new(false)))),
-                |_, _| Ok(()),
-                |_| Ok(()),
-            )
-            .is_ok());
-
-            release.wait();
-            assert!(matches!(
-                handle.join().unwrap(),
-                Err(StartFailure::Cancelled)
-            ));
-            assert_eq!(spawns.load(Ordering::SeqCst), 0);
-            assert_eq!(running_session_of(&manager).as_deref(), Some(SESSION_B));
-        }
-    }
-
-    #[test]
-    fn shutdown_preserves_in_flight_and_unconfirmed_ownership_and_rejects_new_starts() {
-        // Case 1: shutdown during verify cancels before spawn and blocks new starts.
-        let manager = Arc::new(Mutex::new(CoreManager::<HeldCore, TrackedJob>::new()));
-        let entered = Arc::new(Barrier::new(2));
-        let release = Arc::new(Barrier::new(2));
-        let spawns = Arc::new(AtomicUsize::new(0));
-        let t_manager = manager.clone();
-        let t_entered = entered.clone();
-        let t_release = release.clone();
-        let t_spawns = spawns.clone();
-        let handle = thread::spawn(move || {
-            start_managed_core(
-                &t_manager,
-                SESSION_A.to_string(),
-                || {
-                    t_entered.wait();
-                    t_release.wait();
-                    Ok::<_, Error>(())
-                },
-                |()| {
-                    t_spawns.fetch_add(1, Ordering::SeqCst);
-                    Ok(HeldCore::new(true).0)
-                },
-                |_| Ok(TrackedJob(Arc::new(AtomicBool::new(false)))),
-                |_, _| Ok(()),
-                |_| Ok(()),
-            )
-        });
-        entered.wait();
-        shutdown_managed_core(&manager).unwrap();
-        release.wait();
-        assert!(matches!(
-            handle.join().unwrap(),
-            Err(StartFailure::Cancelled)
-        ));
-        assert_eq!(spawns.load(Ordering::SeqCst), 0);
-        let rejected = start_managed_core(
+        start_managed_core(
             &manager,
-            SESSION_B.to_string(),
-            || Ok::<_, Error>(()),
-            |()| Ok(HeldCore::new(true).0),
-            |_| Ok(TrackedJob(Arc::new(AtomicBool::new(false)))),
+            SESSION_A.to_string(),
+            || Ok(()),
+            |()| Ok(core),
+            |_| Ok(TrackedJob(job_dropped.clone())),
             |_, _| Ok(()),
             |_| Ok(()),
-        );
-        assert!(matches!(rejected, Err(StartFailure::Cancelled)));
+        )
+        .unwrap();
 
-        // Case 2: spawn has returned but commit has not taken the lock when shutdown runs;
-        // unconfirmed exit keeps ownership and subsequent stop does not return NotRunning.
-        let manager = Arc::new(Mutex::new(CoreManager::<HeldCore, TrackedJob>::new()));
-        let entered_spawn = Arc::new(Barrier::new(2));
-        let release_spawn = Arc::new(Barrier::new(2));
-        let (core, exited, kills) = HeldCore::new(false);
-        let job_bound = Arc::new(AtomicBool::new(false));
-        let job_dropped = Arc::new(AtomicBool::new(false));
-        let delivered = Arc::new(AtomicBool::new(false));
-
-        let t_manager = manager.clone();
-        let t_entered = entered_spawn.clone();
-        let t_release = release_spawn.clone();
-        let t_bound = job_bound.clone();
-        let t_dropped = job_dropped.clone();
-        let t_delivered = delivered.clone();
-        let handle = thread::spawn(move || {
-            start_managed_core(
-                &t_manager,
-                SESSION_A.to_string(),
-                || Ok::<_, Error>(()),
-                |()| {
-                    t_entered.wait();
-                    t_release.wait();
-                    Ok(core)
-                },
-                |_| {
-                    t_bound.store(true, Ordering::SeqCst);
-                    Ok(TrackedJob(t_dropped.clone()))
-                },
-                |_, _| Ok(()),
-                |_| {
-                    t_delivered.store(true, Ordering::SeqCst);
-                    Ok(())
-                },
-            )
-        });
-        entered_spawn.wait();
-        shutdown_managed_core(&manager).unwrap();
-        assert!(stop_managed_core(&manager, SESSION_A).is_err());
-
-        release_spawn.wait();
-        assert!(matches!(
-            handle.join().unwrap(),
-            Err(StartFailure::Release(_))
-        ));
-        assert!(job_bound.load(Ordering::SeqCst));
-        assert!(!delivered.load(Ordering::SeqCst));
-        assert!(kills.load(Ordering::SeqCst) >= 1);
-        assert_eq!(running_session_of(&manager).as_deref(), Some(SESSION_A));
+        assert!(shutdown_managed_core(&manager).is_err());
+        assert_eq!(kills.load(Ordering::SeqCst), 1);
+        assert_eq!(running_session(&manager).as_deref(), Some(SESSION_A));
         assert!(!job_dropped.load(Ordering::SeqCst));
 
-        assert!(stop_managed_core(&manager, SESSION_A).is_err());
         exited.store(true, Ordering::SeqCst);
         assert_eq!(
             stop_managed_core(&manager, SESSION_A).unwrap(),
             StopDecision::Stop
         );
-        assert!(is_idle_of(&manager));
+        assert!(is_idle(&manager));
         assert!(job_dropped.load(Ordering::SeqCst));
+
+        let rejected = start_managed_core(
+            &manager,
+            SESSION_B.to_string(),
+            || -> Result<(), Error> { panic!("shutdown must reject start before verification") },
+            |()| panic!("shutdown must prevent spawn"),
+            |_| unreachable!(),
+            |_, _| unreachable!(),
+            |_| unreachable!(),
+        );
+        assert!(matches!(rejected, Err(StartFailure::Release(_))));
+        assert!(is_idle(&manager));
     }
 
     #[test]
@@ -1525,7 +831,7 @@ mod tests {
         );
         assert!(matches!(result, Err(StartFailure::Verification(_))));
         assert!(old_killed_before_verify);
-        assert!(is_idle_of(&manager));
+        assert!(is_idle(&manager));
     }
 
     #[test]
@@ -1584,7 +890,7 @@ mod tests {
         assert!(matches!(started, Err(StartFailure::Confine(_))));
         assert!(job_dropped.load(Ordering::SeqCst));
         assert!(kills.load(Ordering::SeqCst) >= 1);
-        assert_eq!(running_session_of(&manager).as_deref(), Some(SESSION_A));
+        assert_eq!(running_session(&manager).as_deref(), Some(SESSION_A));
         assert_eq!(
             stop_managed_core(&manager, SESSION_B).unwrap(),
             StopDecision::SessionMismatch
@@ -1595,55 +901,7 @@ mod tests {
             stop_managed_core(&manager, SESSION_A).unwrap(),
             StopDecision::Stop
         );
-        assert!(is_idle_of(&manager));
-    }
-
-    #[test]
-    fn unwind_after_spawn_retires_child_and_keeps_unconfirmed_leftover() {
-        struct CountedJob(Arc<AtomicUsize>);
-        impl Drop for CountedJob {
-            fn drop(&mut self) {
-                self.0.fetch_sub(1, Ordering::SeqCst);
-            }
-        }
-
-        let manager = Arc::new(Mutex::new(CoreManager::<HeldCore, CountedJob>::new()));
-        let (core, exited, kills) = HeldCore::new(false);
-        let live_jobs = Arc::new(AtomicUsize::new(0));
-
-        let m = manager.clone();
-        let j = live_jobs.clone();
-        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
-            let _ = start_managed_core(
-                &m,
-                SESSION_A.to_string(),
-                || Ok(()),
-                |()| Ok(core),
-                |_| {
-                    j.fetch_add(1, Ordering::SeqCst);
-                    Ok(CountedJob(j.clone()))
-                },
-                |_, _| panic!("simulated unwind during watch"),
-                |_| Ok(()),
-            );
-        }));
-
-        assert!(panicked.is_err());
-        assert!(kills.load(Ordering::SeqCst) >= 1);
-        assert_eq!(running_session_of(&manager).as_deref(), Some(SESSION_A));
-        assert_eq!(
-            live_jobs.load(Ordering::SeqCst),
-            1,
-            "unconfirmed leftover retained on unwind must hold a bound Job"
-        );
-
-        exited.store(true, Ordering::SeqCst);
-        assert_eq!(
-            stop_managed_core(&manager, SESSION_A).unwrap(),
-            StopDecision::Stop
-        );
-        assert!(is_idle_of(&manager));
-        assert_eq!(live_jobs.load(Ordering::SeqCst), 0);
+        assert!(is_idle(&manager));
     }
 
     #[cfg(unix)]
@@ -1671,7 +929,7 @@ mod tests {
             panic!("closed stdin pipe must fail confinement");
         };
         assert_eq!(error.kind(), ErrorKind::BrokenPipe);
-        assert!(is_idle_of(&manager));
+        assert!(is_idle(&manager));
         assert!(!is_pid_alive(pid.unwrap()));
     }
 
@@ -1704,14 +962,14 @@ mod tests {
             panic!("closed stdin pipe must fail confinement");
         };
         assert_eq!(error.kind(), ErrorKind::BrokenPipe);
-        assert_eq!(running_session_of(&manager).as_deref(), Some(SESSION_A));
+        assert_eq!(running_session(&manager).as_deref(), Some(SESSION_A));
 
         allow_exit.store(true, Ordering::SeqCst);
         assert_eq!(
             stop_managed_core(&manager, SESSION_A).unwrap(),
             StopDecision::Stop
         );
-        assert!(is_idle_of(&manager));
+        assert!(is_idle(&manager));
         assert!(!is_pid_alive(pid.unwrap()));
     }
 
@@ -1737,7 +995,7 @@ mod tests {
         );
 
         assert!(matches!(started, Err(StartFailure::Confine(_))));
-        assert!(is_idle_of(&manager));
+        assert!(is_idle(&manager));
         assert!(
             !is_pid_alive(pid.unwrap()),
             "a Core without its session must have been reaped"
@@ -1895,14 +1153,13 @@ mod tests {
     #[test]
     fn terminate_confirms_the_exit_of_a_running_core() {
         let manager = Mutex::new(CoreManager::new());
-        lock_surviving_poison(&manager).slot =
-            CoreSlot::Running(managed(SESSION_A, spawn_running_core()));
+        lock_surviving_poison(&manager).slot = Some(managed(SESSION_A, spawn_running_core()));
 
         assert_eq!(
             stop_managed_core(&manager, SESSION_A).unwrap(),
             StopDecision::Stop
         );
-        assert!(is_idle_of(&manager));
+        assert!(is_idle(&manager));
         assert_eq!(
             stop_managed_core(&manager, SESSION_A).unwrap(),
             StopDecision::NotRunning

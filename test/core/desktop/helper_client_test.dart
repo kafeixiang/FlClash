@@ -511,94 +511,12 @@ void main() {
     },
   );
 
-  test(
-    'Helper launcher skips stop on coreStartInProgress and startCancelled',
-    () async {
-      for (final code in ['coreStartInProgress', 'startCancelled']) {
-        final requests = <RequestOptions>[];
-        final client = _client(
-          _ResponseAdapter((options) {
-            requests.add(options);
-            return _jsonResponse({
-              'code': code,
-              'message': 'conflict',
-            }, statusCode: HttpStatus.conflict);
-          }),
-        );
-        final launcher = HelperLauncher(client);
-
-        await expectLater(
-          launcher.start(sessionId: _sessionId, address: 'test-address'),
-          throwsA(
-            isA<HelperException>().having((error) => error.code, 'code', code),
-          ),
-        );
-
-        expect(requests.map((request) => request.path), [endsWith('/start')]);
-      }
-    },
-  );
-
-  test(
-    'concurrent Helper start with the same session does not stop the winner',
-    () async {
-      final winnerGate = Completer<void>();
-      var startRequests = 0;
-      var stopRequests = 0;
-      final dio = Dio()
-        ..httpClientAdapter = _AsyncResponseAdapter((options) async {
-          if (options.path.endsWith('/stop')) {
-            stopRequests++;
-            return _jsonResponse({'sessionId': _sessionId, 'stopped': true});
-          }
-          startRequests++;
-          if (startRequests == 1) {
-            await winnerGate.future;
-            return _jsonResponse({'sessionId': _sessionId, 'pid': 6456});
-          }
-          return _jsonResponse({
-            'code': 'coreStartInProgress',
-            'message': 'another Core start is already in progress',
-          }, statusCode: HttpStatus.conflict);
-        });
-      final client = HelperClient(
-        dio: dio,
-        baseUrl: 'http://127.0.0.1:47890',
-        expectedHelperPath: () => r'C:\Helper.exe',
-        readCoreSha256: () async => _coreSha256,
-      );
-      final launcher = HelperLauncher(client);
-
-      final first = launcher.start(
-        sessionId: _sessionId,
-        address: 'test-address',
-      );
-      await pumpEventQueue();
-      await expectLater(
-        launcher.start(sessionId: _sessionId, address: 'test-address'),
-        throwsA(
-          isA<HelperException>().having(
-            (error) => error.code,
-            'code',
-            'coreStartInProgress',
-          ),
-        ),
-      );
-      expect(stopRequests, 0);
-
-      winnerGate.complete();
-      final lease = await first;
-      expect(lease.pid, 6456);
-      expect(stopRequests, 0);
-    },
-  );
-
   test('Helper launcher skips leftover only when compensation stop is actively '
       'refused', () async {
     for (final stopFailure in [
       (RequestOptions options) => _jsonResponse({
         'code': 'coreStopFailed',
-        'message': 'Core start is in progress; cancellation requested',
+        'message': 'Core did not exit after termination',
       }, statusCode: HttpStatus.internalServerError),
       (RequestOptions options) => throw DioException(
         requestOptions: options,
