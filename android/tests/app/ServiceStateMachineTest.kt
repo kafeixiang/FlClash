@@ -321,9 +321,9 @@ private class FakeHost(
         }
     }
 
-    override fun notifyStopped(request: RunRequest, failure: StartFailure?) {
-        val deliver = {
-            machine.deliverStopped(request) {
+    override fun notifyStopped(failure: StartFailure?, stillCurrent: () -> Boolean) {
+        val deliver: () -> Unit = {
+            if (stillCurrent()) {
                 stopFailures += failure
                 deliveredStops += commandRevision to failure
             }

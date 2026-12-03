@@ -101,7 +101,7 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
         val stopped = transitionLock.withLock {
             if (runner.runtime == null) settleStopped(token) else null
         }
-        stopped?.let { host.notifyStopped(it) }
+        stopped?.let { notifyStopped(it) }
     }
 
     suspend fun handleStartAction() {
@@ -121,7 +121,8 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
             return
         }
         host.showToast(sharedState.stopTip)
-        launchStop(createRequest(running = false), report = true).await()
+        val request = createRequest(running = false)
+        if (launchStop(request).await()) notifyStopped(request)
     }
 
     suspend fun handleBroadcast(action: BroadcastAction, extra: (String) -> Long?) = when (action) {
@@ -141,7 +142,7 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
         }
         if (stopped != null) {
             host.showToast(sharedState.stopTip)
-            host.notifyStopped(stopped)
+            notifyStopped(stopped)
         }
     }
 
@@ -172,10 +173,8 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
     fun requestStop(onClaim: () -> Unit = {}): Deferred<Boolean> =
         launchStop(createRequest(running = false, onClaim = onClaim))
 
-    private fun launchStop(request: RunRequest, report: Boolean = false): Deferred<Boolean> =
-        host.scope.async {
-            stop(request).also { if (it && report) host.notifyStopped(request) }
-        }
+    private fun launchStop(request: RunRequest): Deferred<Boolean> =
+        host.scope.async { stop(request) }
 
     fun applySharedState(state: SharedState) = synchronized(sharedStateLock) {
         val next = state.copy(setupParams = state.setupParams ?: synced?.setupParams)
@@ -299,7 +298,7 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
         val stopped = settleStopped(request)
         reconcileStopped()
         if (stopped == null) return StartOutcome.SUPERSEDED
-        host.notifyStopped(stopped, failure)
+        notifyStopped(stopped, failure)
         return StartOutcome.FAILED
     }
 
@@ -435,8 +434,8 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
         stopped
     }
 
-    fun deliverStopped(request: RunRequest, send: () -> Unit) {
-        if (isCurrent(request)) send()
+    private fun notifyStopped(stopped: RunRequest, failure: StartFailure? = null) {
+        host.notifyStopped(failure) { isCurrent(stopped) }
     }
 
     private fun isCurrent(request: RunRequest): Boolean = arbiter.isCurrent(request)

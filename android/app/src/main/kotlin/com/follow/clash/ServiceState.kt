@@ -42,8 +42,5 @@ object ServiceState {
 
     fun applySharedState(state: SharedState) = machine.applySharedState(state)
 
-    internal fun deliverStopped(request: RunRequest, send: () -> Unit) =
-        machine.deliverStopped(request, send)
-
     internal suspend fun handleServiceLost(token: RunRequest) = machine.handleServiceLost(token)
 }

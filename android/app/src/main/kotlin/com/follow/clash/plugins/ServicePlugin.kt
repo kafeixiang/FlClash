@@ -1,6 +1,5 @@
 package com.follow.clash.plugins
 
-import com.follow.clash.RunRequest
 import com.follow.clash.ServiceController
 import com.follow.clash.ServiceState
 import com.follow.clash.StartFailure
@@ -159,19 +158,23 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             return
         }
         val revision = call.argument<Int>("revision")
-        val settled = request(options) { commandRevision = revision ?: commandRevision }
+        val settled = request(options) { recordCommand(revision) }
         scope.launch { result.success(settled.await()?.let(gson::toJson)) }
     }
 
     private fun stop(call: MethodCall, result: MethodChannel.Result) {
         val revision = call.argument<Int>("revision")
-        ServiceState.requestStop { commandRevision = revision ?: commandRevision }
+        ServiceState.requestStop { recordCommand(revision) }
         result.success(null)
     }
 
-    internal fun notifyStopped(request: RunRequest, failure: StartFailure?) {
+    private fun recordCommand(revision: Int?) {
+        commandRevision = revision ?: commandRevision
+    }
+
+    internal fun notifyStopped(failure: StartFailure?, stillCurrent: () -> Boolean) {
         scope.launch(Dispatchers.Main) {
-            ServiceState.deliverStopped(request) {
+            if (stillCurrent()) {
                 channel.invokeMethod(
                     "stopped",
                     mapOf("revision" to commandRevision, "failure" to failure?.code),
