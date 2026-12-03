@@ -1309,6 +1309,34 @@ void main() {
       },
     );
 
+    test('an old stopped report cannot take the running restart', () async {
+      final setup = container.read(setupActionProvider.notifier);
+      await setup.setRunning(true);
+
+      final sent = Completer<MethodCall>();
+      final reply = Completer<Object?>();
+      messenger.setMockMethodCallHandler(serviceChannel, (call) async {
+        commands.add(call);
+        if (call.method != 'restart') return null;
+        sent.complete(call);
+        return reply.future;
+      });
+      final restarting = setup.restartVpn();
+      await sent.future;
+      expect([revisionOf(0), revisionOf(1)], [1, 2]);
+
+      await reportStopped(1, failure: 'vpn_permission');
+      final running = defaultVpnOptions.copyWith(port: 7999);
+      reply.complete(runReply(json.encode(running)));
+      await restarting;
+
+      expect(adoptions, [false]);
+      expect(adoptedFailures, isEmpty);
+      expect(methods(), ['start', 'restart']);
+      expect(container.read(isStartProvider), isTrue);
+      expect(container.read(runningVpnOptionsProvider), running);
+    });
+
     // Barrier: the first start is sent and its reply is on the way when the second reads its options.
     test(
       'a run the service confirmed stays shown when a later start fails before it is sent',

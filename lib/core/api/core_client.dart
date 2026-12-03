@@ -79,6 +79,8 @@ class _Pending {
   _Pending(this.decode);
 }
 
+typedef _FrameWriter = void Function(List<int>);
+
 typedef _Opened<S> = ({int sub, S? snapshot});
 
 /// One JSON-RPC session with a Core: ids, hello, timeouts that cancel,
@@ -181,15 +183,29 @@ final class CoreClient {
     Duration? timeout,
     int? generation,
   }) async {
+    final write = generation == null ? null : _targetedWriter(generation);
     final wait = timeout ?? _defaultTimeout;
     await ready(wait < connectTimeout ? wait : connectTimeout);
-    return _begin<T>(
-      method,
-      params,
-      decode,
-      wait,
-      generation: generation,
-    ).result;
+    return _begin<T>(method, params, decode, wait, write: write).result;
+  }
+
+  _FrameWriter _targetedWriter(int generation) {
+    final channel = _channel;
+    if (channel is! TargetedFrameChannel) {
+      throw ArgumentError.value(
+        generation,
+        'generation',
+        'Channel is not targeted',
+      );
+    }
+    return (frame) {
+      if (!channel.sendTo(frame, generation)) {
+        throw _unavailable(
+          'Core connection $generation was replaced',
+          'session_superseded',
+        );
+      }
+    };
   }
 
   /// Reads a stream's snapshot and unsubscribes at once.
@@ -246,7 +262,7 @@ final class CoreClient {
     Object? params,
     Decoder<T> decode,
     Duration timeout, {
-    int? generation,
+    _FrameWriter? write,
   }) {
     if (_closed) {
       return (
@@ -289,7 +305,7 @@ final class CoreClient {
         {'jsonrpc': '2.0', 'id': id, 'method': method, 'params': ?params},
         isWanted: () => _pending.containsKey(id),
         failed: failed,
-        generation: generation,
+        write: write,
       );
     } catch (error) {
       failed(error);
@@ -301,14 +317,13 @@ final class CoreClient {
   }
 
   /// Messages go out in the order sent: one after a large message waits for it.
-  /// With [generation], one the connection has moved past by then fails unsent.
   /// One above the session's limit fails unsent: the Core would skip it and
   /// answer with no id to settle.
   void _send(
     Map<String, Object?> message, {
     bool Function()? isWanted,
     void Function(Object error)? failed,
-    int? generation,
+    _FrameWriter? write,
   }) {
     void deliver(List<int> frame) {
       final limit = _session?.maxMessage;
@@ -320,17 +335,7 @@ final class CoreClient {
               '$limit the Core takes',
         );
       }
-      if (generation == null) {
-        _channel.send(frame);
-      } else if (!(_channel as TargetedFrameChannel).sendTo(
-        frame,
-        generation,
-      )) {
-        throw _unavailable(
-          'Core connection $generation was replaced',
-          'session_superseded',
-        );
-      }
+      (write ?? _channel.send)(frame);
     }
 
     final queued = _sendTail;

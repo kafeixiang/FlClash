@@ -190,8 +190,8 @@ class CoreAction extends _$CoreAction {
     bool succeeded,
   ) async {
     _restart = null;
-    if (!succeeded) {
-      request._grants.forEach(setup._revokeTunGrant);
+    if (request._grant case final grant? when !succeeded) {
+      setup._revokeTunGrant(grant);
     }
     if (request._run case final run?) {
       await setup._endStart(run, succeeded);
@@ -203,13 +203,13 @@ enum _RestartStep { idle, reapply, fresh }
 
 final class CoreRestart {
   final _done = Completer<bool>();
-  final _grants = <TunGrant>[];
+  TunGrant? _grant;
   _RestartStep _pending = _RestartStep.fresh;
   _RunRequest? _run;
 
   CoreRestart._();
 
-  void _hold(TunGrant grant) => _grants.add(grant);
+  void _hold(TunGrant grant) => _grant = grant;
 
   void _ask(_RestartStep step) {
     if (_pending != _RestartStep.fresh) {

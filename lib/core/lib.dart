@@ -85,14 +85,19 @@ class CoreLib extends CoreBackend {
     return result;
   }
 
-  @override
-  Future<CoreLifecycleResult> start() {
+  Future<CoreLifecycleResult> _requestRun(
+    Future<CoreLifecycleResult> Function(int, Object) transition,
+  ) {
     if (_closed) {
       return Future.error(StateError('Core lifecycle is closed'));
     }
-    _sessionIntent ??= Object();
-    return _enqueue(_start);
+    final intent = _sessionIntent ??= Object();
+    return _enqueue((revision) => transition(revision, intent));
   }
+
+  @override
+  Future<CoreLifecycleResult> start() =>
+      _requestRun((revision, _) => _start(revision));
 
   Future<CoreLifecycleResult> _start(int revision) async {
     if (_connectedCompleter.isCompleted) {
@@ -159,19 +164,14 @@ class CoreLib extends CoreBackend {
   int get lifecycleRevision => _lifecycleRevision;
 
   @override
-  Future<CoreLifecycleResult> restart() {
-    if (_closed) {
-      return Future.error(StateError('Core lifecycle is closed'));
-    }
-    final intent = _sessionIntent ??= Object();
-    return _enqueue((revision) async {
-      await _stop(revision);
-      if (!identical(_sessionIntent, intent)) {
-        return _superseded(revision);
-      }
-      return _start(revision);
-    });
-  }
+  Future<CoreLifecycleResult> restart() =>
+      _requestRun((revision, intent) async {
+        await _stop(revision);
+        if (!identical(_sessionIntent, intent)) {
+          return _superseded(revision);
+        }
+        return _start(revision);
+      });
 
   @override
   Future<CoreLifecycleResult> stop() {
