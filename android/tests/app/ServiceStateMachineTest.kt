@@ -7,6 +7,7 @@ import com.follow.clash.common.RunTicket
 import com.follow.clash.common.extras
 import com.follow.clash.models.RunObservation
 import com.follow.clash.models.SharedState
+import com.follow.clash.plugins.ServiceChannel
 import com.follow.clash.plugins.VpnConsent
 import com.follow.clash.plugins.VpnPreparation
 import com.follow.clash.service.ManagedRuns
@@ -18,22 +19,31 @@ import com.follow.clash.service.models.NotificationParams
 import com.follow.clash.service.models.VpnOptions
 import com.google.gson.Gson
 import com.google.gson.JsonParser
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.StandardMethodCodec
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.nio.ByteBuffer
 import java.util.WeakHashMap
+import kotlin.coroutines.CoroutineContext
 
 private fun vpnOptions(enable: Boolean = true) = VpnOptions(
     enable = enable,
@@ -233,6 +243,48 @@ private class FakeSystem(private val service: FakeService) : ServiceSystem {
     }
 }
 
+private class QueuedMain : CoroutineDispatcher() {
+    private val queue = ArrayDeque<Runnable>()
+    val pending get() = queue.size
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        queue.addLast(block)
+    }
+
+    fun drain() {
+        while (queue.isNotEmpty()) queue.removeFirst().run()
+    }
+}
+
+private class ServiceWire : BinaryMessenger {
+    private val codec = StandardMethodCodec.INSTANCE
+    private var handler: BinaryMessenger.BinaryMessageHandler? = null
+    val outbound = mutableListOf<MethodCall>()
+
+    fun call(method: String, arguments: Any?): CompletableDeferred<Any?> {
+        val reply = CompletableDeferred<Any?>()
+        val message = codec.encodeMethodCall(MethodCall(method, arguments)).flip()
+        requireNotNull(handler).onMessage(message) { envelope ->
+            reply.complete(codec.decodeEnvelope(requireNotNull(envelope).flip()))
+        }
+        return reply
+    }
+
+    override fun setMessageHandler(channel: String, handler: BinaryMessenger.BinaryMessageHandler?) {
+        assertEquals(ServiceChannel.NAME, channel)
+        this.handler = handler
+    }
+
+    override fun send(channel: String, message: ByteBuffer?) {
+        send(channel, message, null)
+    }
+
+    override fun send(channel: String, message: ByteBuffer?, callback: BinaryMessenger.BinaryReply?) {
+        assertEquals(ServiceChannel.NAME, channel)
+        outbound += codec.decodeMethodCall(requireNotNull(message).flip())
+    }
+}
+
 private class FakeHost(
     override val scope: CoroutineScope,
     generation: Long = 1L,
@@ -257,6 +309,7 @@ private class FakeHost(
     val deliveredStops = mutableListOf<Pair<Int, StartFailure?>>()
     var commandRevision = 0
     var deferStopDelivery = false
+    var stopDelivery: ((StartFailure?, () -> Boolean) -> Unit)? = null
     private val mainQueue = ArrayDeque<() -> Unit>()
     var lastInitParams: String? = null
     var lastSetupParams: String? = null
@@ -322,6 +375,10 @@ private class FakeHost(
     }
 
     override fun notifyStopped(failure: StartFailure?, stillCurrent: () -> Boolean) {
+        stopDelivery?.let {
+            it(failure, stillCurrent)
+            return
+        }
         val deliver: () -> Unit = {
             if (stillCurrent()) {
                 stopFailures += failure
@@ -1261,18 +1318,40 @@ class ServiceStateMachineTest {
     }
 
     @Test
-    fun `a native start uses the latest full sync`() = runTest {
+    fun `syncState applies full and patched snapshots before the handler returns`() = runTest {
         val host = FakeHost(backgroundScope)
-        val machine = host.machine
-        machine.sync(configuredState(enable = true).copy(currentProfileName = "A"))
-        machine.sync(configuredState(enable = false).copy(currentProfileName = "B", mitm = true))
+        val wire = ServiceWire()
+        ServiceChannel(wire, host.machine, backgroundScope) { _, result -> result.notImplemented() }
+        val gson = Gson()
+        val full = configuredState().copy(
+            currentProfileName = "A",
+            setupParams = JsonParser.parseString("""{"selected-map":{"G":"Flutter"}}""").asJsonObject,
+        )
+        val patch = SharedState(vpnOptions = vpnOptions(enable = false), currentProfileName = "B", mitm = true)
+        host.storedSharedState = configuredState().copy(
+            setupParams = JsonParser.parseString("""{"selected-map":{"G":"Disk"}}""").asJsonObject,
+        )
 
-        machine.handleStartAction()
+        val first = wire.call("syncState", gson.toJson(full))
+        assertEquals("A", host.notificationParams.lastOrNull()?.title)
+        assertTrue(first.isCompleted)
+        assertEquals("", first.await())
+
+        val second = wire.call("syncState", gson.toJson(patch))
+        assertEquals("B", host.notificationParams.last().title)
+        assertTrue(host.mitm.last())
+        assertTrue(second.isCompleted)
+        assertEquals("", second.await())
+
+        val invalid = wire.call("syncState", "{")
+        assertTrue(invalid.isCompleted)
+        assertEquals("Invalid shared state", invalid.await())
+        host.machine.handleStartAction()
 
         assertEquals(false, host.service.lastOptions?.enable)
+        assertTrue(host.lastSetupParams!!.contains("Flutter"))
         assertEquals("B", host.notificationParams.last().title)
-        assertEquals(true, host.mitm.last())
-        assertEquals(RunState.STARTED, machine.runState.value)
+        assertEquals(RunState.STARTED, host.machine.runState.value)
     }
 
     @Test
@@ -1639,23 +1718,37 @@ class ServiceStateMachineTest {
     }
 
     @Test
-    fun `a queued stop from a failed start does not stop a newer running command`() = runTest {
+    fun `a stopped report queued for start 1 cannot be sent under restart 2`() = runTest {
         val host = FakeHost(backgroundScope)
-        val machine = host.machine
-        host.deferStopDelivery = true
-        host.vpnPermissionGranted = false
-        machine.sync(configuredState())
+        val wire = ServiceWire()
+        val channel = ServiceChannel(wire, host.machine, backgroundScope) { _, result -> result.notImplemented() }
+        host.stopDelivery = channel::notifyStopped
+        val main = QueuedMain()
+        Dispatchers.setMain(main)
+        try {
+            val options = Gson().toJson(vpnOptions())
+            host.vpnPermissionGranted = false
+            assertNull(wire.call("start", mapOf("revision" to 1, "options" to options)).await())
+            assertEquals(1, main.pending)
 
-        assertNull(machine.requestStart(vpnOptions()) { host.commandRevision = 1 }.await())
-        host.vpnPermissionGranted = true
-        val run = machine.requestStart(vpnOptions()) { host.commandRevision = 2 }.await()
+            host.vpnPermissionGranted = true
+            val run = wire.call("restart", mapOf("revision" to 2, "options" to options)).await()
+            assertTrue(run is String)
+            main.drain()
 
-        host.drainMainQueue()
+            val reports = wire.outbound.map { it.method to it.argument<Int>("revision") }
+            assertEquals(emptyList<Pair<String, Int?>>(), reports)
+            assertEquals(RunState.STARTED, host.machine.runState.value)
+            assertEquals(1, host.service.tunnelsHeld)
 
-        assertEquals(emptyList<Pair<Int, StartFailure?>>(), host.deliveredStops)
-        assertEquals(RunState.STARTED, machine.runState.value)
-        assertEquals(run?.startedAt, machine.awaitRunTime())
-        assertEquals(1, host.service.tunnelsHeld)
+            host.machine.handleStopAction()
+            main.drain()
+            val stopped = wire.outbound.single()
+            assertEquals("stopped", stopped.method)
+            assertEquals(2, stopped.argument<Int>("revision"))
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test

@@ -7,18 +7,13 @@ import com.follow.clash.common.Components
 import com.follow.clash.common.GlobalState
 import com.follow.clash.core.Core
 import com.follow.clash.core.NativeCore
-import com.follow.clash.models.RunObservation
-import com.follow.clash.models.SharedState
 import com.follow.clash.service.NetworkObserver
-import com.follow.clash.service.models.VpnOptions
-import com.google.gson.Gson
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -26,11 +21,9 @@ import kotlinx.coroutines.launch
 
 class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var messenger: BinaryMessenger
-    private lateinit var channel: MethodChannel
+    private lateinit var serviceChannel: ServiceChannel
     private lateinit var coreChannel: MethodChannel
     private lateinit var scope: CoroutineScope
-    private val gson = Gson()
-    private var commandRevision = 0
 
     @Volatile
     private var dartSession = 0L
@@ -43,8 +36,7 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 .onFailure { error -> GlobalState.log("Unable to load the Core: $error") }
         }
         messenger = binding.binaryMessenger
-        channel = MethodChannel(messenger, SERVICE_CHANNEL)
-        channel.setMethodCallHandler(this)
+        serviceChannel = ServiceChannel(messenger, ServiceState.machine, scope, this)
         // Serial: watchRoute keeps the latest intent by the order calls reach the Core.
         coreChannel = MethodChannel(
             messenger,
@@ -56,7 +48,7 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
-        channel.setMethodCallHandler(null)
+        serviceChannel.detach()
         coreChannel.setMethodCallHandler(null)
         scope.cancel()
         ServiceController.setEventListener(null)
@@ -68,11 +60,6 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             "init" -> initialize(call, result)
             "session" -> attachSession(call, result)
             "shutdown" -> shutdown(result)
-            "getRunTime" -> getRunTime(result)
-            "syncState" -> syncState(call, result)
-            "start" -> run(call, result, ServiceState::requestStart)
-            "restart" -> run(call, result, ServiceState::requestRestart)
-            "stop" -> stop(call, result)
             else -> result.notImplemented()
         }
     }
@@ -126,72 +113,17 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             .onFailure { error -> result.error("CORE_ERROR", error.message, null) }
     }
 
-    private fun getRunTime(result: MethodChannel.Result) {
-        scope.launch {
-            result.success(ServiceState.awaitRunTime())
-        }
-    }
-
-    private fun syncState(call: MethodCall, result: MethodChannel.Result) {
-        val state = runCatching {
-            gson.fromJson(call.arguments as? String, SharedState::class.java)
-        }.getOrNull()
-        if (state == null) {
-            result.success("Invalid shared state")
-            return
-        }
-        ServiceState.applySharedState(state)
-        result.success("")
-    }
-
-    // The options are parsed where the command arrives, so its request is claimed in call order.
-    private fun run(
-        call: MethodCall,
-        result: MethodChannel.Result,
-        request: (VpnOptions, () -> Unit) -> Deferred<RunObservation?>,
-    ) {
-        val options = runCatching {
-            gson.fromJson(call.argument<String>("options"), VpnOptions::class.java)
-        }.getOrNull()
-        if (options == null) {
-            result.error("INVALID_ARGUMENT", "A run command carries its options", null)
-            return
-        }
-        val revision = call.argument<Int>("revision")
-        val settled = request(options) { recordCommand(revision) }
-        scope.launch { result.success(settled.await()?.let(gson::toJson)) }
-    }
-
-    private fun stop(call: MethodCall, result: MethodChannel.Result) {
-        val revision = call.argument<Int>("revision")
-        ServiceState.requestStop { recordCommand(revision) }
-        result.success(null)
-    }
-
-    private fun recordCommand(revision: Int?) {
-        commandRevision = revision ?: commandRevision
-    }
-
-    internal fun notifyStopped(failure: StartFailure?, stillCurrent: () -> Boolean) {
-        scope.launch(Dispatchers.Main) {
-            if (stillCurrent()) {
-                channel.invokeMethod(
-                    "stopped",
-                    mapOf("revision" to commandRevision, "failure" to failure?.code),
-                )
-            }
-        }
-    }
+    internal fun notifyStopped(failure: StartFailure?, stillCurrent: () -> Boolean) =
+        serviceChannel.notifyStopped(failure, stillCurrent)
 
     private fun sendEvent(value: ByteArray) {
         val message = StandardMethodCodec.INSTANCE.encodeMethodCall(MethodCall("event", value))
         scope.launch(Dispatchers.Main) {
-            messenger.send(SERVICE_CHANNEL, message)
+            messenger.send(ServiceChannel.NAME, message)
         }
     }
 
     private companion object {
-        val SERVICE_CHANNEL = "${Components.PACKAGE_NAME}/service"
         val CORE_CHANNEL = "${Components.PACKAGE_NAME}/core"
         const val FRAMES_FFI = "ffi"
     }
