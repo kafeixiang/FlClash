@@ -164,6 +164,7 @@ each platform's glyph at the size it had on `main`:
 | --- | --- |
 | `assets/images/icon.png`, `assets/images/icon.ico`, `windows/runner/resources/app_icon.ico` | `#body` alone on a clear canvas, 98.2% of its height: Windows and Linux icons carry no plate |
 | macOS `Runner/AppIcon.icon` | `#plate-fill` and `#art` as two full-bleed layers with glass, specular and shadow off |
+| `site/icon.png`, the site's apple-touch icon | the same two layers flattened at 180 px: iOS rounds the corners and fills nothing in, so the image is opaque and square |
 | Android adaptive layers | `ic_launcher_plate` full bleed, `ic_launcher_art` inset so the glyph is 45.69 of 108 dp |
 | Android monochrome layer | the glyph paths at the same 45.69 dp |
 | Android TV foreground and TV launcher rasters | full bleed, glyph 70.12 of 108 dp |
@@ -509,7 +510,7 @@ gh release upload "v$v" -R concord-net/FlClash \
 ### Website
 
 `site/` is the GitHub Pages site: a static page that renders `CHANGELOG.md` and the download links in the browser, and
-works as is for local previews. `tool/build_site.sh [dir]` assembles it with the preview images, the app icon,
+works as is for local previews. `tool/build_site.sh [dir]` assembles it with the preview images, the favicon,
 `CHANGELOG.md` read at the latest release tag, and a `release.json` of asset names, sizes and digests fetched through
 `gh`. Without `gh` access the page falls back to the newest version in `CHANGELOG.md` and lists the files without sizes.
 It then runs `tool/render_site.mjs` (Node), which writes the English page and a `zh/` copy for search engines: page

@@ -24,6 +24,7 @@ const _phoneGlyphDp = 45.69;
 const _tvGlyphDp = 70.12;
 const _playGlyphPx = 336.0;
 
+const _touchIconPx = 180.0;
 const _adaptiveDp = 108.0;
 const _adaptiveVisibleDp = 72.0;
 const _artPx = 720;
@@ -72,6 +73,15 @@ Future<void> main() async {
     }
 
     await _writeMacIcon(icon, out);
+    await out.png(
+      'site/icon.png',
+      icon.document(
+        _touchIconPx,
+        _touchIconPx,
+        '${icon.layer('plate-fill', _touchIconPx)}'
+        '${icon.layer('art', _touchIconPx)}',
+      ),
+    );
 
     await out.webp(
       '$_res/drawable-xxxhdpi/ic_launcher_plate.webp',
