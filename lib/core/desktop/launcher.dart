@@ -161,23 +161,20 @@ final class HelperLauncher implements CoreProcessLauncher {
           error.transport != HelperTransportOutcome.uncertain) {
         Error.throwWithStackTrace(error, stackTrace);
       }
+      final leftover = UnconfirmedHelperSession(
+        sessionId: sessionId,
+        client: client,
+      );
       try {
-        await client.stop(sessionId);
+        await leftover.stop(HelperClient.stopTimeout);
       } catch (releaseError) {
         commonPrint.log(
           'Failed to release the Helper session after a start failure: '
           '${compactError(releaseError)}',
           logLevel: LogLevel.warning,
         );
-        if (releaseError is HelperException &&
-            releaseError.transport == HelperTransportOutcome.refused) {
-          Error.throwWithStackTrace(error, stackTrace);
-        }
         throw UnconfirmedCoreLaunchException(
-          leftover: UnconfirmedHelperSession(
-            sessionId: sessionId,
-            client: client,
-          ),
+          leftover: leftover,
           cause: error,
           causeStackTrace: stackTrace,
         );
@@ -338,11 +335,12 @@ final class UnconfirmedHelperSession extends _HelperSessionCleanup {
 
   @override
   Future<bool> _confirmExitAfterStopError(HelperException error) async {
-    if (error.transport != HelperTransportOutcome.refused) {
+    if (error.transport != HelperTransportOutcome.refused &&
+        !(error.missingSystemdSocket && await system.isLinuxHelperStopped())) {
       return false;
     }
     commonPrint.log(
-      'Helper refused stop for an unconfirmed session; releasing leftover',
+      'Helper is unavailable; releasing the unconfirmed session',
       logLevel: LogLevel.warning,
     );
     return true;

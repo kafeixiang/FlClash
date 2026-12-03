@@ -757,6 +757,39 @@ void main() {
     timeout: const Timeout(Duration(seconds: 3)),
   );
 
+  test('readiness times out while waiting for a ping response', () async {
+    final adapter = _ResponseAdapter((_) => Completer<ResponseBody>().future);
+    final client = _client(adapter);
+
+    expect(
+      await client.readiness(
+        timeout: const Duration(milliseconds: 50),
+        logFailure: false,
+      ),
+      HelperReadiness.notReady,
+    );
+    expect(adapter.requestCount, 1);
+  }, timeout: const Timeout(Duration(seconds: 3)));
+
+  test('an expired readiness read does not send a late ping', () async {
+    final reading = Completer<String>();
+    final adapter = _ResponseAdapter(
+      (_) => throw StateError('ping should not be sent'),
+    );
+    final client = _client(adapter, readCoreSha256: () => reading.future);
+
+    expect(
+      await client.readiness(
+        timeout: const Duration(milliseconds: 50),
+        logFailure: false,
+      ),
+      HelperReadiness.notReady,
+    );
+    reading.complete(_coreSha256);
+    await pumpEventQueue();
+    expect(adapter.requestCount, 0);
+  }, timeout: const Timeout(Duration(seconds: 3)));
+
   test('the bundled manifest SHA is read only once across probes', () async {
     var reads = 0;
     final client = _client(
@@ -1021,7 +1054,7 @@ ResponseBody _jsonResponse(Map<String, Object?> body, {int statusCode = 200}) {
 }
 
 final class _ResponseAdapter implements HttpClientAdapter {
-  final ResponseBody Function(RequestOptions options) response;
+  final FutureOr<ResponseBody> Function(RequestOptions options) response;
   int requestCount = 0;
 
   _ResponseAdapter(this.response);

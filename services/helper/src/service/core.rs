@@ -31,7 +31,6 @@ const CORE_EXIT_POLL_INTERVAL: Duration = Duration::from_millis(20);
 pub(super) static MANAGED_CORE: Mutex<CoreManager> = Mutex::new(CoreManager::new());
 
 pub(super) struct CoreManager<P = Child, J = CoreJob> {
-    next_op_id: u64,
     shutting_down: bool,
     slot: Option<ManagedCore<P, J>>,
 }
@@ -39,7 +38,6 @@ pub(super) struct CoreManager<P = Child, J = CoreJob> {
 impl<P, J> CoreManager<P, J> {
     pub(super) const fn new() -> Self {
         Self {
-            next_op_id: 1,
             shutting_down: false,
             slot: None,
         }
@@ -82,7 +80,6 @@ impl CoreProcess for Child {
 }
 
 pub(super) struct ManagedCore<P = Child, J = CoreJob> {
-    pub(super) op_id: u64,
     pub(super) session_id: String,
     pub(super) child: P,
     _job: Option<J>,
@@ -110,7 +107,7 @@ pub(super) fn start_managed_core<P: CoreProcess, J, V>(
     verify: impl FnOnce() -> Result<V, Error>,
     spawn: impl FnOnce(V) -> Result<P, Error>,
     bind: impl FnOnce(&mut P) -> Result<J, Error>,
-    watch: impl FnOnce(&mut P, u64) -> Result<(), Error>,
+    watch: impl FnOnce(&mut P) -> Result<(), Error>,
     deliver: impl FnOnce(&mut P) -> Result<(), Error>,
 ) -> Result<u32, StartFailure> {
     let mut guard = lock_surviving_poison(manager);
@@ -123,15 +120,12 @@ pub(super) fn start_managed_core<P: CoreProcess, J, V>(
     let verified = verify().map_err(StartFailure::Verification)?;
     let child = spawn(verified).map_err(StartFailure::Launch)?;
 
-    let op_id = guard.next_op_id;
-    guard.next_op_id += 1;
     let core = guard.slot.insert(ManagedCore {
-        op_id,
         session_id,
         child,
         _job: None,
     });
-    match prepare_core_with(&mut core.child, bind, |child| watch(child, op_id), deliver) {
+    match prepare_core_with(&mut core.child, bind, watch, deliver) {
         Ok(job) => {
             core._job = Some(job);
             Ok(core.child.id())
@@ -296,10 +290,11 @@ fn prepare_core_with<P, J>(
     Ok(job)
 }
 
-pub(super) fn watch_output(child: &mut Child, op_id: u64) -> Result<(), Error> {
+pub(super) fn watch_output(child: &mut Child) -> Result<(), Error> {
     let Some(stderr) = child.stderr.take() else {
         return Ok(());
     };
+    let pid = child.id();
     thread::Builder::new()
         .name("core-output".to_string())
         .spawn(move || {
@@ -309,7 +304,7 @@ pub(super) fn watch_output(child: &mut Child, op_id: u64) -> Result<(), Error> {
                     Err(_) => break,
                 }
             }
-            reap_exited_core(op_id);
+            reap_exited_core(pid);
         })?;
     Ok(())
 }
@@ -412,7 +407,7 @@ pub(super) fn probe_helper_path() -> Result<PathBuf, Error> {
 
 /// A Core whose app went away exits on its own, and stays a zombie until it is
 /// waited on; without this nothing waits before the next start or stop.
-pub(super) fn reap_exited_core(op_id: u64) {
+fn reap_exited_core(pid: u32) {
     let deadline = Instant::now() + CORE_EXIT_TIMEOUT;
     loop {
         {
@@ -420,7 +415,7 @@ pub(super) fn reap_exited_core(op_id: u64) {
             let Some(core) = &mut guard.slot else {
                 return;
             };
-            if core.op_id != op_id {
+            if core.child.id() != pid {
                 return;
             }
             match core.child.try_wait() {
@@ -514,25 +509,22 @@ pub(super) mod test_support {
     pub(in crate::service) fn managed(session_id: &str, child: Child) -> ManagedCore {
         let job = CoreJob::bind(&child).expect("bind CoreJob");
         ManagedCore {
-            op_id: 1,
             session_id: session_id.to_string(),
             child,
             _job: Some(job),
         }
     }
 
-    pub(in crate::service) fn install_core(session_id: &str, child: Child) -> u64 {
+    pub(in crate::service) fn install_core(session_id: &str, child: Child) -> u32 {
+        let pid = child.id();
         let mut guard = lock_surviving_poison(&MANAGED_CORE);
         guard.shutting_down = false;
-        let op_id = guard.next_op_id;
-        guard.next_op_id += 1;
-        let mut core = managed(session_id, child);
-        core.op_id = op_id;
-        guard.slot = Some(core);
-        op_id
+        retire_core(&mut guard.slot).unwrap();
+        guard.slot = Some(managed(session_id, child));
+        pid
     }
 
-    pub(in crate::service) fn adopt_core(session_id: &str) -> u64 {
+    pub(in crate::service) fn adopt_core(session_id: &str) -> u32 {
         install_core(session_id, spawn_running_core())
     }
 
@@ -698,7 +690,7 @@ mod tests {
                 Ok(child)
             },
             |_| Err(Error::other("no job")),
-            |_, _| Ok(()),
+            |_| Ok(()),
             |_| Ok(()),
         );
 
@@ -721,7 +713,7 @@ mod tests {
             || Ok::<_, Error>(()),
             |()| Ok(core),
             |_| Err(Error::other("no job")),
-            |_, _| unreachable!("watch must not run after bind fails"),
+            |_| unreachable!("watch must not run after bind fails"),
             |_| unreachable!("deliver must not run after bind fails"),
         );
         assert!(matches!(started, Err(StartFailure::Confine(_))));
@@ -745,7 +737,7 @@ mod tests {
                 Ok(HeldCore::new(true).0)
             },
             |_| Ok(TrackedJob(Arc::new(AtomicBool::new(false)))),
-            |_, _| Ok(()),
+            |_| Ok(()),
             |_| Ok(()),
         );
         assert!(matches!(restarted, Err(StartFailure::Release(_))));
@@ -770,7 +762,7 @@ mod tests {
             || Ok(()),
             |()| Ok(core),
             |_| Ok(TrackedJob(job_dropped.clone())),
-            |_, _| Ok(()),
+            |_| Ok(()),
             |_| Ok(()),
         )
         .unwrap();
@@ -794,7 +786,7 @@ mod tests {
             || -> Result<(), Error> { panic!("shutdown must reject start before verification") },
             |()| panic!("shutdown must prevent spawn"),
             |_| unreachable!(),
-            |_, _| unreachable!(),
+            |_| unreachable!(),
             |_| unreachable!(),
         );
         assert!(matches!(rejected, Err(StartFailure::Release(_))));
@@ -811,7 +803,7 @@ mod tests {
             || Ok::<_, Error>(()),
             |()| Ok(old),
             |_| Ok(TrackedJob(Arc::new(AtomicBool::new(false)))),
-            |_, _| Ok(()),
+            |_| Ok(()),
             |_| Ok(()),
         )
         .unwrap();
@@ -826,7 +818,7 @@ mod tests {
             },
             |()| unreachable!("verify failed"),
             |_| unreachable!(),
-            |_, _| unreachable!(),
+            |_| unreachable!(),
             |_| unreachable!(),
         );
         assert!(matches!(result, Err(StartFailure::Verification(_))));
@@ -853,7 +845,7 @@ mod tests {
                 o1.lock().unwrap().push("bind");
                 Ok(TrackedJob(dropped.clone()))
             },
-            |_, _| {
+            |_| {
                 o2.lock().unwrap().push("watch");
                 Ok(())
             },
@@ -883,7 +875,7 @@ mod tests {
             || Ok::<_, Error>(()),
             |()| Ok(core),
             |_| Ok(TrackedJob(dropped.clone())),
-            |_, _| Ok(()),
+            |_| Ok(()),
             |_| Err(Error::from(ErrorKind::BrokenPipe)),
         );
 
@@ -954,7 +946,7 @@ mod tests {
                 })
             },
             |held| CoreJob::bind(&held.child),
-            |held, op_id| watch_output(&mut held.child, op_id),
+            |held| watch_output(&mut held.child),
             |held| hand_over_session(&mut held.child, SESSION_A),
         );
 
@@ -1005,9 +997,9 @@ mod tests {
     #[test]
     fn a_core_that_exits_on_its_own_is_reaped() {
         let _state = lock_process_state();
-        let op_id = install_core(SESSION_A, spawn_placeholder_core());
+        let pid = install_core(SESSION_A, spawn_placeholder_core());
 
-        reap_exited_core(op_id);
+        reap_exited_core(pid);
 
         assert!(is_idle(&MANAGED_CORE));
     }
@@ -1015,18 +1007,18 @@ mod tests {
     #[test]
     fn reaping_leaves_a_running_or_newer_core_owned() {
         let _state = lock_process_state();
-        let first_op = install_core(SESSION_A, spawn_placeholder_core());
+        let first_pid = install_core(SESSION_A, spawn_placeholder_core());
 
-        reap_exited_core(first_op + 99);
+        reap_exited_core(first_pid + 99);
         assert!(!is_idle(&MANAGED_CORE));
 
-        // Reuse the exact same session_id with a newer op_id: old reaper must not reap it.
-        let second_op = adopt_core(SESSION_A);
-        assert_ne!(first_op, second_op);
-        reap_exited_core(first_op);
+        // Reuse the exact same session_id with a different PID: old reaper must not reap it.
+        let second_pid = adopt_core(SESSION_A);
+        assert_ne!(first_pid, second_pid);
+        reap_exited_core(first_pid);
         assert!(running_child_is_alive(&MANAGED_CORE));
 
-        reap_exited_core(second_op);
+        reap_exited_core(second_pid);
         assert!(running_child_is_alive(&MANAGED_CORE));
         reset_global_core();
     }

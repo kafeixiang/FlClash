@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:fl_clash/common/constant.dart';
+import 'package:fl_clash/common/system.dart';
 import 'package:fl_clash/core/api/channels/socket_channel.dart';
 import 'package:fl_clash/core/api/core_client.dart';
 import 'package:fl_clash/core/desktop/helper_client.dart';
@@ -1122,7 +1124,7 @@ void main() {
           if (stopMode == '500') {
             return jsonBody({
               'code': 'coreStopFailed',
-              'message': 'Core start is in progress; cancellation requested',
+              'message': 'Core did not exit after termination',
             }, statusCode: HttpStatus.internalServerError);
           }
           return jsonBody({
@@ -1190,7 +1192,7 @@ void main() {
           if (stopMode == '500') {
             return jsonBody({
               'code': 'coreStopFailed',
-              'message': 'Core start is in progress; cancellation requested',
+              'message': 'Core did not exit after termination',
             }, statusCode: HttpStatus.internalServerError);
           }
           if (stopMode == 'receiveTimeout') {
@@ -1299,7 +1301,7 @@ void main() {
             }
             return jsonBody({
               'code': 'coreStopFailed',
-              'message': 'Core start is in progress; cancellation requested',
+              'message': 'Core did not exit after termination',
             }, statusCode: HttpStatus.internalServerError);
           });
           final resolver = HelperLauncherResolver(
@@ -1341,6 +1343,114 @@ void main() {
         }
       },
     );
+
+    for (final inactiveLoadState in ['loaded', 'not-found']) {
+      test(
+        'a missing systemd socket releases after the Helper stops ($inactiveLoadState)',
+        () async {
+          final originalRunProcess = system.runProcess;
+          addTearDown(() => system.runProcess = originalRunProcess);
+          var helperStatus = 'deactivating';
+          var statusChecks = 0;
+          system.runProcess = (program, args) async {
+            expect(program, 'systemctl');
+            expect(args, [
+              'show',
+              '--property=LoadState',
+              '--property=ActiveState',
+              'flclash-helper.service',
+            ]);
+            statusChecks++;
+            final loadState = helperStatus == 'inactive'
+                ? inactiveLoadState
+                : 'loaded';
+            return ProcessResult(
+              1,
+              loadState == 'not-found' ? 1 : 0,
+              'LoadState=$loadState\nActiveState=$helperStatus\n',
+              '',
+            );
+          };
+          var readiness = HelperReadiness.ready;
+          var stopRequests = 0;
+          var socketErrno = 2;
+          final transport = FakeDesktopCoreTransport();
+          final direct = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+          final client = createHelperClient((options) {
+            if (options.path.endsWith('/start')) {
+              throw DioException(
+                requestOptions: options,
+                type: DioExceptionType.receiveTimeout,
+              );
+            }
+            stopRequests++;
+            if (stopRequests == 1) {
+              return jsonBody({
+                'code': 'coreStopFailed',
+                'message': 'Core did not exit after termination',
+              }, statusCode: HttpStatus.internalServerError);
+            }
+            throw DioException(
+              requestOptions: options,
+              type: DioExceptionType.connectionError,
+              error: SocketException(
+                'No such file or directory',
+                osError: OSError('Unix connection failed', socketErrno),
+                address: InternetAddress(
+                  helperSocketPath,
+                  type: InternetAddressType.unix,
+                ),
+              ),
+            );
+          });
+          final lifecycle = DesktopCoreLifecycle(
+            transport: transport,
+            launcherResolver: HelperLauncherResolver(
+              hasHelper: true,
+              directLauncher: direct,
+              helperLauncher: HelperLauncher(client),
+              helperReady: () async => readiness,
+              awaitHelper: () async => readiness == HelperReadiness.ready,
+            ),
+            greet: () async {},
+            helperDemand: () => null,
+            sessionIdFactory: () => _sessionId,
+            verifyPeerPid: true,
+          );
+
+          final first = lifecycle.start();
+          transport.ready();
+          await expectLater(first, throwsA(_hasCode('start_failed')));
+          expect(statusChecks, 0);
+
+          readiness = HelperReadiness.notReady;
+          await expectLater(
+            lifecycle.start(),
+            throwsA(_hasCode('stop_failed')),
+          );
+          expect(statusChecks, 1);
+          expect(direct.startCount, 0);
+
+          helperStatus = 'inactive';
+          socketErrno = 13;
+          await expectLater(
+            lifecycle.start(),
+            throwsA(_hasCode('stop_failed')),
+          );
+          expect(statusChecks, 1);
+          expect(direct.startCount, 0);
+
+          socketErrno = 2;
+          final recovered = lifecycle.start();
+          await Future.any([direct.started, recovered]);
+          transport.connect(pid: 42, generation: 1);
+          expect((await recovered).session?.owner, CoreProcessOwner.direct);
+          expect(statusChecks, 2);
+          expect(stopRequests, 4);
+          await _closeRunning(lifecycle, transport, direct.lease, 1);
+        },
+      );
+    }
 
     test(
       'real loopback connection refusal clears leftover and lets direct start proceed',

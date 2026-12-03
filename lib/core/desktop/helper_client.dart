@@ -48,6 +48,21 @@ final class HelperException implements Exception {
     this.transport = HelperTransportOutcome.uncertain,
   });
 
+  bool get missingSystemdSocket =>
+      code == 'transportError' &&
+      transport == HelperTransportOutcome.notSent &&
+      switch (details) {
+        SocketException(
+          address: InternetAddress(
+            type: InternetAddressType.unix,
+            address: helperSocketPath,
+          ),
+          osError: OSError(errorCode: 2),
+        ) =>
+          true,
+        _ => false,
+      };
+
   @override
   String toString() => 'HelperException($code, $message, $details)';
 }
@@ -64,7 +79,11 @@ final class HelperClient {
     String Function()? expectedHelperPath,
     Future<String> Function()? readCoreSha256,
     String? baseUrl,
-  }) : _dio = dio ?? _createDio(),
+  }) : _dio =
+           dio ??
+           _createDio(
+             baseUrl == null && Platform.isLinux ? helperSocketPath : null,
+           ),
        _baseUrl = baseUrl == null ? _defaultBaseUrl : (() => baseUrl),
        _expectedHelperPath = expectedHelperPath ?? _defaultHelperPath,
        _readCoreSha256 = readCoreSha256 ?? _readBundledCoreSha256;
@@ -91,19 +110,16 @@ final class HelperClient {
   // The Helper protocol never leaves the machine; never route it through a
   // proxy. Linux carries it over a Unix socket the systemd unit owns, so the
   // authority in the URL is a placeholder the connection factory ignores.
-  static Dio _createDio() {
+  static Dio _createDio(String? socketPath) {
     return Dio()
       ..httpClientAdapter = IOHttpClientAdapter(
         createHttpClient: () {
           final client = HttpClient();
           client.findProxy = (uri) => 'DIRECT';
-          if (Platform.isLinux) {
+          if (socketPath != null) {
             client.connectionFactory = (uri, proxyHost, proxyPort) {
               return Socket.startConnect(
-                InternetAddress(
-                  helperSocketPath,
-                  type: InternetAddressType.unix,
-                ),
+                InternetAddress(socketPath, type: InternetAddressType.unix),
                 0,
               );
             };
@@ -159,36 +175,42 @@ final class HelperClient {
       return HelperReadiness.notReady;
     }
     final cancelToken = CancelToken();
-    final deadline = timeout == null
-        ? null
-        : Timer(
-            timeout,
-            () => cancelToken.cancel('helper ping deadline exceeded'),
-          );
+    final checking = _checkReadiness(cancelToken, logFailure);
     try {
-      final reading = _readCoreSha256Once();
-      final coreSha256 = await (timeout == null
-          ? reading
-          : reading.timeout(timeout));
-      if (coreSha256.isEmpty) {
-        _logPingFailure('Core manifest is missing or invalid', logFailure);
-        return HelperReadiness.manifestMissing;
-      }
-      final response = await _dio.get<Object?>(
-        '$baseUrl/ping',
-        queryParameters: {'coreSha256': coreSha256},
-        cancelToken: cancelToken,
-        options: _options(ResponseType.plain, acceptAnyStatus: true),
-      );
-      return response.statusCode == HttpStatus.ok
-          ? _readyFromOk(response, logFailure)
-          : _notReadyFromPing(response, logFailure);
+      return await (timeout == null
+          ? checking
+          : checking.timeout(
+              timeout,
+              onTimeout: () {
+                cancelToken.cancel('helper ping deadline exceeded');
+                throw TimeoutException('helper ping deadline exceeded');
+              },
+            ));
     } catch (error) {
       _logPingFailure('helper ping failed: $error', logFailure);
       return HelperReadiness.notReady;
-    } finally {
-      deadline?.cancel();
     }
+  }
+
+  Future<HelperReadiness> _checkReadiness(
+    CancelToken cancelToken,
+    bool logFailure,
+  ) async {
+    final coreSha256 = await _readCoreSha256Once();
+    if (cancelToken.isCancelled) return HelperReadiness.notReady;
+    if (coreSha256.isEmpty) {
+      _logPingFailure('Core manifest is missing or invalid', logFailure);
+      return HelperReadiness.manifestMissing;
+    }
+    final response = await _dio.get<Object?>(
+      '$baseUrl/ping',
+      queryParameters: {'coreSha256': coreSha256},
+      cancelToken: cancelToken,
+      options: _options(ResponseType.plain, acceptAnyStatus: true),
+    );
+    return response.statusCode == HttpStatus.ok
+        ? _readyFromOk(response, logFailure)
+        : _notReadyFromPing(response, logFailure);
   }
 
   HelperReadiness _readyFromOk(Response<Object?> response, bool logFailure) {
@@ -403,7 +425,7 @@ final class HelperClient {
     return HelperException(
       code: 'transportError',
       message: 'Helper $operation request failed',
-      details: error.toString(),
+      details: error.error is SocketException ? error.error : error.toString(),
       transport: _classifyTransport(error),
     );
   }
