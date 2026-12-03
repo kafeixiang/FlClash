@@ -1345,6 +1345,10 @@ void main() {
     test(
       'real loopback connection refusal clears leftover and lets direct start proceed',
       () async {
+        final bindingOverrides = HttpOverrides.current;
+        HttpOverrides.global = null;
+        addTearDown(() => HttpOverrides.global = bindingOverrides);
+
         final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
         final port = server.port;
         var accepted = 0;

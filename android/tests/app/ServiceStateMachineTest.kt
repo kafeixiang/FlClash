@@ -263,9 +263,9 @@ private class ServiceWire : BinaryMessenger {
 
     fun call(method: String, arguments: Any?): CompletableDeferred<Any?> {
         val reply = CompletableDeferred<Any?>()
-        val message = codec.encodeMethodCall(MethodCall(method, arguments)).flip()
+        val message = codec.encodeMethodCall(MethodCall(method, arguments)).apply { flip() }
         requireNotNull(handler).onMessage(message) { envelope ->
-            reply.complete(codec.decodeEnvelope(requireNotNull(envelope).flip()))
+            reply.complete(codec.decodeEnvelope(requireNotNull(envelope).apply { flip() }))
         }
         return reply
     }
@@ -281,7 +281,7 @@ private class ServiceWire : BinaryMessenger {
 
     override fun send(channel: String, message: ByteBuffer?, callback: BinaryMessenger.BinaryReply?) {
         assertEquals(ServiceChannel.NAME, channel)
-        outbound += codec.decodeMethodCall(requireNotNull(message).flip())
+        outbound += codec.decodeMethodCall(requireNotNull(message).apply { flip() })
     }
 }
 
