@@ -407,14 +407,16 @@ fn handle_message(
                 || data.lpData.is_null()
                 || byte_len == 0
                 || byte_len > 32 * 1024
-                || byte_len % 2 != 0
+                || !byte_len.is_multiple_of(2)
             {
                 return None;
             }
             let bytes = unsafe { std::slice::from_raw_parts(data.lpData as *const u8, byte_len) };
             let units: Vec<u16> = bytes
-                .chunks_exact(2)
-                .map(|pair| u16::from_ne_bytes([pair[0], pair[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| u16::from_ne_bytes(*pair))
                 .collect();
             super::link::push(String::from_utf16_lossy(&units));
             Some(instance::HANDLED)
