@@ -188,6 +188,7 @@ class _AboutHero extends StatelessWidget {
   });
 
   static const _logoSize = 96.0;
+  static const _logoInset = 14.0;
 
   @override
   Widget build(BuildContext context) {
@@ -199,10 +200,19 @@ class _AboutHero extends StatelessWidget {
         children: [
           _DeveloperModeDetector(
             onEnterDeveloperMode: onEnterDeveloperMode,
-            child: Image.asset(
-              'assets/images/icon.png',
-              width: _logoSize,
-              height: _logoSize,
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: context.raisedSurfaceLevel.colorOf(colorScheme),
+                shape: AppShape.all(AppCorner.fit(_logoSize)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(_logoInset),
+                child: Image.asset(
+                  'assets/images/icon.png',
+                  width: _logoSize - _logoInset * 2,
+                  height: _logoSize - _logoInset * 2,
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 20),

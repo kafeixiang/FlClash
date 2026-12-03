@@ -156,13 +156,14 @@ dart run tool/generate_status_icons.dart  # tray icons only, after editing statu
 
 `app.svg` is the app icon: `#base` is the plate, an Apple continuous-corner square whose 234 units map to the
 824 px plate of the macOS template; `#plate-fill` is its color over the whole square; `#art` is the glyph with its
-shadows, scaled by the `#mask` factor so it stands 596/824 of the plate. `generate_app_icons.dart` renders every
-app icon from those layers and keeps each platform's glyph at the size it had on `main`:
+shadows, scaled by the `#mask` factor so it stands 596/824 of the plate; `#body` is the glyph's own colors, the part
+of `#art` that needs no plate under it. `generate_app_icons.dart` renders every app icon from those layers and keeps
+each platform's glyph at the size it had on `main`:
 
 | Output | Layout |
 | --- | --- |
-| `assets/images/icon.png`, `assets/images/icon.ico`, `windows/runner/resources/app_icon.ico` | `app.svg` as drawn |
-| macOS `AppIcon.appiconset` | plate 824 of 1024 at 100, shadow dy 14, blur 10, 25% black |
+| `assets/images/icon.png`, `assets/images/icon.ico`, `windows/runner/resources/app_icon.ico` | `#body` alone on a clear canvas, 98.2% of its height: Windows and Linux icons carry no plate |
+| macOS `Runner/AppIcon.icon` | `#plate-fill` and `#art` as two full-bleed layers with glass, specular and shadow off |
 | Android adaptive layers | `ic_launcher_plate` full bleed, `ic_launcher_art` inset so the glyph is 45.69 of 108 dp |
 | Android monochrome layer | the glyph paths at the same 45.69 dp |
 | Android TV foreground and TV launcher rasters | full bleed, glyph 70.12 of 108 dp |
@@ -170,6 +171,8 @@ app icon from those layers and keeps each platform's glyph at the size it had on
 | Pre-O `ic_launcher` and `ic_launcher_round` | Android Studio's legacy frames: square 152 of 192 px, round 176, both with a 2 px shadow, showing the adaptive icon's visible 72 dp |
 | TV `ic_banner` | glyph 96 px tall at (73.5, 89.5); the wordmark right of x = 140 is kept from the committed file |
 
+macOS shapes, lights and shadows the plate itself, differently on each release, so `AppIcon.icon` carries no frame
+either; `actool` renders the bitmaps for systems before macOS 26 from the same layers, which needs Xcode 26 or later.
 Launchers on Android 8 and later shape and shadow the adaptive layers themselves, so the layers carry no frame.
 The splash screen draws `ic_launcher_foreground` on `ic_launcher_background`, the plate's middle color.
 

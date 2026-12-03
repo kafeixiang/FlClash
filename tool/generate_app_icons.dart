@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -7,7 +8,7 @@ import 'src/icons/ico.dart';
 
 const _source = 'assets_source/images/icon/app.svg';
 const _res = 'android/app/src/main/res';
-const _appIconSet = 'macos/Runner/Assets.xcassets/AppIcon.appiconset';
+const _macIcon = 'macos/Runner/AppIcon.icon';
 const _runningGlyphs = [
   'assets_source/images/icon/glyph.svg',
   'assets_source/images/icon/status_2.svg',
@@ -17,6 +18,7 @@ const _serviceIcon = 'android/service/src/main/res/drawable/ic_service.xml';
 // Glyph heights of the icons on main, which every output keeps: the phone
 // adaptive foreground in dp of its 108 dp canvas, the TV foreground and TV
 // launcher rasters likewise, and the Play Store image in px of 512.
+const _bareGlyphHeightShare = 0.982;
 const _phoneGlyphDp = 45.69;
 const _tvGlyphDp = 70.12;
 const _playGlyphPx = 336.0;
@@ -49,14 +51,14 @@ Future<void> main() async {
   try {
     await out.png(
       'assets/images/icon.png',
-      icon.document(1024, 1024, icon.plated(0, 0, 1024)),
+      icon.document(1024, 1024, icon.bare(1024)),
     );
     final ico = buildIco([
       for (final size in icoSizes)
         IcoEntry(
           size: size,
           png: await out.render(
-            icon.document(size, size, icon.plated(0, 0, size.toDouble())),
+            icon.document(size, size, icon.bare(size.toDouble())),
           ),
         ),
     ]);
@@ -68,22 +70,7 @@ Future<void> main() async {
       stdout.writeln('Generated $path');
     }
 
-    for (final size in [16, 32, 64, 128, 256, 512, 1024]) {
-      final u = size / 1024;
-      await out.png(
-        '$_appIconSet/app_icon_$size.png',
-        icon.document(
-          size,
-          size,
-          icon.plated(
-            100 * u,
-            100 * u,
-            824 * u,
-            shadow: _Shadow(dy: 14 * u, blur: 10 * u, opacity: .25),
-          ),
-        ),
-      );
-    }
+    await _writeMacIcon(icon, out);
 
     await out.webp(
       '$_res/drawable-xxxhdpi/ic_launcher_plate.webp',
@@ -169,6 +156,35 @@ Future<void> main() async {
 
   _writeRunningGradient(icon);
   await status_icons.main();
+}
+
+Future<void> _writeMacIcon(_AppIcon icon, _Output out) async {
+  Directory('$_macIcon/Assets').createSync(recursive: true);
+  const layers = {'art': 'art', 'plate': 'plate-fill'};
+  for (final MapEntry(key: name, value: id) in layers.entries) {
+    await out.png(
+      '$_macIcon/Assets/$name.png',
+      icon.document(1024, 1024, icon.layer(id, 1024)),
+    );
+  }
+  File('$_macIcon/icon.json').writeAsStringSync(
+    '${const JsonEncoder.withIndent('  ').convert({
+      'groups': [
+        for (final name in layers.keys) {
+            'layers': [
+              {'glass': false, 'image-name': '$name.png', 'name': name},
+            ],
+            'shadow': {'kind': 'none', 'opacity': 0},
+            'specular': false,
+            'translucency': {'enabled': false, 'value': 0.5},
+          },
+      ],
+      'supported-platforms': {
+        'squares': ['macOS'],
+      },
+    })}\n',
+  );
+  stdout.writeln('Generated $_macIcon/icon.json');
 }
 
 // The running tray icon, the bare glyph and the Android service icon fill the
@@ -450,33 +466,30 @@ final class _AppIcon {
         '<defs>$defs</defs><use xlink:href="#art"/></svg>';
   }
 
-  String art(double height, double centerX, double centerY) {
+  String art(double height, double centerX, double centerY) =>
+      _placed('art', height, centerX, centerY);
+
+  String bare(double size) =>
+      _placed('body', size * _bareGlyphHeightShare, size / 2, size / 2);
+
+  String _placed(String id, double height, double centerX, double centerY) {
     final k = height / glyphHeight;
     final center = glyphCenter;
-    return '<use xlink:href="#art" transform="matrix($k 0 0 $k '
+    return '<use xlink:href="#$id" transform="matrix($k 0 0 $k '
         '${centerX - k * center.x} ${centerY - k * center.y})"/>';
+  }
+
+  /// [id] drawn so `#base` spans the whole [size] px square.
+  String layer(String id, double size) {
+    final k = size / 234;
+    return '<use xlink:href="#$id" '
+        'transform="matrix($k 0 0 $k ${-3 * k} ${-3 * k})"/>';
   }
 
   String plateFill(double left, double top, double size) {
     final k = size / 240;
     return '<use xlink:href="#plate-fill" '
         'transform="matrix($k 0 0 $k $left $top)"/>';
-  }
-
-  /// The plate of app.svg with its rim, placed so `#base` spans [size] px.
-  String plated(double left, double top, double size, {_Shadow? shadow}) {
-    final k = size / 234;
-    final transform = 'matrix($k 0 0 $k ${left - 3 * k} ${top - 3 * k})';
-    final drop = shadow == null
-        ? ''
-        : '<filter id="drop" x="-20%" y="-20%" width="140%" height="140%">'
-              '<feGaussianBlur stdDeviation="${shadow.blur / k}"/></filter>'
-              '<use xlink:href="#base" fill="#000" opacity="${shadow.opacity}" '
-              'transform="translate(0 ${shadow.dy / k})" filter="url(#drop)"/>';
-    return '<g transform="$transform">$drop<g clip-path="url(#plate)">'
-        '<use xlink:href="#plate-fill"/>'
-        '<use xlink:href="#base" fill="none" stroke="url(#rim)" '
-        'stroke-width="2"/><use xlink:href="#art"/></g></g>';
   }
 
   /// An adaptive icon as a pre-O launcher draws it: the visible 72 dp of the
