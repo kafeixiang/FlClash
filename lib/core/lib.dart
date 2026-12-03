@@ -15,6 +15,7 @@ import 'desktop/model.dart';
 
 class CoreLib extends CoreBackend {
   static CoreLib? _instance;
+  static final _closedIntent = Object();
 
   final Service? _service;
 
@@ -29,7 +30,10 @@ class CoreLib extends CoreBackend {
   Future<void> _lastOperation = Future<void>.value();
   int _lifecycleRevision = 0;
   Object? _sessionIntent;
-  bool _closed = false;
+
+  bool get _closed => identical(_sessionIntent, _closedIntent);
+
+  bool get _wantsSession => _sessionIntent != null && !_closed;
 
   CoreLib._internal() : this._(service);
 
@@ -97,14 +101,14 @@ class CoreLib extends CoreBackend {
         outcome: CoreLifecycleOutcome.coalesced,
       );
     }
-    if (_sessionIntent == null) {
+    if (!_wantsSession) {
       return _superseded(revision);
     }
     final initializationError = await _service?.init() ?? '';
     if (initializationError.isNotEmpty) {
       throw StateError(initializationError);
     }
-    if (_sessionIntent == null) {
+    if (!_wantsSession) {
       await _service?.shutdown();
       return _superseded(revision);
     }
@@ -131,7 +135,7 @@ class CoreLib extends CoreBackend {
       await _disconnect();
       throw StateError(syncError);
     }
-    if (_sessionIntent == null) {
+    if (!_wantsSession) {
       return _superseded(revision);
     }
     return CoreLifecycleResult(
@@ -203,8 +207,7 @@ class CoreLib extends CoreBackend {
   }
 
   Future<CoreLifecycleResult> _close() async {
-    _closed = true;
-    _sessionIntent = null;
+    _sessionIntent = _closedIntent;
     try {
       return await _enqueue(_stop);
     } finally {

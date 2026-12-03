@@ -320,11 +320,12 @@ final class CoreClient {
               '$limit the Core takes',
         );
       }
-      final channel = _channel;
       if (generation == null) {
-        channel.send(frame);
-      } else if (channel is! TargetedFrameChannel ||
-          !channel.sendTo(frame, generation)) {
+        _channel.send(frame);
+      } else if (!(_channel as TargetedFrameChannel).sendTo(
+        frame,
+        generation,
+      )) {
         throw _unavailable(
           'Core connection $generation was replaced',
           'session_superseded',
