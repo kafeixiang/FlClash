@@ -1,5 +1,6 @@
 package com.follow.clash.plugins
 
+import com.follow.clash.RunRequest
 import com.follow.clash.ServiceController
 import com.follow.clash.ServiceState
 import com.follow.clash.StartFailure
@@ -18,31 +19,11 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-
-internal class StopReporter(
-    private val post: (() -> Unit) -> Unit,
-    private val send: (revision: Int, failure: StartFailure?) -> Unit,
-) {
-    private var commandRevision = 0
-
-    fun recordCommand(revision: Int?) {
-        if (revision != null) {
-            commandRevision = revision
-        }
-    }
-
-    fun captureStopped(failure: StartFailure?): () -> Unit {
-        val revision = commandRevision
-        return { post { send(revision, failure) } }
-    }
-}
 
 class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var messenger: BinaryMessenger
@@ -50,15 +31,7 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var coreChannel: MethodChannel
     private lateinit var scope: CoroutineScope
     private val gson = Gson()
-    private val stopReporter = StopReporter(
-        post = { deliver -> scope.launch(Dispatchers.Main) { deliver() } },
-        send = { revision, failure ->
-            channel.invokeMethod(
-                "stopped",
-                mapOf("revision" to revision, "failure" to failure?.code),
-            )
-        },
-    )
+    private var commandRevision = 0
 
     @Volatile
     private var dartSession = 0L
@@ -160,23 +133,16 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
     }
 
-    // ATOMIC: a claimed revision must settle even if the engine detaches meanwhile.
-    @OptIn(ExperimentalCoroutinesApi::class)
     private fun syncState(call: MethodCall, result: MethodChannel.Result) {
-        val data = call.arguments as? String
-        val revision = ServiceState.claimSharedState()
-        scope.launch(start = CoroutineStart.ATOMIC) {
-            val state = runCatching {
-                gson.fromJson(data, SharedState::class.java)
-            }.getOrNull()
-            if (state == null) {
-                ServiceState.rejectSharedState(revision)
-                result.success("Invalid shared state")
-            } else {
-                ServiceState.applySharedState(revision, state)
-                result.success("")
-            }
+        val state = runCatching {
+            gson.fromJson(call.arguments as? String, SharedState::class.java)
+        }.getOrNull()
+        if (state == null) {
+            result.success("Invalid shared state")
+            return
         }
+        ServiceState.applySharedState(state)
+        result.success("")
     }
 
     // The options are parsed where the command arrives, so its request is claimed in call order.
@@ -193,18 +159,26 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             return
         }
         val revision = call.argument<Int>("revision")
-        val settled = request(options) { stopReporter.recordCommand(revision) }
+        val settled = request(options) { commandRevision = revision ?: commandRevision }
         scope.launch { result.success(settled.await()?.let(gson::toJson)) }
     }
 
     private fun stop(call: MethodCall, result: MethodChannel.Result) {
         val revision = call.argument<Int>("revision")
-        ServiceState.requestStop { stopReporter.recordCommand(revision) }
+        ServiceState.requestStop { commandRevision = revision ?: commandRevision }
         result.success(null)
     }
 
-    internal fun captureStopped(failure: StartFailure?): () -> Unit =
-        stopReporter.captureStopped(failure)
+    internal fun notifyStopped(request: RunRequest, failure: StartFailure?) {
+        scope.launch(Dispatchers.Main) {
+            ServiceState.deliverStopped(request) {
+                channel.invokeMethod(
+                    "stopped",
+                    mapOf("revision" to commandRevision, "failure" to failure?.code),
+                )
+            }
+        }
+    }
 
     private fun sendEvent(value: ByteArray) {
         val message = StandardMethodCodec.INSTANCE.encodeMethodCall(MethodCall("event", value))

@@ -64,9 +64,9 @@ internal class ServiceRunner(
     private val log: (String) -> Unit,
     private val onLost: suspend (RunRequest) -> Unit,
     private val generation: Long = Random.nextLong(),
-    private val clock: () -> Long = System::currentTimeMillis,
-    val ledger: RunLedger = RunLedger(),
 ) {
+    val ledger = RunLedger()
+
     private class Bound(val mode: ServiceMode) {
         var binding: ServiceBinding? = null
 
@@ -99,7 +99,7 @@ internal class ServiceRunner(
             ticket to retired
         }
         val owner = reusable ?: bindFor(mode, retired) ?: return@withLock false
-        val startedAt = runtime?.startedAtMillis ?: clock()
+        val startedAt = runtime?.startedAtMillis ?: System.currentTimeMillis()
         runCatching {
             val service = requireNotNull(owner.binding).service()
             check(ticket.isOpen) { "A newer request no longer wants this service" }

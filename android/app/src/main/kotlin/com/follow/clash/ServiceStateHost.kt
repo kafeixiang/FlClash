@@ -38,7 +38,7 @@ internal interface ServiceStateHost {
 
     fun app(): AppGateway?
 
-    fun captureStopped(failure: StartFailure? = null): () -> Unit
+    fun notifyStopped(request: RunRequest, failure: StartFailure? = null)
 
     suspend fun quickSetup(initParams: String, setupParams: String): Result<String>
 }
@@ -132,8 +132,9 @@ internal object AndroidServiceStateHost : ServiceStateHost {
         }
     }
 
-    override fun captureStopped(failure: StartFailure?): () -> Unit =
-        attachment?.servicePlugin?.captureStopped(failure) ?: {}
+    override fun notifyStopped(request: RunRequest, failure: StartFailure?) {
+        attachment?.servicePlugin?.notifyStopped(request, failure)
+    }
 
     override suspend fun quickSetup(initParams: String, setupParams: String): Result<String> =
         ServiceController.quickSetup(initParams, setupParams)

@@ -52,126 +52,45 @@ object ServiceController {
     }
 }
 
-private enum class BindingState { UNBOUND, BOUND, UNBINDING, UNBIND_FAILED }
-
-internal class BindingUnbinder(
-    private val postToMain: (() -> Unit) -> Boolean,
-    private val log: (String) -> Unit,
-) {
-    private val lock = Any()
-    private val pendingRetries = LinkedHashSet<Handle>()
-
-    internal inner class Handle(private val unbindPlatform: () -> Unit) {
-        private var state = BindingState.UNBOUND
-
-        fun markBound() = synchronized(lock) { state = BindingState.BOUND }
-
-        fun requestUnbind() {
-            val shouldPost = synchronized(lock) {
-                if (state != BindingState.BOUND && state != BindingState.UNBIND_FAILED) return@synchronized false
-                state = BindingState.UNBINDING
-                true
-            }
-            if (!shouldPost) return
-            if (!postToMain(::runUnbind)) {
-                finishUnbind(IllegalStateException("Unable to post background service unbind"))
-            }
-        }
-
-        private fun runUnbind() {
-            finishUnbind(runCatching(unbindPlatform).exceptionOrNull())
-        }
-
-        private fun finishUnbind(error: Throwable?) {
-            synchronized(lock) {
-                if (error == null || error is IllegalArgumentException) {
-                    state = BindingState.UNBOUND
-                    pendingRetries.remove(this)
-                } else {
-                    state = BindingState.UNBIND_FAILED
-                    pendingRetries.add(this)
-                }
-            }
-            if (error != null) log("Unable to unbind background service: $error")
-        }
-    }
-
-    fun create(unbindPlatform: () -> Unit): Handle = Handle(unbindPlatform)
-
-    fun retryPending() {
-        synchronized(lock) { pendingRetries.toList() }.forEach(Handle::requestUnbind)
-    }
-}
-
-internal class PlatformServiceSystem(
-    private val unbinder: BindingUnbinder,
-    private val bindPlatform: suspend (ServiceMode, (String) -> Unit, BindingUnbinder) -> ServiceBinding,
-    private val stopPlatformServices: () -> Unit,
-    private val startCoreListener: () -> Result<Unit>,
-    private val stopCoreListener: () -> Unit,
-) : ServiceSystem {
+private fun createAndroidServiceSystem(): ServiceSystem = object : ServiceSystem {
     override suspend fun bind(mode: ServiceMode, onLost: (String) -> Unit): ServiceBinding {
-        unbinder.retryPending()
-        return bindPlatform(mode, onLost, unbinder)
+        val intent = when (mode) {
+            ServiceMode.VPN -> VpnService::class.intent
+            ServiceMode.PROXY -> ProxyService::class.intent
+        }
+        return ManagedServiceBinding(intent, onLost).also { it.bind() }
     }
 
     override fun stopServices() {
-        unbinder.retryPending()
-        stopPlatformServices()
+        listOf(VpnService::class.intent, ProxyService::class.intent).forEach { intent ->
+            runCatching { GlobalState.application.stopService(intent) }
+                .onFailure { error ->
+                    GlobalState.log("Unable to stop ${intent.component?.className}: $error")
+                }
+        }
     }
 
-    override fun startListener(): Result<Unit> = startCoreListener()
+    override fun startListener(): Result<Unit> = Core.startListener()
 
-    override fun stopListener() = stopCoreListener()
-}
-
-private fun createAndroidServiceSystem(): ServiceSystem {
-    val mainHandler by lazy { Handler(Looper.getMainLooper()) }
-    return PlatformServiceSystem(
-        unbinder = BindingUnbinder(
-            postToMain = { action -> mainHandler.post(action) },
-            log = GlobalState::log,
-        ),
-        bindPlatform = { mode, onLost, unbinder ->
-            val intent = when (mode) {
-                ServiceMode.VPN -> VpnService::class.intent
-                ServiceMode.PROXY -> ProxyService::class.intent
-            }
-            ManagedServiceBinding(intent, onLost, unbinder).also { it.bind() }
-        },
-        stopPlatformServices = {
-            listOf(VpnService::class.intent, ProxyService::class.intent).forEach { intent ->
-                runCatching { GlobalState.application.stopService(intent) }
-                    .onFailure { error ->
-                        GlobalState.log("Unable to stop ${intent.component?.className}: $error")
-                    }
-            }
-        },
-        startCoreListener = Core::startListener,
-        stopCoreListener = Core::stopListener,
-    )
+    override fun stopListener() = Core.stopListener()
 }
 
 private class ManagedServiceBinding(
     private val intent: Intent,
     private val onDisconnected: (String) -> Unit,
-    unbinder: BindingUnbinder,
 ) : ServiceConnection, ServiceBinding {
     private val serviceState = MutableStateFlow<Result<ManagedService>?>(null)
-    private val unbindHandle = unbinder.create {
-        GlobalState.application.unbindService(this)
-    }
+    private var isBound = false
 
     suspend fun bind() {
         withContext(Dispatchers.Main.immediate) {
             serviceState.value = null
-            val bound = GlobalState.application.bindService(
+            isBound = GlobalState.application.bindService(
                 intent,
                 this@ManagedServiceBinding,
                 Context.BIND_AUTO_CREATE,
             )
-            check(bound) { "bindService() failed" }
-            unbindHandle.markBound()
+            check(isBound) { "bindService() failed" }
         }
     }
 
@@ -183,7 +102,12 @@ private class ManagedServiceBinding(
 
     override fun unbind() {
         serviceState.value = null
-        unbindHandle.requestUnbind()
+        if (!isBound) return
+        isBound = false
+        mainHandler.post {
+            runCatching { GlobalState.application.unbindService(this) }
+                .onFailure { GlobalState.log("Unable to unbind background service: $it") }
+        }
     }
 
     override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -220,5 +144,6 @@ private class ManagedServiceBinding(
 
     private companion object {
         const val CONNECTION_TIMEOUT_MILLIS = 5_000L
+        val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     }
 }

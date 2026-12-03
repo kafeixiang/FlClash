@@ -7,7 +7,7 @@ import java.util.concurrent.atomic.AtomicReference
  * newer request arrives, so callers check [isCurrent] before applying a result and roll back with
  * [resetToStopped], which only wins while the token is still the latest one.
  */
-open class RunIntentArbiter(initialRunning: Boolean = false) {
+class RunIntentArbiter(initialRunning: Boolean = false) {
     class Token internal constructor(
         val running: Boolean,
     )
@@ -19,9 +19,9 @@ open class RunIntentArbiter(initialRunning: Boolean = false) {
 
     fun current(): Token = latest.get()
 
-    open fun request(running: Boolean): Token = Token(running).also(latest::set)
+    fun request(running: Boolean): Token = Token(running).also(latest::set)
 
-    open fun isCurrent(token: Token): Boolean = latest.get() === token
+    fun isCurrent(token: Token): Boolean = latest.get() === token
 
     fun resetToStopped(token: Token): Boolean =
         latest.compareAndSet(token, Token(running = false))

@@ -15,9 +15,6 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -50,16 +47,6 @@ internal enum class StartKind {
     RESTART,
 }
 
-/** A start waits for each sync at or below its claim, unless a newer full one is applied already. */
-private data class SyncProgress(
-    val claimed: Long = 0L,
-    val general: Long = 0L,
-    val full: Long = 0L,
-    val unsettled: Set<Long> = emptySet(),
-) {
-    fun covers(revision: Long): Boolean = unsettled.none { it in (full + 1)..revision }
-}
-
 internal enum class StartFailure(val code: String) {
     VPN_PERMISSION("vpn_permission"),
     SERVICE("service"),
@@ -70,15 +57,12 @@ internal enum class StartFailure(val code: String) {
  * [publish] derives it from the latest intent, the transition in flight and what the host really
  * runs, so no path can leave it claiming a service that is not there.
  */
-internal class ServiceStateMachine(
-    private val host: ServiceStateHost,
-    private val arbiter: RunIntentArbiter = RunIntentArbiter(),
-    private val mutableRunState: MutableStateFlow<RunState> = MutableStateFlow(RunState.STOPPED),
-) {
+internal class ServiceStateMachine(private val host: ServiceStateHost) {
+    private val arbiter = RunIntentArbiter()
+    private val mutableRunState = MutableStateFlow(RunState.STOPPED)
     private val transitionLock = Mutex()
     private val startPreparationLock = Mutex()
     private val sharedStateLock = Any()
-    private val syncProgress = MutableStateFlow(SyncProgress())
     private val runner get() = host.runner
     private val ledger get() = runner.ledger
 
@@ -114,10 +98,10 @@ internal class ServiceStateMachine(
      * served, so a newer request keeps its intent.
      */
     suspend fun handleServiceLost(token: RunRequest) {
-        val notify = transitionLock.withLock {
+        val stopped = transitionLock.withLock {
             if (runner.runtime == null) settleStopped(token) else null
         }
-        notify?.invoke()
+        stopped?.let { host.notifyStopped(it) }
     }
 
     suspend fun handleStartAction() {
@@ -137,10 +121,7 @@ internal class ServiceStateMachine(
             return
         }
         host.showToast(sharedState.stopTip)
-        lateinit var notify: () -> Unit
-        if (requestStop { notify = host.captureStopped() }.await()) {
-            notify()
-        }
+        launchStop(createRequest(running = false), report = true).await()
     }
 
     suspend fun handleBroadcast(action: BroadcastAction, extra: (String) -> Long?) = when (action) {
@@ -150,7 +131,7 @@ internal class ServiceStateMachine(
 
     /** Takes back only the run it names; a newer request keeps its intent and its consent wait. */
     private suspend fun handleRevoke(run: RunId) {
-        val notify = ledger.settle {
+        val stopped = ledger.settle {
             val owner = runner.revoke(run) ?: return
             settleStopped(owner)
         }
@@ -158,9 +139,9 @@ internal class ServiceStateMachine(
             if (runner.runtime == null) stopService()
             publish()
         }
-        if (notify != null) {
+        if (stopped != null) {
             host.showToast(sharedState.stopTip)
-            notify()
+            host.notifyStopped(stopped)
         }
     }
 
@@ -188,38 +169,19 @@ internal class ServiceStateMachine(
         runner.runtime?.takeIf { it.satisfiedBy === request && it.ticket.isOpen }?.observation
     }
 
-    fun requestStop(onClaim: () -> Unit = {}): Deferred<Boolean> {
-        val request = createRequest(running = false, onClaim = onClaim)
-        return host.scope.async { stop(request) }
-    }
+    fun requestStop(onClaim: () -> Unit = {}): Deferred<Boolean> =
+        launchStop(createRequest(running = false, onClaim = onClaim))
 
-    fun claimSharedState(): Long = syncProgress.updateAndGet { progress ->
-        val claimed = progress.claimed + 1
-        progress.copy(claimed = claimed, unsettled = progress.unsettled + claimed)
-    }.claimed
-
-    fun applySharedState(revision: Long, state: SharedState) = synchronized(sharedStateLock) {
-        val progress = syncProgress.value
-        val general = revision > progress.general
-        val full = state.setupParams != null && revision > progress.full
-        if (general || full) {
-            val fields = if (general) state else checkNotNull(synced)
-            val next = fields.copy(setupParams = if (full) state.setupParams else synced?.setupParams)
-            synced = next
-            sharedState = next
-            publishSharedState()
+    private fun launchStop(request: RunRequest, report: Boolean = false): Deferred<Boolean> =
+        host.scope.async {
+            stop(request).also { if (it && report) host.notifyStopped(request) }
         }
-        syncProgress.update {
-            it.copy(
-                general = if (general) revision else it.general,
-                full = if (full) revision else it.full,
-                unsettled = it.unsettled - revision,
-            )
-        }
-    }
 
-    fun rejectSharedState(revision: Long) = syncProgress.update { progress ->
-        progress.copy(unsettled = progress.unsettled - revision)
+    fun applySharedState(state: SharedState) = synchronized(sharedStateLock) {
+        val next = state.copy(setupParams = state.setupParams ?: synced?.setupParams)
+        synced = next
+        sharedState = next
+        publishSharedState()
     }
 
     // The preferences are saved a second after a sync, so a sync wins every field it carried; the
@@ -247,8 +209,6 @@ internal class ServiceStateMachine(
     // toggles this start off instead of racing a second setup against it.
     private suspend fun startFromPreferences() {
         val request = createRequest(running = true)
-        val claimed = syncProgress.value.claimed
-        syncProgress.first { it.covers(claimed) }
         val state = restoreSharedState(host.loadSharedState())
         val options = state.vpnOptions
         if (state.setupParams == null || options == null) {
@@ -336,12 +296,10 @@ internal class ServiceStateMachine(
     }
 
     private suspend fun abandon(request: RunRequest, failure: StartFailure? = null): StartOutcome {
-        val notify = settleStopped(request, failure)
+        val stopped = settleStopped(request)
         reconcileStopped()
-        if (notify == null) {
-            return StartOutcome.SUPERSEDED
-        }
-        notify()
+        if (stopped == null) return StartOutcome.SUPERSEDED
+        host.notifyStopped(stopped, failure)
         return StartOutcome.FAILED
     }
 
@@ -470,14 +428,15 @@ internal class ServiceStateMachine(
         return request
     }
 
-    private fun settleStopped(
-        request: RunRequest,
-        failure: StartFailure? = null,
-    ): (() -> Unit)? = ledger.settle {
-        val stopped = arbiter.resetToStopped(request)
-        if (stopped) runner.closeAdmission()
+    private fun settleStopped(request: RunRequest): RunRequest? = ledger.settle {
+        val stopped = if (arbiter.resetToStopped(request)) arbiter.current() else null
+        if (stopped != null) runner.closeAdmission()
         publish()
-        if (stopped) host.captureStopped(failure) else null
+        stopped
+    }
+
+    fun deliverStopped(request: RunRequest, send: () -> Unit) {
+        if (isCurrent(request)) send()
     }
 
     private fun isCurrent(request: RunRequest): Boolean = arbiter.isCurrent(request)

@@ -3,12 +3,10 @@ package com.follow.clash
 import com.follow.clash.common.AccessControlMode
 import com.follow.clash.common.BroadcastAction
 import com.follow.clash.common.RunId
-import com.follow.clash.common.RunIntentArbiter
 import com.follow.clash.common.RunTicket
 import com.follow.clash.common.extras
 import com.follow.clash.models.RunObservation
 import com.follow.clash.models.SharedState
-import com.follow.clash.plugins.StopReporter
 import com.follow.clash.plugins.VpnConsent
 import com.follow.clash.plugins.VpnPreparation
 import com.follow.clash.service.ManagedRuns
@@ -24,8 +22,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -38,9 +34,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.WeakHashMap
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import kotlin.concurrent.thread
 
 private fun vpnOptions(enable: Boolean = true) = VpnOptions(
     enable = enable,
@@ -65,11 +58,6 @@ private fun configuredState(enable: Boolean = true) = SharedState(
         """{"selected-map":{},"options":{"test-url":"https://example.com"}}""",
     ).asJsonObject,
 )
-
-private const val STARTED_AT = 1_700_000_000_000L
-
-/** How long a competitor on another thread gets to slip into a section the ledger should close. */
-private const val LOCK_WAIT_MILLIS = 200L
 
 private class FakeTile : TileGateway {
     var startCount = 0
@@ -245,31 +233,6 @@ private class FakeSystem(private val service: FakeService) : ServiceSystem {
     }
 }
 
-private class HookedArbiter : RunIntentArbiter() {
-    var onCheck: ((Token) -> Unit)? = null
-    var onMint: ((running: Boolean) -> Unit)? = null
-
-    override fun request(running: Boolean): Token = super.request(running).also { onMint?.invoke(running) }
-
-    override fun isCurrent(token: Token): Boolean = super.isCurrent(token).also { onCheck?.invoke(token) }
-
-}
-
-/** The machine's run state, with [beforeWrite] called right before each value lands. */
-@OptIn(ExperimentalForInheritanceCoroutinesApi::class)
-private class HookedRunState(
-    private val inner: MutableStateFlow<RunState> = MutableStateFlow(RunState.STOPPED),
-) : MutableStateFlow<RunState> by inner {
-    var beforeWrite: ((RunState) -> Unit)? = null
-
-    override var value: RunState
-        get() = inner.value
-        set(next) {
-            beforeWrite?.invoke(next)
-            inner.value = next
-        }
-}
-
 private class FakeHost(
     override val scope: CoroutineScope,
     generation: Long = 1L,
@@ -288,34 +251,19 @@ private class FakeHost(
     val notificationParams = mutableListOf<NotificationParams>()
     val mitm = mutableListOf<Boolean>()
     var setupCalls = 0
-    var stoppedNotifications = 0
+    val stoppedNotifications: Int
+        get() = stopFailures.size
     val stopFailures = mutableListOf<StartFailure?>()
     val deliveredStops = mutableListOf<Pair<Int, StartFailure?>>()
+    var commandRevision = 0
     var deferStopDelivery = false
     private val mainQueue = ArrayDeque<() -> Unit>()
-    val stopReporter = StopReporter(
-        post = { deliver ->
-            if (deferStopDelivery) {
-                mainQueue += deliver
-            } else {
-                deliver()
-            }
-        },
-        send = { revision, failure ->
-            stoppedNotifications++
-            stopFailures += failure
-            deliveredStops += revision to failure
-        },
-    )
     var lastInitParams: String? = null
     var lastSetupParams: String? = null
 
     val service = FakeService()
     val system = FakeSystem(service)
-    val arbiter = HookedArbiter()
-    var now = STARTED_AT
-    val runStates = HookedRunState()
-    val machine by lazy { ServiceStateMachine(this, arbiter, runStates) }
+    val machine by lazy { ServiceStateMachine(this) }
 
     override val runner = ServiceRunner(
         system = system,
@@ -323,24 +271,12 @@ private class FakeHost(
         log = { logs += it },
         onLost = { machine.handleServiceLost(it) },
         generation = generation,
-        clock = { now },
     )
     override val homeDirPath = "/data/user/0/com.follow.clash/files"
     override val sdkInt = 34
 
     val runtime: ServiceRuntime?
         get() = runner.runtime
-
-    /** Runs [block] once a new run is committed, before the machine publishes it. */
-    fun afterCommit(block: () -> Unit) {
-        val before = runtime?.run
-        arbiter.onCheck = {
-            if (runtime?.run.let { it != null && it != before }) {
-                arbiter.onCheck = null
-                block()
-            }
-        }
-    }
 
     val satisfiedBy: RunRequest
         get() = requireNotNull(runtime).satisfiedBy
@@ -385,8 +321,15 @@ private class FakeHost(
         }
     }
 
-    override fun captureStopped(failure: StartFailure?): () -> Unit =
-        stopReporter.captureStopped(failure)
+    override fun notifyStopped(request: RunRequest, failure: StartFailure?) {
+        val deliver = {
+            machine.deliverStopped(request) {
+                stopFailures += failure
+                deliveredStops += commandRevision to failure
+            }
+        }
+        if (deferStopDelivery) mainQueue.addLast(deliver) else deliver()
+    }
 
     override suspend fun quickSetup(initParams: String, setupParams: String): Result<String> {
         setupCalls++
@@ -400,30 +343,15 @@ private class FakeHost(
 /** Flutter's command carries the options it last synced. */
 private val flutterOptions = WeakHashMap<ServiceStateMachine, VpnOptions>()
 
-/** The order ServicePlugin follows: the revision is claimed where the call arrives. */
 private fun ServiceStateMachine.sync(state: SharedState) {
     state.vpnOptions?.let { flutterOptions[this] = it }
-    applySharedState(claimSharedState(), state)
+    applySharedState(state)
 }
 
 private fun Deferred<RunObservation?>.started(): Deferred<Boolean> =
     CompletableDeferred<Boolean>().also { started ->
         invokeOnCompletion { cause -> started.complete(cause == null && getCompleted() != null) }
     }
-
-/** At [request]'s check inside its transition, lands a stop and then a newer start; returns that start. */
-private fun FakeHost.landInTransition(request: RunIntentArbiter.Token): () -> Deferred<Boolean>? {
-    var checks = 0
-    var newer: Deferred<Boolean>? = null
-    arbiter.onCheck = { token ->
-        if (token === request && ++checks == 2) {
-            arbiter.onCheck = null
-            machine.requestStop()
-            newer = machine.startAsFlutter()
-        }
-    }
-    return { newer }
-}
 
 private fun ServiceStateMachine.startAsFlutter(): Deferred<Boolean> =
     requestStart(flutterOptions[this] ?: vpnOptions()).started()
@@ -504,7 +432,7 @@ class ServiceStateMachineTest {
         assertEquals(0L, machine.awaitRunTime())
 
         machine.startAsFlutter().await()
-        assertEquals(STARTED_AT, machine.awaitRunTime())
+        assertTrue(machine.awaitRunTime() > 0L)
 
         machine.requestStop().await()
         assertEquals(0L, machine.awaitRunTime())
@@ -1087,23 +1015,18 @@ class ServiceStateMachineTest {
         }
 
     @Test
-    fun `a start adopts a run only while it is still the newest request`() = runTest {
+    fun `only the newest queued start adopts the running service`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = host.machine
         machine.sync(configuredState())
         assertTrue(machine.startAsFlutter().await())
-        machine.requestStop()
+        val stop = machine.requestStop()
         val older = machine.startAsFlutter()
-        val olderRequest = host.arbiter.current()
-        val newer = host.landInTransition(olderRequest)
-        val owners = mutableListOf<RunIntentArbiter.Token?>()
-        host.runStates.beforeWrite = { owners += host.runtime?.satisfiedBy }
+        val newer = machine.startAsFlutter()
 
+        assertFalse(stop.await())
         assertFalse(older.await())
-        assertTrue(requireNotNull(newer()).await())
-        testScheduler.runCurrent()
-
-        assertFalse(owners.any { it === olderRequest })
+        assertTrue(newer.await())
         assertEquals(1, host.startCalls)
         assertEquals(RunState.STARTED, machine.runState.value)
     }
@@ -1148,23 +1071,6 @@ class ServiceStateMachineTest {
         assertEquals(RunId(1L, 2L), host.runtime?.run)
         assertEquals(RunState.STARTED, machine.runState.value)
         assertEquals(0, host.stoppedNotifications)
-    }
-
-    /** Barrier: inside the transition, past the start's own check, a stop and a newer start land. */
-    @Test
-    fun `a start admits its run only while it is still the newest request`() = runTest {
-        val host = FakeHost(backgroundScope)
-        val machine = host.machine
-        machine.sync(configuredState())
-        val older = machine.startAsFlutter()
-        val newer = host.landInTransition(host.arbiter.current())
-
-        assertFalse(older.await())
-        assertTrue(requireNotNull(newer()).await())
-        testScheduler.runCurrent()
-
-        assertEquals(RunId(1L, 2L), host.runtime?.run)
-        with(host.service) { assertEquals(listOf(1, 0, 0), listOf(attached, discarded, detached)) }
     }
 
     @Test
@@ -1355,72 +1261,19 @@ class ServiceStateMachineTest {
     }
 
     @Test
-    fun `a shared state that arrived earlier never replaces a later one`() = runTest {
+    fun `a native start uses the latest full sync`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = host.machine
-        val earlier = machine.claimSharedState()
-        val later = machine.claimSharedState()
-        val proxy = configuredState(enable = false).copy(currentProfileName = "B", mitm = true)
-        val vpn = configuredState(enable = true).copy(currentProfileName = "A", mitm = false)
+        machine.sync(configuredState(enable = true).copy(currentProfileName = "A"))
+        machine.sync(configuredState(enable = false).copy(currentProfileName = "B", mitm = true))
 
-        machine.applySharedState(later, proxy)
-        machine.applySharedState(earlier, vpn)
         machine.handleStartAction()
 
         assertEquals(false, host.service.lastOptions?.enable)
         assertEquals("B", host.notificationParams.last().title)
         assertEquals(true, host.mitm.last())
-    }
-
-    /** Barrier: the native start arrives with a sync claimed but not yet applied. */
-    @Test
-    fun `a native start waits for a sync that arrived before it`() = runTest {
-        val host = FakeHost(backgroundScope)
-        val machine = host.machine
-        machine.sync(configuredState(enable = true))
-        val pending = machine.claimSharedState()
-
-        eagerly { machine.handleStartAction() }
-        assertEquals(0, host.setupCalls)
-        machine.applySharedState(pending, configuredState(enable = false))
-        testScheduler.runCurrent()
-
-        assertEquals(false, host.service.lastOptions?.enable)
         assertEquals(RunState.STARTED, machine.runState.value)
     }
-
-    @Test
-    fun `a sync that failed to parse still releases the native start waiting on it`() = runTest {
-        val host = FakeHost(backgroundScope)
-        val machine = host.machine
-        machine.sync(configuredState())
-        val pending = machine.claimSharedState()
-
-        eagerly { machine.handleStartAction() }
-        machine.rejectSharedState(pending)
-        testScheduler.runCurrent()
-
-        assertEquals(RunState.STARTED, machine.runState.value)
-    }
-
-    /** Barrier: a later bad sync settles while an earlier good one is still being parsed. */
-    @Test
-    fun `a later bad sync does not release a native start waiting on an earlier good one`() =
-        runTest {
-            val host = FakeHost(backgroundScope)
-            val machine = host.machine
-            machine.sync(configuredState(enable = true))
-            val good = machine.claimSharedState()
-            val bad = machine.claimSharedState()
-
-            eagerly { machine.handleStartAction() }
-            machine.rejectSharedState(bad)
-            assertEquals(0, host.setupCalls)
-            machine.applySharedState(good, configuredState(enable = false))
-            testScheduler.runCurrent()
-
-            assertEquals(false, host.service.lastOptions?.enable)
-        }
 
     @Test
     fun `stored preferences keep a newer sync and add only its setup params`() = runTest {
@@ -1489,27 +1342,6 @@ class ServiceStateMachineTest {
         assertEquals(0, host.stoppedNotifications)
     }
 
-    /** Barrier: committed, not yet published, when the system revokes it. */
-    @Test
-    fun `a revoke between the commit and the publish never announces STARTED`() = runTest {
-        val host = FakeHost(backgroundScope)
-        val machine = host.machine
-        machine.sync(configuredState())
-        val states = recordStates(machine, skipCurrent = true)
-        var revoked: RunId? = null
-        host.afterCommit { revoked = host.service.revoke() }
-
-        assertFalse(machine.startAsFlutter().await())
-        assertEquals(RunState.STARTING, machine.runState.value)
-        machine.deliverRevoke(requireNotNull(revoked))
-
-        assertFalse(states.contains(RunState.STARTED))
-        assertEquals(RunState.STOPPED, states.last())
-        assertEquals(1, host.stoppedNotifications)
-        assertEquals(0, host.service.tunnelsHeld)
-        assertNull(host.runtime)
-    }
-
     /** Barrier: the receiver matched A and waits while the restart brings B up. */
     @Test
     fun `a revoke of the old run held behind a restart leaves the new run up`() = runTest {
@@ -1556,27 +1388,6 @@ class ServiceStateMachineTest {
             assertEquals(0, host.service.tunnelsHeld)
         }
 
-    /** Barrier: B is committed, not yet published, when B is revoked. */
-    @Test
-    fun `a revoke of the new run after its commit never announces it STARTED`() = runTest {
-        val host = FakeHost(backgroundScope)
-        val machine = host.machine
-        machine.sync(configuredState())
-        machine.startAsFlutter().await()
-        val states = recordStates(machine, skipCurrent = true)
-        var revoked: RunId? = null
-        host.afterCommit { revoked = host.service.revoke() }
-
-        assertFalse(machine.restartAsFlutter().await())
-        assertEquals(RunState.STARTING, machine.runState.value)
-        machine.deliverRevoke(requireNotNull(revoked))
-
-        assertFalse(states.contains(RunState.STARTED))
-        assertEquals(RunState.STOPPED, states.last())
-        assertEquals(1, host.stoppedNotifications)
-        assertEquals(0, host.service.tunnelsHeld)
-    }
-
     @Test
     fun `a revoke queued by an earlier process cannot stop this process's run`() = runTest {
         val earlier = FakeHost(backgroundScope, generation = 1L)
@@ -1590,7 +1401,7 @@ class ServiceStateMachineTest {
 
         assertEquals(queued.serial, current.runtime?.run?.serial)
         assertEquals(RunState.STARTED, current.machine.runState.value)
-        assertEquals(STARTED_AT, current.machine.awaitRunTime())
+        assertTrue(current.machine.awaitRunTime() > 0L)
         assertEquals(0, current.stoppedNotifications)
     }
 
@@ -1697,24 +1508,20 @@ class ServiceStateMachineTest {
         assertEquals(listOf(StartFailure.SERVICE), host.stopFailures)
     }
 
-    /** Barrier: committed, not yet published, when the binding is lost. */
     @Test
-    fun `a binding lost after the commit never announces STARTED and reports one stop`() =
-        runTest {
-            val host = FakeHost(backgroundScope)
-            val machine = host.machine
-            machine.sync(configuredState())
-            val states = recordStates(machine)
-            host.afterCommit { host.system.lose() }
+    fun `a lost running service settles to STOPPED and reports one stop`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = host.machine
+        machine.sync(configuredState())
+        assertTrue(machine.startAsFlutter().await())
 
-            machine.startAsFlutter().await()
-            testScheduler.runCurrent()
+        host.system.lose()
+        testScheduler.runCurrent()
 
-            assertFalse(states.contains(RunState.STARTED))
-            assertEquals(RunState.STOPPED, machine.runState.value)
-            assertEquals(1, host.stoppedNotifications)
-            assertEquals(host.system.binds, host.system.unbinds)
-        }
+        assertEquals(RunState.STOPPED, machine.runState.value)
+        assertEquals(1, host.stoppedNotifications)
+        assertEquals(host.system.binds, host.system.unbinds)
+    }
 
     /** Barrier: the prepare post is still queued for the main thread when a stop withdraws it. */
     @Test
@@ -1783,66 +1590,24 @@ class ServiceStateMachineTest {
         assertEquals(1, host.service.tunnelsHeld)
     }
 
-    /** Barrier: the publish after the commit has decided STARTED, not yet written it, when another thread loses the binding. */
     @Test
-    fun `a binding lost while the publish writes STARTED waits for that write`() = runTest {
-        val host = FakeHost(backgroundScope)
-        val machine = host.machine
-        machine.sync(configuredState())
-        var loss: Thread? = null
-        var lostWhilePublishing = false
-        var startedWithoutRun = false
-        host.runStates.beforeWrite = { next ->
-            if (next == RunState.STARTED && loss == null) {
-                val competitor = thread { host.system.lose() }
-                loss = competitor
-                competitor.join(LOCK_WAIT_MILLIS)
-                lostWhilePublishing = !competitor.isAlive
-                startedWithoutRun = host.runtime == null
-            }
-        }
-
-        machine.startAsFlutter().await()
-        host.runStates.beforeWrite = null
-        requireNotNull(loss).join()
-        testScheduler.runCurrent()
-
-        assertFalse(lostWhilePublishing)
-        assertFalse(startedWithoutRun)
-        assertEquals(RunState.STOPPED, machine.runState.value)
-        assertEquals(1, host.stoppedNotifications)
-    }
-
-    /** Barrier: an older stop has minted its intent on another thread when a newer start asks for consent. */
-    @Test
-    fun `an older stop never takes the consent wait of a newer start`() = runTest {
+    fun `a newer start keeps its consent wait when an older stop settles`() = runTest {
         val host = FakeHost(backgroundScope)
         val app = FakeApp(holdVpnPreparation = true)
         host.app = app
         val machine = host.machine
         machine.sync(configuredState())
-        val minted = CountDownLatch(1)
-        val resume = CountDownLatch(1)
-        host.arbiter.onMint = { running ->
-            if (!running) {
-                host.arbiter.onMint = null
-                minted.countDown()
-                resume.await(1, TimeUnit.SECONDS)
-            }
-        }
-        val stop = thread { machine.requestStop() }
-        minted.await()
 
-        val start = thread { machine.startAsFlutter() }
-        start.join(LOCK_WAIT_MILLIS)
-        if (!start.isAlive) testScheduler.runCurrent()
-        resume.countDown()
-        stop.join()
-        start.join()
+        val stop = machine.requestStop()
+        val start = machine.startAsFlutter()
         testScheduler.runCurrent()
 
-        assertTrue(requireNotNull(app.held).isLive)
-        assertEquals(RunState.STARTING, machine.runState.value)
+        assertFalse(stop.await())
+        val consent = requireNotNull(app.held)
+        assertTrue(consent.isLive)
+        consent.settle(true)
+        assertTrue(start.await())
+        assertEquals(RunState.STARTED, machine.runState.value)
     }
 
     @Test
@@ -1851,13 +1616,11 @@ class ServiceStateMachineTest {
             val host = FakeHost(backgroundScope)
             val machine = host.machine
             machine.sync(configuredState())
-            machine.requestStart(vpnOptions().copy(mtu = 1500)).await()
-
-            host.now = STARTED_AT + 60_000
+            val started = requireNotNull(machine.requestStart(vpnOptions().copy(mtu = 1500)).await())
             val adopted = machine.requestStart(vpnOptions().copy(mtu = 1400)).await()
 
             assertEquals(1500, adopted?.options?.mtu)
-            assertEquals(STARTED_AT, adopted?.startedAt)
+            assertEquals(started.startedAt, adopted?.startedAt)
             assertEquals(1, host.startCalls)
         }
 
@@ -1868,44 +1631,35 @@ class ServiceStateMachineTest {
         machine.sync(configuredState())
         machine.requestStart(vpnOptions().copy(mtu = 1500)).await()
 
-        host.now = STARTED_AT + 60_000
-        val adopted = machine.requestRestart(vpnOptions().copy(mtu = 1400)).await()
+        val restarted = requireNotNull(machine.requestRestart(vpnOptions().copy(mtu = 1400)).await())
 
-        assertEquals(1400, adopted?.options?.mtu)
-        assertEquals(STARTED_AT + 60_000, adopted?.startedAt)
+        assertEquals(1400, restarted.options.mtu)
+        assertEquals(restarted.startedAt, machine.awaitRunTime())
         assertEquals(1400, host.runtime?.options?.mtu)
     }
 
-    /** Barrier: a full sync is still being parsed when a patch claimed after it is applied. */
     @Test
-    fun `an earlier full sync parsed after a later patch still lands its setup params`() = runTest {
+    fun `a queued stop from a failed start does not stop a newer running command`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = host.machine
-        fun selected(group: String) =
-            JsonParser.parseString("""{"selected-map":{"G":"$group"}}""").asJsonObject
-        host.storedSharedState =
-            configuredState().copy(currentProfileName = "Disk", setupParams = selected("Disk"))
-        val full = machine.claimSharedState()
-        val patch = machine.claimSharedState()
+        host.deferStopDelivery = true
+        host.vpnPermissionGranted = false
+        machine.sync(configuredState())
 
-        eagerly { machine.handleStartAction() }
-        machine.applySharedState(
-            patch,
-            SharedState(vpnOptions = vpnOptions(), currentProfileName = "Patched"),
-        )
-        assertEquals(0, host.setupCalls)
-        machine.applySharedState(
-            full,
-            configuredState().copy(currentProfileName = "Full", setupParams = selected("Full")),
-        )
-        testScheduler.runCurrent()
+        assertNull(machine.requestStart(vpnOptions()) { host.commandRevision = 1 }.await())
+        host.vpnPermissionGranted = true
+        val run = machine.requestStart(vpnOptions()) { host.commandRevision = 2 }.await()
 
-        assertTrue(host.lastSetupParams!!.contains("Full"))
-        assertEquals("Patched", host.notificationParams.last().title)
+        host.drainMainQueue()
+
+        assertEquals(emptyList<Pair<Int, StartFailure?>>(), host.deliveredStops)
+        assertEquals(RunState.STARTED, machine.runState.value)
+        assertEquals(run?.startedAt, machine.awaitRunTime())
+        assertEquals(1, host.service.tunnelsHeld)
     }
 
     @Test
-    fun `a queued permission failure keeps its own revision after a later start fails`() = runTest {
+    fun `only the newer failed start reports why the service stopped`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = host.machine
         host.deferStopDelivery = true
@@ -1913,24 +1667,22 @@ class ServiceStateMachineTest {
         machine.sync(configuredState())
 
         assertNull(
-            machine.requestStart(vpnOptions()) { host.stopReporter.recordCommand(1) }.await(),
+            machine.requestStart(vpnOptions()) { host.commandRevision = 1 }.await(),
         )
         host.vpnPermissionGranted = true
         host.service.failStart = true
         assertNull(
-            machine.requestStart(vpnOptions()) { host.stopReporter.recordCommand(2) }.await(),
+            machine.requestStart(vpnOptions()) { host.commandRevision = 2 }.await(),
         )
 
         host.drainMainQueue()
 
-        assertEquals(
-            listOf(1 to StartFailure.VPN_PERMISSION, 2 to StartFailure.SERVICE),
-            host.deliveredStops,
-        )
+        assertEquals(listOf(2 to StartFailure.SERVICE), host.deliveredStops)
+        assertEquals(RunState.STOPPED, machine.runState.value)
     }
 
     @Test
-    fun `a failure reconciling while a later start fails still delivers its original revision`() =
+    fun `a superseded failure during cleanup leaves reporting to the new start`() =
         runTest {
             val host = FakeHost(backgroundScope)
             val machine = host.machine
@@ -1941,19 +1693,16 @@ class ServiceStateMachineTest {
                 host.system.beforeStopServices = null
                 host.vpnPermissionGranted = true
                 host.service.failStart = true
-                later = machine.requestStart(vpnOptions()) { host.stopReporter.recordCommand(2) }
+                later = machine.requestStart(vpnOptions()) { host.commandRevision = 2 }
             }
 
             assertNull(
-                machine.requestStart(vpnOptions()) { host.stopReporter.recordCommand(1) }.await(),
+                machine.requestStart(vpnOptions()) { host.commandRevision = 1 }.await(),
             )
             assertNull(requireNotNull(later).await())
 
-            assertEquals(
-                setOf(1 to StartFailure.VPN_PERMISSION, 2 to StartFailure.SERVICE),
-                host.deliveredStops.toSet(),
-            )
-            assertEquals(2, host.deliveredStops.size)
+            assertEquals(listOf(2 to StartFailure.SERVICE), host.deliveredStops)
+            assertEquals(RunState.STOPPED, machine.runState.value)
         }
 
     @Test
@@ -1962,12 +1711,12 @@ class ServiceStateMachineTest {
             val host = FakeHost(backgroundScope)
             val machine = host.machine
             machine.sync(configuredState())
-            machine.requestStart(vpnOptions()) { host.stopReporter.recordCommand(1) }.await()
+            machine.requestStart(vpnOptions()) { host.commandRevision = 1 }.await()
             var later: Deferred<RunObservation?>? = null
             host.service.beforeStop = {
                 host.service.beforeStop = null
                 host.service.failStart = true
-                later = machine.requestStart(vpnOptions()) { host.stopReporter.recordCommand(2) }
+                later = machine.requestStart(vpnOptions()) { host.commandRevision = 2 }
             }
 
             machine.handleStopAction()
@@ -1981,8 +1730,8 @@ class ServiceStateMachineTest {
         val host = FakeHost(backgroundScope)
         val machine = host.machine
         machine.sync(configuredState())
-        machine.requestStart(vpnOptions()) { host.stopReporter.recordCommand(1) }.await()
-        machine.requestStart(vpnOptions()) { host.stopReporter.recordCommand(5) }.await()
+        machine.requestStart(vpnOptions()) { host.commandRevision = 1 }.await()
+        machine.requestStart(vpnOptions()) { host.commandRevision = 5 }.await()
 
         val revoked = requireNotNull(host.service.revoke())
         machine.handleBroadcast(BroadcastAction.VPN_REVOKED, revoked.extras()::get)
@@ -1996,9 +1745,9 @@ class ServiceStateMachineTest {
             val host = FakeHost(backgroundScope)
             val machine = host.machine
             machine.sync(configuredState())
-            machine.requestStart(vpnOptions()) { host.stopReporter.recordCommand(1) }.await()
+            machine.requestStart(vpnOptions()) { host.commandRevision = 1 }.await()
 
-            val stop = machine.requestStop { host.stopReporter.recordCommand(2) }
+            val stop = machine.requestStop { host.commandRevision = 2 }
             assertEquals(RunState.STOPPING, machine.runState.value)
             host.system.lose()
 

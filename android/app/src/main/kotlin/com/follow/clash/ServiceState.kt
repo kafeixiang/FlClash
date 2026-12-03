@@ -40,12 +40,10 @@ object ServiceState {
 
     fun requestStop(onClaim: () -> Unit): Deferred<Boolean> = machine.requestStop(onClaim)
 
-    fun claimSharedState(): Long = machine.claimSharedState()
+    fun applySharedState(state: SharedState) = machine.applySharedState(state)
 
-    fun applySharedState(revision: Long, state: SharedState) =
-        machine.applySharedState(revision, state)
-
-    fun rejectSharedState(revision: Long) = machine.rejectSharedState(revision)
+    internal fun deliverStopped(request: RunRequest, send: () -> Unit) =
+        machine.deliverStopped(request, send)
 
     internal suspend fun handleServiceLost(token: RunRequest) = machine.handleServiceLost(token)
 }
