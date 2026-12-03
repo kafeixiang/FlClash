@@ -73,7 +73,11 @@ impl Key {
         let mut key: HKEY = null_mut();
         // SAFETY: `path` is NUL-terminated and outlives the call.
         let status = unsafe { RegOpenKeyExW(root, path.as_ptr(), 0, access, &mut key) };
-        (status == ERROR_SUCCESS).then_some(Self(key))
+        if status == ERROR_SUCCESS {
+            Some(Self(key))
+        } else {
+            None
+        }
     }
 
     fn create(root: HKEY, path: &str) -> Option<Self> {
