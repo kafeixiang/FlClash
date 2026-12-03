@@ -714,84 +714,44 @@ void main() {
     expect(adapter.requestCount, 0);
   });
 
-  test('a manifest read that never returns ends each probe at its deadline, '
-      'and the probes share that one read', () async {
-    var reads = 0;
-    final adapter = _ResponseAdapter(
-      (_) => throw StateError('ping should not be sent'),
-    );
-    final client = _client(
-      adapter,
-      readCoreSha256: () {
-        reads++;
-        return Completer<String>().future;
-      },
-    );
-    const deadline = Duration(milliseconds: 50);
-
-    final stopwatch = Stopwatch()..start();
-    expect(
-      await client.readiness(timeout: deadline, logFailure: false),
-      HelperReadiness.notReady,
-    );
-    expect(
-      await client.readiness(timeout: deadline, logFailure: false),
-      HelperReadiness.notReady,
-    );
-    expect(stopwatch.elapsed, lessThan(const Duration(seconds: 2)));
-    expect(reads, 1);
-    expect(adapter.requestCount, 0);
-  });
-
-  group('a manifest read that ends after its probe gave up', () {
-    late List<Completer<String>> reads;
-    late HelperClient client;
-    const deadline = Duration(milliseconds: 50);
-
-    setUp(() {
-      reads = [];
-      client = _client(
-        _ResponseAdapter(
-          (_) => ResponseBody.fromString(
-            r'C:\Helper.exe',
-            HttpStatus.ok,
-            headers: {
-              helperProtocolVersionHeader: [helperProtocolVersion],
-              Headers.contentTypeHeader: ['text/plain'],
-            },
-          ),
+  test(
+    'a manifest read that never returns times out and can be retried',
+    () async {
+      var reads = 0;
+      final adapter = _ResponseAdapter(
+        (_) => ResponseBody.fromString(
+          r'C:\Helper.exe',
+          HttpStatus.ok,
+          headers: {
+            helperProtocolVersionHeader: [helperProtocolVersion],
+            Headers.contentTypeHeader: ['text/plain'],
+          },
         ),
-        readCoreSha256: () => (reads..add(Completer<String>())).last.future,
       );
-    });
+      final client = _client(
+        adapter,
+        readCoreSha256: () async {
+          reads++;
+          return reads == 1 ? Completer<String>().future : _coreSha256;
+        },
+      );
 
-    test('keeps the SHA it read for the next probe', () async {
       expect(
-        await client.readiness(timeout: deadline, logFailure: false),
+        await client.readiness(
+          timeout: const Duration(milliseconds: 50),
+          logFailure: false,
+        ),
         HelperReadiness.notReady,
       );
-      reads.single.complete(_coreSha256);
-      await pumpEventQueue();
-
-      expect(await client.readiness(), HelperReadiness.ready);
-      expect(reads, hasLength(1));
-    });
-
-    test('is read again by the next probe when it fails', () async {
+      expect(adapter.requestCount, 0);
       expect(
-        await client.readiness(timeout: deadline, logFailure: false),
-        HelperReadiness.notReady,
+        await client.readiness(timeout: const Duration(seconds: 2)),
+        HelperReadiness.ready,
       );
-      reads.single.completeError(const FileSystemException('locked'));
-      await pumpEventQueue();
-
-      final next = client.readiness();
-      await pumpEventQueue();
-      expect(reads, hasLength(2));
-      reads.last.complete(_coreSha256);
-      expect(await next, HelperReadiness.ready);
-    });
-  });
+      expect(reads, 2);
+    },
+    timeout: const Timeout(Duration(seconds: 3)),
+  );
 
   test('the bundled manifest SHA is read only once across probes', () async {
     var reads = 0;
@@ -1071,22 +1031,6 @@ final class _ResponseAdapter implements HttpClientAdapter {
     requestCount++;
     return response(options);
   }
-
-  @override
-  void close({bool force = false}) {}
-}
-
-final class _AsyncResponseAdapter implements HttpClientAdapter {
-  final Future<ResponseBody> Function(RequestOptions options) response;
-
-  _AsyncResponseAdapter(this.response);
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) => response(options);
 
   @override
   void close({bool force = false}) {}

@@ -142,40 +142,14 @@ class System {
       return File(helperUnitPath).existsSync();
     }
     if (Platform.isWindows) {
-      return helperServiceRegistered(
-        rust_api.readServiceRegistration(key: helperServiceKey),
-      );
+      int? read(String value) =>
+          rust_api.readLocalMachineDword(key: helperServiceKey, value: value);
+      final start = read('Start');
+      return start != null &&
+          start != _serviceDisabled &&
+          read('DeleteFlag') != 1;
     }
     return false;
-  }
-
-  rust_api.RegistryKeyAccess? _loggedHelperAccess;
-
-  @visibleForTesting
-  bool helperServiceRegistered(rust_api.ServiceRegistration registration) {
-    final access = registration.access;
-    if (access != _loggedHelperAccess) {
-      _loggedHelperAccess = access;
-      commonPrint.log(
-        switch (access) {
-          rust_api.RegistryKeyAccess.found =>
-            'Helper service registration: Start=${registration.start} '
-                'DeleteFlag=${registration.deleteFlag}',
-          rust_api.RegistryKeyAccess.absent =>
-            'Helper service is not registered',
-          rust_api.RegistryKeyAccess.unreadable =>
-            'Helper service registration is unreadable; counting it as none',
-        },
-        logLevel: access == rust_api.RegistryKeyAccess.unreadable
-            ? LogLevel.warning
-            : LogLevel.info,
-      );
-    }
-    final start = registration.start;
-    return access == rust_api.RegistryKeyAccess.found &&
-        start != null &&
-        start != _serviceDisabled &&
-        registration.deleteFlag != 1;
   }
 
   Future<bool> checkIsAdmin() async {

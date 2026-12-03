@@ -1,17 +1,13 @@
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
-use windows_sys::Win32::Foundation::{
-    ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS, WIN32_ERROR,
-};
+use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS};
 use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegGetValueW, RegOpenKeyExW, RegSetValueExW,
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE, REG_BINARY,
     REG_OPTION_NON_VOLATILE, REG_ROUTINE_FLAGS, REG_SZ, REG_VALUE_TYPE, RRF_RT_REG_BINARY,
     RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
 };
-
-use crate::api::launch::{RegistryKeyAccess, ServiceRegistration};
 
 use super::entries::{
     run_value, startup_approved, url_command, url_protocol_key, RUN_KEY, STARTUP_APPROVED_ENABLED,
@@ -53,22 +49,6 @@ pub fn register_url_scheme(scheme: &str, executable: &str) -> bool {
             .is_some_and(|command| command.set_string("", &url_command(executable)))
 }
 
-pub fn read_service_registration(key: &str) -> ServiceRegistration {
-    let opened = Key::open_with(HKEY_LOCAL_MACHINE, key, KEY_READ);
-    let access = match &opened {
-        Ok(_) => RegistryKeyAccess::Found,
-        Err(ERROR_FILE_NOT_FOUND) => RegistryKeyAccess::Absent,
-        Err(_) => RegistryKeyAccess::Unreadable,
-    };
-    let key = opened.ok();
-    let dword = |value: &str| key.as_ref().and_then(|key| key.dword(value));
-    ServiceRegistration {
-        access,
-        start: dword("Start"),
-        delete_flag: dword("DeleteFlag"),
-    }
-}
-
 pub fn read_local_machine_dword(key: &str, value: &str) -> Option<u32> {
     Key::open(HKEY_LOCAL_MACHINE, key)?.dword(value)
 }
@@ -81,23 +61,19 @@ struct Key(HKEY);
 
 impl Key {
     fn open(root: HKEY, path: &str) -> Option<Self> {
-        Self::open_with(root, path, KEY_READ).ok()
+        Self::open_with(root, path, KEY_READ)
     }
 
     fn open_writable(root: HKEY, path: &str) -> Option<Self> {
-        Self::open_with(root, path, KEY_READ | KEY_WRITE).ok()
+        Self::open_with(root, path, KEY_READ | KEY_WRITE)
     }
 
-    fn open_with(root: HKEY, path: &str, access: u32) -> Result<Self, WIN32_ERROR> {
+    fn open_with(root: HKEY, path: &str, access: u32) -> Option<Self> {
         let path = wide(path);
         let mut key: HKEY = null_mut();
         // SAFETY: `path` is NUL-terminated and outlives the call.
         let status = unsafe { RegOpenKeyExW(root, path.as_ptr(), 0, access, &mut key) };
-        if status == ERROR_SUCCESS {
-            Ok(Self(key))
-        } else {
-            Err(status)
-        }
+        (status == ERROR_SUCCESS).then_some(Self(key))
     }
 
     fn create(root: HKEY, path: &str) -> Option<Self> {

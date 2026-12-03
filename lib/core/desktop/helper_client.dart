@@ -57,7 +57,7 @@ final class HelperClient {
   final String Function() _expectedHelperPath;
   final Future<String> Function() _readCoreSha256;
   final String Function() _baseUrl;
-  Future<String>? _coreSha256;
+  String? _coreSha256Cache;
 
   HelperClient({
     Dio? dio,
@@ -71,25 +71,21 @@ final class HelperClient {
 
   // The bundled manifest.json is a fixed build artifact; a usable value is read
   // once. An empty result means it is unusable now, so the Helper is skipped.
-  Future<String> _readCoreSha256Once() {
-    if (_coreSha256 case final reading?) {
-      return reading;
+  Future<String> _readCoreSha256Once() async {
+    final cached = _coreSha256Cache;
+    if (cached != null) {
+      return cached;
     }
-    final reading = _coreSha256 = _readCoreSha256OrEmpty();
-    reading.then((coreSha256) {
-      if (coreSha256.isEmpty && identical(_coreSha256, reading)) {
-        _coreSha256 = null;
-      }
-    });
-    return reading;
-  }
-
-  Future<String> _readCoreSha256OrEmpty() async {
+    String coreSha256;
     try {
-      return await _readCoreSha256();
+      coreSha256 = await _readCoreSha256();
     } catch (_) {
-      return '';
+      coreSha256 = '';
     }
+    if (coreSha256.isNotEmpty) {
+      _coreSha256Cache = coreSha256;
+    }
+    return coreSha256;
   }
 
   // The Helper protocol never leaves the machine; never route it through a
@@ -163,20 +159,17 @@ final class HelperClient {
       return HelperReadiness.notReady;
     }
     final cancelToken = CancelToken();
-    final expired = Completer<String>();
     final deadline = timeout == null
         ? null
-        : Timer(timeout, () {
-            cancelToken.cancel('helper ping deadline exceeded');
-            expired.completeError(
-              TimeoutException('helper manifest read deadline exceeded'),
-            );
-          });
+        : Timer(
+            timeout,
+            () => cancelToken.cancel('helper ping deadline exceeded'),
+          );
     try {
       final reading = _readCoreSha256Once();
-      final coreSha256 = await (deadline == null
+      final coreSha256 = await (timeout == null
           ? reading
-          : Future.any([reading, expired.future]));
+          : reading.timeout(timeout));
       if (coreSha256.isEmpty) {
         _logPingFailure('Core manifest is missing or invalid', logFailure);
         return HelperReadiness.manifestMissing;

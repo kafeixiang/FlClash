@@ -2,9 +2,7 @@ import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rust_api/rust_api.dart' as rust_api;
 
 import '../helpers/app_paths.dart';
 
@@ -366,62 +364,6 @@ void main() {
   group('Windows installArguments', () {
     test('names this process as the account the Helper serves', () {
       expect(Windows.installArguments(4242), 'install --owner-pid 4242');
-    });
-  });
-
-  group('Windows helper service registration', () {
-    rust_api.ServiceRegistration found({int? start, int? deleteFlag}) =>
-        rust_api.ServiceRegistration(
-          access: rust_api.RegistryKeyAccess.found,
-          start: start,
-          deleteFlag: deleteFlag,
-        );
-
-    test('counts only a readable, enabled one not marked for deletion', () {
-      expect(system.helperServiceRegistered(found(start: 3)), isTrue);
-      expect(system.helperServiceRegistered(found(start: 2)), isTrue);
-      expect(system.helperServiceRegistered(found(start: 4)), isFalse);
-      expect(
-        system.helperServiceRegistered(found(start: 3, deleteFlag: 1)),
-        isFalse,
-      );
-      expect(system.helperServiceRegistered(found()), isFalse);
-      for (final access in [
-        rust_api.RegistryKeyAccess.absent,
-        rust_api.RegistryKeyAccess.unreadable,
-      ]) {
-        expect(
-          system.helperServiceRegistered(
-            rust_api.ServiceRegistration(access: access, start: 3),
-          ),
-          isFalse,
-        );
-      }
-    });
-
-    test('logs a denied read apart from a missing one, once per change', () {
-      final logs = <String>[];
-      final print = debugPrint;
-      debugPrint = (message, {wrapWidth}) => logs.add(message ?? '');
-      addTearDown(() => debugPrint = print);
-      const absent = rust_api.ServiceRegistration(
-        access: rust_api.RegistryKeyAccess.absent,
-      );
-      const unreadable = rust_api.ServiceRegistration(
-        access: rust_api.RegistryKeyAccess.unreadable,
-      );
-
-      system.helperServiceRegistered(absent);
-      logs.clear();
-      system.helperServiceRegistered(absent);
-      system.helperServiceRegistered(unreadable);
-      system.helperServiceRegistered(unreadable);
-      system.helperServiceRegistered(absent);
-
-      expect(logs, [
-        '[APP] Helper service registration is unreadable; counting it as none',
-        '[APP] Helper service is not registered',
-      ]);
     });
   });
 

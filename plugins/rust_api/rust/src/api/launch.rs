@@ -14,26 +14,6 @@ pub fn register_url_scheme(scheme: String, executable: String) -> bool {
     crate::launch::register_url_scheme(&scheme, &executable)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RegistryKeyAccess {
-    Found,
-    Absent,
-    /// Denied by the key's ACL, or failed for another reason than its absence.
-    Unreadable,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ServiceRegistration {
-    pub access: RegistryKeyAccess,
-    pub start: Option<u32>,
-    pub delete_flag: Option<u32>,
-}
-
-#[frb(sync)]
-pub fn read_service_registration(key: String) -> ServiceRegistration {
-    crate::launch::read_service_registration(&key)
-}
-
 #[frb(sync)]
 pub fn read_local_machine_dword(key: String, value: String) -> Option<u32> {
     crate::launch::read_local_machine_dword(&key, &value)
