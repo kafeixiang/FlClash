@@ -165,6 +165,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get tun => 'TUN';
 
   @override
+  String get tailscale => 'Tailscale';
+
+  @override
   String get tunDesc => 'TUN ne fonctionne qu’en mode administrateur.';
 
   @override

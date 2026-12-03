@@ -261,7 +261,6 @@ const customProxyTypes = [
   'masque',
   'trusttunnel',
   'openvpn',
-  'tailscale',
   'zerotier',
   'easytier',
 ];
@@ -632,7 +631,6 @@ extension CustomProxyExt on CustomProxy {
         'wireguard',
         'shadowquic',
         'masque',
-        'tailscale',
         'zerotier',
         'easytier',
       }.contains(type),

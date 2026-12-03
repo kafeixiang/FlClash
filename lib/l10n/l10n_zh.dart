@@ -165,6 +165,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tun => '虚拟网卡';
 
   @override
+  String get tailscale => 'Tailscale';
+
+  @override
   String get tunDesc => '虚拟网卡仅在管理员模式生效。';
 
   @override

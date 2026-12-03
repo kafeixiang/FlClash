@@ -165,6 +165,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get tun => 'TUN';
 
   @override
+  String get tailscale => 'Tailscale';
+
+  @override
   String get tunDesc => 'TUN은 관리자 모드에서만 작동합니다.';
 
   @override

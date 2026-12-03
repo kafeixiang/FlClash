@@ -211,6 +211,7 @@ extension ServiceFaultL10n on ServiceFault {
       FaultService.tproxy => appLocalizations.tproxyPort,
       FaultService.tun => appLocalizations.tun,
       FaultService.dns => appLocalizations.dnsServer,
+      FaultService.mesh => appLocalizations.tailscale,
       FaultService.unknown => appLocalizations.other,
     };
     return address.isEmpty ? name : '$name $address';

@@ -48,6 +48,7 @@ enum FaultService {
   tproxy,
   tun,
   dns,
+  mesh,
   unknown;
 
   static FaultService parse(Object? name) =>

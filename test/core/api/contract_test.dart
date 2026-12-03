@@ -9,8 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'schema_core.dart';
 
 /// Methods of the schema this app never calls: the Kotlin service owns the
-/// first three, and the rest serve the views of a dashboard on the external
-/// controller.
+/// first three, the next four serve the views of a dashboard on the external
+/// controller, and `mesh.*` waits for a page of the joined networks.
 const _notCalledByDart = {
   'core.setPressure',
   'tun.start',
@@ -19,6 +19,11 @@ const _notCalledByDart = {
   'dns.query',
   'provider.healthCheck',
   'proxy.states',
+  'mesh.status',
+  'mesh.watch',
+  'mesh.setExitNode',
+  'mesh.logout',
+  'mesh.ping',
 };
 
 typedef _Call = Future<Object?> Function(CoreApi api);

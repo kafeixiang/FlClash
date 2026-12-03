@@ -165,6 +165,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get tun => 'TUN';
 
   @override
+  String get tailscale => 'Tailscale';
+
+  @override
   String get tunDesc => 'TUN работает только в режиме администратора.';
 
   @override

@@ -51,6 +51,7 @@
   "runtimeConfig": "런타임 구성",
   "allowLan": "LAN 허용",
   "tun": "TUN",
+  "tailscale": "Tailscale",
   "tunDesc": "TUN은 관리자 모드에서만 작동합니다.",
   "minimizeOnExit": "종료 시 최소화",
   "autoLaunch": "자동 실행",

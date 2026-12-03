@@ -51,6 +51,7 @@
   "runtimeConfig": "Configuration d’exécution",
   "allowLan": "Autoriser le LAN",
   "tun": "TUN",
+  "tailscale": "Tailscale",
   "tunDesc": "TUN ne fonctionne qu’en mode administrateur.",
   "minimizeOnExit": "Réduire à la fermeture",
   "autoLaunch": "Lancement automatique",

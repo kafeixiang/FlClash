@@ -122,6 +122,8 @@ const _argumentTypes = {
 /// a value it does not know reaches the views as text, not as a decode.
 const _keptAsText = {
   'Network',
+  'MeshState',
+  'MeshPath',
   'MitmIssueKind',
   'MitmUrlAction',
   'MitmPhase',

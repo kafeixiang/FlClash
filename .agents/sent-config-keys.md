@@ -73,7 +73,7 @@ reports through `concord -t`, not this table.
 | `ntp.server` | NTP override | android, macos, windows, linux | T0 | `"time.apple.com"` |
 | `ntp.write-to-system` | NTP override | android, macos, windows, linux | T0 | `false` |
 | `port` | general | android, macos, windows, linux | T0 | `0` |
-| `profile.store-selected` | fixed | android, macos, windows, linux | INERT | `true` |
+| `profile.store-selected` | fixed | android, macos, windows, linux | T0 | `true` |
 | `proxies` | profile | android, macos, windows, linux | T0 |  |
 | `proxy-groups` | profile | android, macos, windows, linux | T0 |  |
 | `proxy-providers` | profile | android, macos, windows, linux | T0 | `null` |

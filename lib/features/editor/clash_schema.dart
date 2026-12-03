@@ -415,7 +415,6 @@ const _proxyTypes = [
   'masque',
   'trusttunnel',
   'openvpn',
-  'tailscale',
   'zerotier',
   'direct',
   'dns',
@@ -1229,18 +1228,6 @@ const _proxyVariants = <String, Map<String, YamlSchema>>{
     'remote-dns-resolve': _bool,
     'dns': _strList,
   },
-  'tailscale': {
-    'udp': _bool,
-    ..._dial,
-    'hostname': _str,
-    'auth-key': _str,
-    'control-url': _str,
-    'state-dir': _str,
-    'ephemeral': _bool,
-    'accept-routes': _bool,
-    'exit-node': _str,
-    'exit-node-allow-lan-access': _bool,
-  },
   'zerotier': {
     'udp': _bool,
     ..._dial,
@@ -1450,6 +1437,23 @@ const _ntp = YamlSchema.map({
   'interval': _str,
   'dialer-proxy': _outbound,
 }, concordSection: 'ntp');
+
+const _mesh = YamlSchema.map({
+  'tailscale': YamlSchema.map({
+    'enable': _bool,
+    'hostname': _str,
+    'auth-key': _str,
+    'control-url': _str,
+    'state-dir': _str,
+    'ephemeral': _bool,
+    'accept-routes': _bool,
+    'exit-node': _str,
+    'exit-node-allow-lan-access': _bool,
+    'dialer-proxy': _outbound,
+    'interface-name': _str,
+    'routing-mark': _str,
+  }, concordSection: 'mesh.tailscale'),
+}, concordSection: 'mesh');
 
 const _tun = YamlSchema.map({
   'enable': _bool,
@@ -1985,6 +1989,7 @@ const clashConfigSchema = YamlSchema.map({
   'tun': _tun,
   'sniffer': _sniffer,
   'ntp': _ntp,
+  'mesh': _mesh,
   'listeners': YamlSchema.list(_listener),
   'tunnels': YamlSchema.list(
     YamlSchema.map({

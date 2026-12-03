@@ -420,6 +420,12 @@ abstract class AppLocalizations {
   /// **'TUN'**
   String get tun;
 
+  /// No description provided for @tailscale.
+  ///
+  /// In en, this message translates to:
+  /// **'Tailscale'**
+  String get tailscale;
+
   /// No description provided for @tunDesc.
   ///
   /// In en, this message translates to:

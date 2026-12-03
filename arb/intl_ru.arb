@@ -51,6 +51,7 @@
   "runtimeConfig": "Конфигурация выполнения",
   "allowLan": "Разрешить LAN",
   "tun": "TUN",
+  "tailscale": "Tailscale",
   "tunDesc": "TUN работает только в режиме администратора.",
   "minimizeOnExit": "Сворачивать при выходе",
   "autoLaunch": "Автозапуск",

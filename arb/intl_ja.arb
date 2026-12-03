@@ -51,6 +51,7 @@
   "runtimeConfig": "ランタイム設定",
   "allowLan": "LANプロキシ",
   "tun": "TUN",
+  "tailscale": "Tailscale",
   "tunDesc": "TUN は管理者モードでのみ有効です。",
   "minimizeOnExit": "終了時に最小化",
   "autoLaunch": "自動起動",
