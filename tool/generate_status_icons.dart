@@ -136,10 +136,12 @@ class _Renderer {
   Future<File> monochrome(File source) async {
     final copy = File('${tempDir.path}/mono-${_basename(source)}');
     await copy.writeAsString(
-      (await source.readAsString()).replaceAllMapped(
-        RegExp(r'\b(fill|stroke)="(?!none")[^"]*"'),
-        (match) => '${match[1]}="#000000"',
-      ),
+      (await source.readAsString())
+          .replaceFirst(RegExp(r'<g id="lights">[\s\S]*?</g>'), '')
+          .replaceAllMapped(
+            RegExp(r'\b(fill|stroke)="(?!none")[^"]*"'),
+            (match) => '${match[1]}="#000000"',
+          ),
     );
     return copy;
   }

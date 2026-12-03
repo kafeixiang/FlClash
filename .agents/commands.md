@@ -176,15 +176,18 @@ either; `actool` renders the bitmaps for systems before macOS 26 from the same l
 Launchers on Android 8 and later shape and shadow the adaptive layers themselves, so the layers carry no frame.
 The splash screen draws `ic_launcher_foreground` on `ic_launcher_background`, the plate's middle color.
 
-The running state uses the app icon's colors: the script copies `#face` of `app.svg`, with its axis mapped from the
-scaled glyph back to the lattice, into `status_2.svg`, `glyph.svg` and the Android `ic_service.xml`. Edit the
-running gradient in `app.svg` only. `status_1` (stopped) and `status_3` (TUN) keep their own hand-set colors.
+The running state uses the app icon's colors: the script copies the three gradients of `#body` in `app.svg` (`#face`
+as `fill`, `#sheen` and `#pearl`), with their geometry mapped from the scaled glyph back to the lattice, into
+`status_2.svg` and `glyph.svg`, so the running tray icon matches the Windows and Linux app icon beside it; the Android
+`ic_service.xml` takes `#face` alone. Edit the running gradients in `app.svg` only. `status_1` (stopped) and
+`status_3` (TUN) keep their own hand-set colors and the same two lights, tinted to their hue.
 
 `generate_status_icons.dart` writes the tray PNGs with Flutter `2.0x/`–`4.0x/` resolution variants to
 `assets/images/tray/unix/` and multi-size tray `.ico` files to `assets/images/tray/windows/`. `status_1`–`status_3` are the logo glyph alone and tell stopped, running and TUN
 apart only by color, so they carry no rings or shadow. macOS draws its menu bar icon as a template by default,
 where color is lost: `status_1` renders the bare logo from `assets_source/images/icon/glyph.svg` and `status_4`
-reuses `status_4.svg`, both recolored to black into `assets/images/tray/macos/`; the sources keep their colors.
+reuses `status_4.svg`, both recolored to black into `assets/images/tray/macos/`, without the `lights` group, whose
+layers would thicken a black edge; the sources keep their colors.
 With the tray menu's monochrome icon turned off, macOS loads the color PNGs from `assets/images/tray/unix/`.
 `glyph.svg` is also the geometry of the Android notification drawables
 `android/service/src/main/res/drawable/ic.xml` and `ic_service.xml`; change them together. `pubspec.yaml` declares the three tray directories with `platforms:` so each

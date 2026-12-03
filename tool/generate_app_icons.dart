@@ -13,6 +13,7 @@ const _runningGlyphs = [
   'assets_source/images/icon/glyph.svg',
   'assets_source/images/icon/status_2.svg',
 ];
+const _runningGradients = {'fill': 'face', 'sheen': 'sheen', 'pearl': 'pearl'};
 const _serviceIcon = 'android/service/src/main/res/drawable/ic_service.xml';
 
 // Glyph heights of the icons on main, which every output keeps: the phone
@@ -187,23 +188,14 @@ Future<void> _writeMacIcon(_AppIcon icon, _Output out) async {
   stdout.writeln('Generated $_macIcon/icon.json');
 }
 
-// The running tray icon, the bare glyph and the Android service icon fill the
-// unscaled glyph with the app icon's face gradient.
 void _writeRunningGradient(_AppIcon icon) {
   final face = icon.rawFace;
   for (final path in _runningGlyphs) {
     final file = File(path);
-    final svg = file.readAsStringSync().replaceFirstMapped(
-      RegExp(r'( *)<linearGradient id="fill"[\s\S]*?</linearGradient>'),
-      (match) {
-        final indent = match[1]!;
-        return '$indent<linearGradient id="fill" ${face.svgAxis} '
-            'gradientUnits="userSpaceOnUse">\n'
-            '${face.stops.map((stop) => '$indent  <stop offset="${_fixed(stop.offset, 4)}" '
-                'stop-color="${stop.color.toUpperCase()}"/>\n').join()}'
-            '$indent</linearGradient>';
-      },
-    );
+    var svg = file.readAsStringSync();
+    for (final MapEntry(key: id, value: source) in _runningGradients.entries) {
+      svg = svg.replaceFirst(_gradient(id), icon.rawGradient(source, id));
+    }
     file.writeAsStringSync(svg);
     stdout.writeln('Generated $path');
   }
@@ -261,6 +253,9 @@ void _writeMonochrome(String path, _AppIcon icon) {
   stdout.writeln('Generated $path');
 }
 
+RegExp _gradient(String id) =>
+    RegExp('<(linear|radial)Gradient id="$id"[\\s\\S]*?</\\1Gradient>');
+
 String _fixed(double value, int digits) {
   final text = value.toStringAsFixed(digits);
   return text.contains('.')
@@ -274,10 +269,6 @@ final class _Gradient {
   final math.Point<double> start;
   final math.Point<double> end;
   final List<({double offset, String color})> stops;
-
-  String get svgAxis =>
-      'x1="${_fixed(start.x, 2)}" y1="${_fixed(start.y, 2)}" '
-      'x2="${_fixed(end.x, 2)}" y2="${_fixed(end.y, 2)}"';
 
   String androidAxis(String indent) =>
       '${indent}android:startX="${_fixed(start.x, 2)}"\n'
@@ -413,6 +404,25 @@ final class _AppIcon {
       120 + (p.y - 120) / glyphScale,
     );
     return _Gradient(unscale(face.start), unscale(face.end), face.stops);
+  }
+
+  /// [source] under the id [as], mapped from the scaled glyph to the lattice.
+  String rawGradient(String source, String as) {
+    final element = _gradient(source).firstMatch(defs)![0]!;
+    return element.replaceFirstMapped(
+      RegExp('<[^>]*>'),
+      (tag) =>
+          tag[0]!.replaceFirst('id="$source"', 'id="$as"').replaceAllMapped(
+            RegExp(r'\b(x1|y1|x2|y2|cx|cy|r)="([-\d.]+)"'),
+            (attribute) {
+              final value = double.parse(attribute[2]!);
+              final mapped = attribute[1] == 'r'
+                  ? value / glyphScale
+                  : 120 + (value - 120) / glyphScale;
+              return '${attribute[1]}="${_fixed(mapped, 2)}"';
+            },
+          ),
+    );
   }
 
   math.Rectangle<double> get _rawBounds {
