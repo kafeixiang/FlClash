@@ -22,9 +22,7 @@ mixin _SetupTunAuthorization on _$SetupAction {
         if (_admitsTun(_core.session)) {
           restart?._hold(grant);
         } else {
-          restarted = ref
-              .read(coreActionProvider.notifier)
-              ._restartFor(_core.lifecycleRevision, grant);
+          restarted = ref.read(coreActionProvider.notifier)._restartFor(grant);
         }
       },
     );

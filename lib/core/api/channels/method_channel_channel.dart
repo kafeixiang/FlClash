@@ -67,15 +67,6 @@ final class MethodChannelFrameChannel implements SessionFrameChannel {
   }
 
   @override
-  bool sendTo(List<int> frame, int generation) {
-    if (generation != this.generation) {
-      return false;
-    }
-    send(frame);
-    return true;
-  }
-
-  @override
   Future<void> close() async {
     disconnect();
     await _frames.close();

@@ -95,8 +95,7 @@ class CoreService extends CoreBackend implements ListenerBackend {
   bool get bindsSessions => true;
 
   @override
-  Future<CoreLifecycleResult> restart({int? since}) =>
-      _lifecycle.restart(since: since);
+  Future<CoreLifecycleResult> restart() => _lifecycle.restart();
 
   @override
   Future<CoreLifecycleResult> stop() => _lifecycle.stop();

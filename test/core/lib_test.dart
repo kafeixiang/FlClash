@@ -373,26 +373,6 @@ void main() {
     expect(service.frames.generation, isNot(first));
   });
 
-  test('a restart asked for before a stop does not start again, while '
-      'one asked for before another restart does', () async {
-    await lib.start();
-    final asked = lib.lifecycleRevision;
-
-    await lib.restart(since: asked);
-    expect(
-      (await lib.restart(since: asked)).outcome,
-      CoreLifecycleOutcome.applied,
-    );
-
-    await lib.stop();
-    service.calls.clear();
-    expect(
-      (await lib.restart(since: asked)).outcome,
-      CoreLifecycleOutcome.superseded,
-    );
-    expect(service.calls, isEmpty);
-  });
-
   test('a stop issued while a restart shuts the old session down keeps it '
       'from starting, and a start after that starts once', () async {
     await lib.start();
@@ -412,15 +392,21 @@ void main() {
     expect(service.calls.where((call) => call == 'init'), hasLength(1));
   });
 
-  test('a restart asked for before a close is superseded by it', () async {
+  test('close during restart shutdown leaves no new session', () async {
     await lib.start();
-    final asked = lib.lifecycleRevision;
-    await lib.close();
+    service.calls.clear();
+    final gate = service.shutdownGate = Completer<void>();
 
-    expect(
-      (await lib.restart(since: asked)).outcome,
-      CoreLifecycleOutcome.superseded,
-    );
+    final restart = lib.restart();
+    await pumpEventQueue();
+    expect(service.calls, ['shutdown']);
+    final closing = lib.close();
+    gate.complete();
+
+    expect((await restart).outcome, CoreLifecycleOutcome.superseded);
+    await closing;
+    expect(service.calls, ['shutdown']);
+    expect(service.frames.generation, isNull);
     await expectLater(lib.restart(), throwsA(isA<StateError>()));
   });
 

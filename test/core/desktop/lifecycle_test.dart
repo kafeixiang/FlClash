@@ -591,51 +591,31 @@ void main() {
     await lifecycle.close();
   });
 
-  test('a fresh restart asked for before a stop does not launch', () async {
-    final transport = FakeDesktopCoreTransport();
-    final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
-    final lifecycle = _createLifecycle(
-      transport: transport,
-      resolver: MutableLauncherResolver(launcher),
-    );
-    final start = lifecycle.start();
-    transport.ready();
-    await launcher.started;
-    transport.connect(pid: 42, generation: 1);
-    await start;
-    final asked = lifecycle.revision;
+  test(
+    'a stop while restart releases its lease prevents a replacement',
+    () async {
+      final transport = FakeDesktopCoreTransport();
+      final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+      final lifecycle = _createLifecycle(
+        transport: transport,
+        resolver: MutableLauncherResolver(launcher),
+      );
+      await _startConnected(lifecycle, transport, launcher, pid: 42);
+      final gate = launcher.lease.stopGate = Completer<void>();
 
-    final stop = lifecycle.stop();
-    final restart = await lifecycle.restart(since: asked);
-    await stop;
+      final restart = lifecycle.restart();
+      await launcher.lease.stopStarted;
+      final stop = lifecycle.stop();
+      transport.disconnect(1);
+      gate.complete();
 
-    expect(restart.outcome, CoreLifecycleOutcome.superseded);
-    expect(launcher.startCount, 1);
-    expect(lifecycle.state, isA<DesktopCoreIdle>());
-    await lifecycle.close();
-  });
-
-  test('a fresh restart asked for before a close is superseded by it, and '
-      'one asked for after it fails', () async {
-    final transport = FakeDesktopCoreTransport();
-    final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
-    final lifecycle = _createLifecycle(
-      transport: transport,
-      resolver: MutableLauncherResolver(launcher),
-    );
-    await _startConnected(lifecycle, transport, launcher, pid: 42);
-    final asked = lifecycle.revision;
-
-    await lifecycle.close();
-
-    final stale = await lifecycle.restart(since: asked);
-    expect(stale.outcome, CoreLifecycleOutcome.superseded);
-    await expectLater(
-      lifecycle.restart(),
-      throwsA(_hasCode('lifecycle_closed')),
-    );
-    expect(launcher.startCount, 1);
-  });
+      expect((await restart).outcome, CoreLifecycleOutcome.superseded);
+      await stop;
+      expect(launcher.startCount, 1);
+      expect(lifecycle.state, isA<DesktopCoreIdle>());
+      await lifecycle.close();
+    },
+  );
 
   test('each launch asks what it needs the Helper for, waits for it only '
       'when there is something, and keeps the answer', () async {
@@ -1026,6 +1006,10 @@ void main() {
     await lifecycle.close();
 
     await expectLater(lifecycle.start(), throwsA(_hasCode('lifecycle_closed')));
+    await expectLater(
+      lifecycle.restart(),
+      throwsA(_hasCode('lifecycle_closed')),
+    );
   });
 
   group('Helper unconfirmed launch leftover', () {

@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:fl_clash/core/api/frame_channel.dart';
 import 'package:fl_clash/core/desktop/transport.dart';
 
-final class SocketFrameChannel implements FrameChannel {
+final class SocketFrameChannel implements TargetedFrameChannel {
   final DesktopCoreTransport transport;
   final StreamController<ChannelEvent> _events =
       StreamController<ChannelEvent>.broadcast();

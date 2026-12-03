@@ -191,26 +191,23 @@ void main() {
       expect(boundAddresses, hasLength(1));
     });
 
-    test('a connection wait that times out stops listening', () async {
-      final events = StreamController<DesktopTransportEvent>.broadcast();
-      addTearDown(events.close);
-      final counted = IpcCoreTransport(
-        address: 'test-address',
-        bind: (_) async => server,
-        events: events,
-      );
-      addTearDown(counted.close);
-      await counted.open();
-
-      for (var attempt = 0; attempt < 3; attempt++) {
+    test(
+      'after a connection wait times out a later wait still connects',
+      () async {
+        await transport.open();
         await expectLater(
-          counted.waitUntilConnected(const Duration(milliseconds: 1)),
+          transport.waitUntilConnected(const Duration(milliseconds: 1)),
           throwsA(isA<TimeoutException>()),
         );
-      }
 
-      expect(events.hasListener, isFalse);
-    });
+        final waiting = transport.waitUntilConnected(
+          const Duration(seconds: 1),
+        );
+        await _authenticate(transport, server, pid: 4321);
+
+        expect((await waiting).pid, 4321);
+      },
+    );
 
     test('a connection wait ends with the transport', () async {
       await transport.open();

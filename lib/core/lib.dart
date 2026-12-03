@@ -28,8 +28,7 @@ class CoreLib extends CoreBackend {
   Future<CoreLifecycleResult>? _closeOperation;
   Future<void> _lastOperation = Future<void>.value();
   int _lifecycleRevision = 0;
-  int _stoppedAt = 0;
-  bool _wantsSession = false;
+  Object? _sessionIntent;
   bool _closed = false;
 
   CoreLib._internal() : this._(service);
@@ -87,7 +86,7 @@ class CoreLib extends CoreBackend {
     if (_closed) {
       return Future.error(StateError('Core lifecycle is closed'));
     }
-    _wantsSession = true;
+    _sessionIntent ??= Object();
     return _enqueue(_start);
   }
 
@@ -98,14 +97,14 @@ class CoreLib extends CoreBackend {
         outcome: CoreLifecycleOutcome.coalesced,
       );
     }
-    if (!_wantsSession) {
+    if (_sessionIntent == null) {
       return _superseded(revision);
     }
     final initializationError = await _service?.init() ?? '';
     if (initializationError.isNotEmpty) {
       throw StateError(initializationError);
     }
-    if (!_wantsSession) {
+    if (_sessionIntent == null) {
       await _service?.shutdown();
       return _superseded(revision);
     }
@@ -132,7 +131,7 @@ class CoreLib extends CoreBackend {
       await _disconnect();
       throw StateError(syncError);
     }
-    if (!_wantsSession) {
+    if (_sessionIntent == null) {
       return _superseded(revision);
     }
     return CoreLifecycleResult(
@@ -156,20 +155,14 @@ class CoreLib extends CoreBackend {
   int get lifecycleRevision => _lifecycleRevision;
 
   @override
-  Future<CoreLifecycleResult> restart({int? since}) {
-    if (since != null && _stoppedAt > since) {
-      return Future.value(_superseded(_lifecycleRevision));
-    }
+  Future<CoreLifecycleResult> restart() {
     if (_closed) {
       return Future.error(StateError('Core lifecycle is closed'));
     }
-    _wantsSession = true;
+    final intent = _sessionIntent ??= Object();
     return _enqueue((revision) async {
-      if (since != null && _stoppedAt > since) {
-        return _superseded(revision);
-      }
       await _stop(revision);
-      if (_stoppedAt > revision) {
+      if (!identical(_sessionIntent, intent)) {
         return _superseded(revision);
       }
       return _start(revision);
@@ -181,10 +174,8 @@ class CoreLib extends CoreBackend {
     if (_closed) {
       return Future.error(StateError('Core lifecycle is closed'));
     }
-    _wantsSession = false;
-    final stopping = _enqueue(_stop);
-    _stoppedAt = _lifecycleRevision;
-    return stopping;
+    _sessionIntent = null;
+    return _enqueue(_stop);
   }
 
   Future<CoreLifecycleResult> _stop(int revision) async {
@@ -213,11 +204,9 @@ class CoreLib extends CoreBackend {
 
   Future<CoreLifecycleResult> _close() async {
     _closed = true;
-    _wantsSession = false;
+    _sessionIntent = null;
     try {
-      final closing = _enqueue(_stop);
-      _stoppedAt = _lifecycleRevision;
-      return await closing;
+      return await _enqueue(_stop);
     } finally {
       await _sessionEvents?.cancel();
       await _crashController.close();

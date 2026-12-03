@@ -16,8 +16,7 @@ abstract interface class DesktopCoreLifecycleController {
 
   Future<CoreLifecycleResult> start();
 
-  /// With [since], a stop or close issued after that revision supersedes it.
-  Future<CoreLifecycleResult> restart({int? since});
+  Future<CoreLifecycleResult> restart();
 
   Future<CoreLifecycleResult> stop();
 
@@ -96,7 +95,6 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
   Completer<void> _desiredChanged = Completer<void>();
   Future<CoreLifecycleResult>? _closing;
   int _revision = 0;
-  int _haltedAt = 0;
   bool _working = false;
   bool _crashCleanupDue = false;
 
@@ -132,8 +130,7 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
   Future<CoreLifecycleResult> start() => _submit(_Goal.running);
 
   @override
-  Future<CoreLifecycleResult> restart({int? since}) =>
-      _submit(_Goal.running, fresh: true, since: since);
+  Future<CoreLifecycleResult> restart() => _submit(_Goal.running, fresh: true);
 
   @override
   Future<CoreLifecycleResult> stop() => _submit(_Goal.stopped);
@@ -145,19 +142,7 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
 
   bool get _closingDown => _desired.goal == _Goal.closed;
 
-  Future<CoreLifecycleResult> _submit(
-    _Goal goal, {
-    bool fresh = false,
-    int? since,
-  }) {
-    if (since != null && _haltedAt > since) {
-      return Future.value(
-        CoreLifecycleResult(
-          revision: _revision,
-          outcome: CoreLifecycleOutcome.superseded,
-        ),
-      );
-    }
+  Future<CoreLifecycleResult> _submit(_Goal goal, {bool fresh = false}) {
     if (_closingDown) {
       return Future.error(
         DesktopCoreFailure(
@@ -168,9 +153,6 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
       );
     }
     final command = _Command(_Intent(++_revision, goal, fresh: fresh));
-    if (goal != _Goal.running) {
-      _haltedAt = _revision;
-    }
     _commands.add(command);
     _desired = command.intent;
     final changed = _desiredChanged;

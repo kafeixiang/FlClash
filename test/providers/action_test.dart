@@ -1075,7 +1075,7 @@ class _TestCoreAction extends CoreAction {
   }
 
   @override
-  Future<CoreLifecycleResult> restartLifecycle({int? since}) {
+  Future<CoreLifecycleResult> restartLifecycle() {
     lifecycleRestartCount++;
     return restartCompleter?.future ?? Future.value(restartResult);
   }
@@ -1143,7 +1143,7 @@ const _restartResult = CoreLifecycleResult(
 
 class _FailingRestartCoreAction extends _TestCoreAction {
   @override
-  Future<CoreLifecycleResult> restartLifecycle({int? since}) async {
+  Future<CoreLifecycleResult> restartLifecycle() async {
     throw _restartFailure;
   }
 }

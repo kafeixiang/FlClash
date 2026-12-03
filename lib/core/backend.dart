@@ -25,8 +25,7 @@ abstract class CoreBackend {
 
   Future<CoreLifecycleResult> start();
 
-  /// With [since], a stop or close issued after that revision supersedes it.
-  Future<CoreLifecycleResult> restart({int? since});
+  Future<CoreLifecycleResult> restart();
 
   Future<CoreLifecycleResult> stop();
 

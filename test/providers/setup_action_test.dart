@@ -235,18 +235,14 @@ class _ScriptedGrantSetupAction extends SetupAction {
   }
 }
 
-/// Each launch commits what [onRestart] returns; a restart asked for before
-/// [haltedAt] is superseded, as the desktop lifecycle's is.
 class _StubLifecycleCoreAction extends CoreAction {
   int lifecycleRestarts = 0;
-  final List<int?> sinces = [];
   Completer<void>? startGate;
   Completer<void>? restartGate;
   CoreLifecycleOutcome outcome = CoreLifecycleOutcome.applied;
   Error? restartError;
   DesktopCoreSession? Function()? onRestart;
   int Function() submit = () => 1;
-  int haltedAt = 0;
 
   @override
   Future<void> initCore() async {}
@@ -262,14 +258,7 @@ class _StubLifecycleCoreAction extends CoreAction {
   }
 
   @override
-  Future<CoreLifecycleResult> restartLifecycle({int? since}) async {
-    sinces.add(since);
-    if (since != null && haltedAt > since) {
-      return CoreLifecycleResult(
-        revision: since,
-        outcome: CoreLifecycleOutcome.superseded,
-      );
-    }
+  Future<CoreLifecycleResult> restartLifecycle() async {
     lifecycleRestarts++;
     final issued = submit();
     final gate = restartGate;
@@ -4530,8 +4519,8 @@ void main() {
         expect(setupAction.coreRunningCalls.last, isFalse);
       });
 
-      test('of two fresh sessions asked for while a restart runs, the later '
-          'ask decides whether a stop supersedes it', () async {
+      test('two fresh requests share a replacement even when a reapply joins '
+          'after them', () async {
         final setupAction = _ScriptedGrantSetupAction([
           () async => AuthorizeCode.success,
           () async => AuthorizeCode.success,
@@ -4542,52 +4531,23 @@ void main() {
         coreAction.onRestart = () => session = _session(revision);
         when(() => _applied(api)).thenAnswer((_) async => const []);
 
-        final restart = scoped.read(coreActionProvider.notifier).restartCore();
+        final action = scoped.read(coreActionProvider.notifier);
+        final restart = action.restartCore();
         await pumpEventQueue();
         setTun(scoped, enable: true);
         final first = setupAction.updateConfig();
         await pumpEventQueue();
-        coreAction.haltedAt = ++revision;
         scoped.read(authorizedTunEnableProvider.notifier).value =
             TunAuthorizationState.none;
         final second = setupAction.updateConfig();
         await pumpEventQueue();
-        final secondAsk = revision;
+        final joined = action.restartCore();
         restartGate.complete();
+
         await Future.wait([first, second]);
-
-        expect(await restart, isTrue);
-        expect(coreAction.sinces, [0, secondAsk]);
-      });
-
-      test('a fresh session asked for before a stop is superseded by it, '
-          'whatever joins the restart later', () async {
-        final setupAction = _ScriptedGrantSetupAction([
-          () async => AuthorizeCode.success,
-        ]);
-        final coreAction = _StubLifecycleCoreAction();
-        final restartGate = coreAction.restartGate = Completer<void>();
-        final scoped = scopedWith(setupAction, coreAction: coreAction);
-        coreAction.onRestart = () =>
-            session = _session(coreAction.lifecycleRestarts);
-        when(() => _applied(api)).thenAnswer((_) async => const []);
-
-        final restart = scoped.read(coreActionProvider.notifier).restartCore();
-        await pumpEventQueue();
-        setTun(scoped, enable: true);
-        final patch = setupAction.updateConfig();
-        await pumpEventQueue();
-        final askedAt = revision;
-        coreAction.haltedAt = ++revision;
-        ++revision;
-        final later = scoped.read(coreActionProvider.notifier).restartCore();
-        restartGate.complete();
-        await Future.wait([restart, patch, later]);
-
-        expect(coreAction.sinces, [0, askedAt]);
-        expect(await restart, isFalse);
-        expect(await later, isFalse);
-        expect(authorization(scoped), TunAuthorizationState.none);
+        expect(await Future.wait([restart, joined]), [true, true]);
+        expect(coreAction.lifecycleRestarts, 2);
+        expect(authorization(scoped), TunAuthorizationState.authorized);
       });
 
       test('a desktop config with no Core committed is not sent; one that '

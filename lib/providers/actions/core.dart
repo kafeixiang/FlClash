@@ -63,13 +63,11 @@ class CoreAction extends _$CoreAction {
   }
 
   @protected
-  Future<CoreLifecycleResult> restartLifecycle({int? since}) {
-    return _core.restart(since: since);
+  Future<CoreLifecycleResult> restartLifecycle() {
+    return _core.restart();
   }
 
-  // Nothing in lib/ calls CoreController.stop(); only close() (app exit)
-  // supersedes a start/restart. statusFirst lets _onCrash catch a crash
-  // during initCore itself (it early-returns unless status is connected).
+  // statusFirst lets _onCrash catch a crash during initCore itself.
   Future<bool> _applyLifecycleResult(
     CoreLifecycleResult result, {
     bool statusFirst = false,
@@ -124,24 +122,23 @@ class CoreAction extends _$CoreAction {
   }
 
   /// Completes with the final outcome of the restart this call joined.
-  Future<bool> restartCore() =>
-      _joinRunning() ?? _runRestart(CoreRestart._(_core.lifecycleRevision));
+  Future<bool> restartCore() => _joinRunning() ?? _runRestart(CoreRestart._());
 
   Future<bool> _joinRestart() => _joinRunning() ?? Future.value(false);
 
   Future<bool>? _joinRunning() {
     final running = _restart;
-    running?._ask(const _Reapply());
+    running?._ask(_RestartStep.reapply);
     return running?._done.future;
   }
 
-  Future<bool> _restartFor(int since, TunGrant grant) {
+  Future<bool> _restartFor(TunGrant grant) {
     final running = _restart;
     if (running == null) {
-      return _runRestart(CoreRestart._(since).._hold(grant));
+      return _runRestart(CoreRestart._().._hold(grant));
     }
     running
-      .._ask(_Fresh(since))
+      .._ask(_RestartStep.fresh)
       .._hold(grant);
     return running._done.future;
   }
@@ -160,10 +157,14 @@ class CoreAction extends _$CoreAction {
         ref.read(patchClashConfigProvider).tun.enable,
         onGrant: request._hold,
       );
-      for (var step = request._take(); step is! _Idle; step = request._take()) {
-        if (step case _Fresh(:final since)) {
+      for (
+        var step = request._take();
+        step != _RestartStep.idle;
+        step = request._take()
+      ) {
+        if (step == _RestartStep.fresh) {
           ref.read(coreStatusProvider.notifier).value = CoreStatus.connecting;
-          final result = await restartLifecycle(since: since);
+          final result = await restartLifecycle();
           if (!await _applyLifecycleResult(result, statusFirst: true)) {
             succeeded = false;
             break;
@@ -198,48 +199,27 @@ class CoreAction extends _$CoreAction {
   }
 }
 
-sealed class _RestartStep {
-  const _RestartStep();
-}
-
-final class _Idle extends _RestartStep {
-  const _Idle();
-}
-
-final class _Reapply extends _RestartStep {
-  const _Reapply();
-}
-
-final class _Fresh extends _RestartStep {
-  final int since;
-
-  const _Fresh(this.since);
-}
+enum _RestartStep { idle, reapply, fresh }
 
 final class CoreRestart {
   final _done = Completer<bool>();
   final _grants = <TunGrant>[];
-  _RestartStep _pending;
+  _RestartStep _pending = _RestartStep.fresh;
   _RunRequest? _run;
 
-  CoreRestart._(int freshSince) : _pending = _Fresh(freshSince);
+  CoreRestart._();
 
   void _hold(TunGrant grant) => _grants.add(grant);
 
-  /// A fresh session outranks a reapply; of two, the later ask stands.
   void _ask(_RestartStep step) {
-    _pending = switch ((_pending, step)) {
-      (_Fresh(since: final held), _Fresh(:final since)) => _Fresh(
-        since > held ? since : held,
-      ),
-      (_Fresh(), _) => _pending,
-      _ => step,
-    };
+    if (_pending != _RestartStep.fresh) {
+      _pending = step;
+    }
   }
 
   _RestartStep _take() {
     final step = _pending;
-    _pending = const _Idle();
+    _pending = _RestartStep.idle;
     return step;
   }
 }

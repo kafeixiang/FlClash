@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:fl_clash/core/api/frame_channel.dart';
 
-class FakeFrameChannel implements FrameChannel {
+class FakeFrameChannel implements TargetedFrameChannel {
   final _frames = StreamController<Uint8List>.broadcast(sync: true);
   final _events = StreamController<ChannelEvent>.broadcast(sync: true);
   final List<Map<String, Object?>> sent = [];

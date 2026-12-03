@@ -111,7 +111,7 @@ final class IpcCoreTransport implements DesktopCoreTransport {
 
   final IpcServerBinder _bind;
   final Duration _handshakeTimeout;
-  final StreamController<DesktopTransportEvent> _events;
+  final _events = StreamController<DesktopTransportEvent>.broadcast();
   final StreamController<Uint8List> _frames =
       StreamController<Uint8List>.broadcast();
 
@@ -129,10 +129,8 @@ final class IpcCoreTransport implements DesktopCoreTransport {
     required this.address,
     IpcServerBinder? bind,
     Duration handshakeTimeout = const Duration(seconds: 5),
-    StreamController<DesktopTransportEvent>? events,
   }) : _bind = bind ?? _bindIpcServer,
-       _handshakeTimeout = handshakeTimeout,
-       _events = events ?? StreamController<DesktopTransportEvent>.broadcast();
+       _handshakeTimeout = handshakeTimeout;
 
   static Future<IpcServer> _bindIpcServer(String address) {
     return IpcServer.bind(address: address);
