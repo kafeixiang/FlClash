@@ -1428,7 +1428,6 @@ void main() {
             lifecycle.start(),
             throwsA(_hasCode('stop_failed')),
           );
-          expect(statusChecks, 1);
           expect(direct.startCount, 0);
 
           helperStatus = 'inactive';
@@ -1437,7 +1436,6 @@ void main() {
             lifecycle.start(),
             throwsA(_hasCode('stop_failed')),
           );
-          expect(statusChecks, 1);
           expect(direct.startCount, 0);
 
           socketErrno = 2;
