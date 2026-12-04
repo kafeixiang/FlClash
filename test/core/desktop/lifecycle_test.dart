@@ -176,19 +176,76 @@ void main() {
 
     await expectLater(
       lifecycle.restart(),
-      throwsA(
-        isA<DesktopCoreFailure>()
-            .having((failure) => failure.code, 'code', 'lifecycle_error')
-            .having(
-              (failure) => failure.phase,
-              'phase',
-              DesktopCorePhase.stopping,
-            ),
-      ),
+      throwsA(_unclassified(DesktopCorePhase.stopping)),
     );
     expect(launcher.startCount, 1);
     await lifecycle.close();
   });
+
+  test('a listener that cannot be rebuilt after a failed start fails while '
+      'starting', () async {
+    final transport = FakeDesktopCoreTransport()
+      ..resetError = StateError('reset failed');
+    final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+    final lifecycle = _createLifecycle(
+      transport: transport,
+      resolver: MutableLauncherResolver(launcher),
+    );
+
+    final start = lifecycle.start();
+    final failed = expectLater(
+      start,
+      throwsA(_unclassified(DesktopCorePhase.starting)),
+    );
+    transport.ready();
+    await launcher.started;
+    transport.connect(pid: 7, generation: 1);
+
+    await failed;
+    expect(launcher.lease.stopCount, 1);
+    await lifecycle.close();
+  });
+
+  test(
+    'a session ID that cannot be made fails before anything starts',
+    () async {
+      final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+      final lifecycle = _createLifecycle(
+        transport: FakeDesktopCoreTransport(),
+        resolver: MutableLauncherResolver(launcher),
+        sessionIdFactory: () => throw UnsupportedError('no secure random'),
+      );
+
+      await expectLater(
+        lifecycle.start(),
+        throwsA(_unclassified(DesktopCorePhase.idle)),
+      );
+      expect(launcher.startCount, 0);
+      await lifecycle.close();
+    },
+  );
+
+  test(
+    'a listener that cannot close after a stop fails while stopping',
+    () async {
+      final transport = FakeDesktopCoreTransport()
+        ..closeError = StateError('close failed');
+      final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+      final lifecycle = _createLifecycle(
+        transport: transport,
+        resolver: MutableLauncherResolver(launcher),
+      );
+      await _startConnected(lifecycle, transport, launcher, pid: 42);
+
+      final failed = expectLater(
+        lifecycle.close(),
+        throwsA(_unclassified(DesktopCorePhase.stopping)),
+      );
+      await launcher.lease.stopStarted;
+      transport.disconnect(1);
+      await failed;
+    },
+  );
 
   test('a start after a bind that never returned binds again', () async {
     final transport = FakeDesktopCoreTransport()..hangOpen = true;
@@ -454,16 +511,7 @@ void main() {
       );
 
       final close = lifecycle.close();
-      await expectLater(
-        close,
-        throwsA(
-          isA<DesktopCoreFailure>().having(
-            (error) => error.code,
-            'code',
-            'lifecycle_error',
-          ),
-        ),
-      );
+      await expectLater(close, throwsA(_unclassified(DesktopCorePhase.idle)));
 
       expect(lifecycle.session, isNull);
       expect(identical(lifecycle.close(), close), isTrue);
@@ -1564,6 +1612,12 @@ Matcher _failedAt(int revision) {
       .having((error) => error.revision, 'revision', revision);
 }
 
+Matcher _unclassified(DesktopCorePhase phase) {
+  return isA<DesktopCoreFailure>()
+      .having((error) => error.code, 'code', 'lifecycle_error')
+      .having((error) => error.phase, 'phase', phase);
+}
+
 Matcher _hasCode(String code) {
   return isA<DesktopCoreFailure>().having((error) => error.code, 'code', code);
 }
@@ -1583,13 +1637,14 @@ DesktopCoreLifecycle _createLifecycle({
   Duration disconnection = const Duration(seconds: 1),
   Future<void> Function()? greet,
   Object? Function()? helperDemand,
+  String Function()? sessionIdFactory,
 }) {
   return DesktopCoreLifecycle(
     transport: transport,
     launcherResolver: resolver,
     greet: greet ?? () async {},
     helperDemand: helperDemand ?? () => null,
-    sessionIdFactory: () => _sessionId,
+    sessionIdFactory: sessionIdFactory ?? () => _sessionId,
     verifyPeerPid: true,
     timeouts: DesktopCoreTimeouts(
       ready: const Duration(seconds: 1),

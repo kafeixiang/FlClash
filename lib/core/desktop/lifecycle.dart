@@ -182,6 +182,10 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
   }
 
   Future<void> _pursue(_Intent intent) async {
+    // Read before reconciling, which clears the Core it tears down.
+    final phase = _core is _Absent
+        ? DesktopCorePhase.idle
+        : DesktopCorePhase.stopping;
     try {
       await _reconcile(intent);
       final latest = _desired;
@@ -189,12 +193,11 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
         _settle(latest);
       }
     } catch (error, stackTrace) {
-      // A start wraps its own errors, so anything else comes from teardown.
       final failure = error is DesktopCoreFailure
           ? error
           : _failure(
               code: 'lifecycle_error',
-              phase: DesktopCorePhase.stopping,
+              phase: phase,
               revision: intent.revision,
               cause: error,
               stackTrace: stackTrace,
@@ -238,9 +241,9 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
   }
 
   Future<void> _start(int revision) async {
+    final sessionId = sessionIdFactory();
     CoreProcessLease? lease;
     try {
-      final sessionId = sessionIdFactory();
       final launchEpoch = _revision;
       final demand = helperDemand();
       final launcher = await launcherResolver.resolve(helperDemand: demand);
@@ -330,8 +333,24 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
       );
     } finally {
       if (lease != null) {
-        await _release(lease, revision);
+        await _releaseUncommitted(lease, revision);
       }
+    }
+  }
+
+  Future<void> _releaseUncommitted(CoreProcessLease lease, int revision) async {
+    try {
+      await _release(lease, revision);
+    } on DesktopCoreFailure {
+      rethrow;
+    } catch (error, stackTrace) {
+      throw _failure(
+        code: 'lifecycle_error',
+        phase: DesktopCorePhase.starting,
+        revision: revision,
+        cause: error,
+        stackTrace: stackTrace,
+      );
     }
   }
 
