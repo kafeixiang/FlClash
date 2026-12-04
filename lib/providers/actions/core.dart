@@ -4,8 +4,6 @@ part of '../action.dart';
 class CoreAction extends _$CoreAction {
   CoreController get _core => ref.read(coreHandlerProvider);
 
-  CoreRestart? _restart;
-
   @override
   void build() {}
 
@@ -122,104 +120,13 @@ class CoreAction extends _$CoreAction {
   }
 
   /// Completes with the final outcome of the restart this call joined.
-  Future<bool> restartCore() => _joinRunning() ?? _runRestart(CoreRestart._());
+  Future<bool> restartCore() =>
+      ref.read(setupActionProvider.notifier).restartCore();
 
-  Future<bool> _joinRestart() => _joinRunning() ?? Future.value(false);
-
-  Future<bool>? _joinRunning() {
-    final running = _restart;
-    running?._ask(_RestartStep.reapply);
-    return running?._done.future;
-  }
-
-  Future<bool> _restartFor(TunGrant grant) {
-    final running = _restart;
-    if (running == null) {
-      return _runRestart(CoreRestart._().._hold(grant));
-    }
-    running
-      .._ask(_RestartStep.fresh)
-      .._hold(grant);
-    return running._done.future;
-  }
-
-  Future<bool> _runRestart(CoreRestart request) {
-    _restart = request;
-    unawaited(_work(request));
-    return request._done.future;
-  }
-
-  Future<void> _work(CoreRestart request) async {
-    final setup = ref.read(setupActionProvider.notifier);
-    var succeeded = false;
-    try {
-      await setup.requestAdmin(
-        ref.read(patchClashConfigProvider).tun.enable,
-        onGrant: request._hold,
-      );
-      for (
-        var step = request._take();
-        step != _RestartStep.idle;
-        step = request._take()
-      ) {
-        if (step == _RestartStep.fresh) {
-          ref.read(coreStatusProvider.notifier).value = CoreStatus.connecting;
-          final result = await restartLifecycle();
-          if (!await _applyLifecycleResult(result, statusFirst: true)) {
-            succeeded = false;
-            break;
-          }
-        }
-        succeeded = await setup._applyAfterRestart(request) is _Applied;
-      }
-    } catch (error, stackTrace) {
-      await _finish(request, setup, false);
-      _markStopped(error);
-      request._done.completeError(error, stackTrace);
-      return;
-    }
-    await _finish(request, setup, succeeded);
-    request._done.complete(succeeded);
-  }
-
-  /// A restart that does not succeed takes back the grants it held and ends
-  /// the run it began, before anyone hears of it.
-  Future<void> _finish(
-    CoreRestart request,
-    SetupAction setup,
-    bool succeeded,
-  ) async {
-    _restart = null;
-    if (request._grant case final grant? when !succeeded) {
-      setup._revokeTunGrant(grant);
-    }
-    if (request._run case final run?) {
-      await setup._endStart(run, succeeded);
-    }
-  }
-}
-
-enum _RestartStep { idle, reapply, fresh }
-
-final class CoreRestart {
-  final _done = Completer<bool>();
-  TunGrant? _grant;
-  _RestartStep _pending = _RestartStep.fresh;
-  _RunRequest? _run;
-
-  CoreRestart._();
-
-  void _hold(TunGrant grant) => _grant = grant;
-
-  void _ask(_RestartStep step) {
-    if (_pending != _RestartStep.fresh) {
-      _pending = step;
-    }
-  }
-
-  _RestartStep _take() {
-    final step = _pending;
-    _pending = _RestartStep.idle;
-    return step;
+  /// A restart's step that replaces the Core; false when a newer operation
+  /// superseded it.
+  Future<bool> _relaunch() async {
+    ref.read(coreStatusProvider.notifier).value = CoreStatus.connecting;
+    return _applyLifecycleResult(await restartLifecycle(), statusFirst: true);
   }
 }

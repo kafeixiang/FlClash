@@ -250,7 +250,8 @@ integration notes (`docs/rust-core/integration.md`, local only), before a releas
 `CoreController.start()`, `restart()`, `stop()`, and `close()` are the only shared lifecycle facade. `close()` is terminal;
 callers must not try to reuse a closed platform implementation.
 
-`CoreAction` in `lib/providers/actions/core.dart` owns the user-facing Core status and setup sequence:
+`CoreAction` in `lib/providers/actions/core.dart` owns the user-facing Core status, and `SetupAction` in
+`lib/providers/actions/setup.dart` owns what runs on the Core, restarts (`setup_restart.dart`) included:
 
 - `startCore()` publishes `connecting`, starts the platform Core, publishes `connected`, then initializes Core state. A
   startup error publishes `disconnected` and displays the error.
@@ -266,11 +267,13 @@ callers must not try to reuse a closed platform implementation.
   `requestAdmin` passes without asking again, and the failure banner shows once, when it flips. Turning TUN off and on
   again does not clear it; a restart of the app retries. The copy says TUN is not used this run, never that the
   switch was turned off.
-- `restartCore()` coalesces overlapping callers behind one worker and one `CoreRestart`; every caller waits for its
-  final result. What is pending is one step: nothing, a reapply, or a fresh session asked for at a lifecycle
-  revision; a fresh session outranks a reapply, and of two the later ask stands, so a stop or close issued since
-  supersedes it. After the lifecycle restart, the worker reapplies running state or the profile, rereading
-  `isStartProvider` on every pass, until nothing is pending, so the newest start intent wins.
+- `SetupAction.restartCore()`, which `CoreAction.restartCore()` forwards to, coalesces overlapping callers behind one
+  worker and one `CoreRestart`; every caller waits for its final result. `CoreAction` takes part only to replace the
+  Core (`_relaunch`) and to show a restart that threw as stopped (`_markStopped`). What is pending is one step:
+  nothing, a reapply, or a fresh session asked for at a lifecycle revision; a fresh session outranks a reapply, and of
+  two the later ask stands, so a stop or close issued since supersedes it. After the lifecycle restart, the worker
+  reapplies running state or the profile, rereading `isStartProvider` on every pass, until nothing is pending, so the
+  newest start intent wins.
 - A grant is claimed in the step that publishes it (`requestAdmin`'s `onGrant`). One the committed session cannot use
   asks the running restart, or a new one, for a fresh session there and then, and the apply or patch returns
   `_FreshSessionNeeded`, which a caller out of the setup queue waits on and the restart's own apply leaves to the
@@ -1721,12 +1724,12 @@ under `lib/providers/actions/` and joined to the entry point with `part`
 directives, so consumers continue to import the same public API:
 
 - `CommonAction`: update check and common UI operations.
-- `SetupAction`: config setup and TUN management.
+- `SetupAction`: config setup, TUN management, and the coalesced Core restart.
 - `BackupAction`: backup/restore orchestration over a per-run temp work directory; the view supplies where an archive
   goes (local save, WebDAV upload) or comes from. The archive format lives in `lib/common/backup.dart`, which stages a
   restore without touching the data directory; files, database rows and settings are applied only after the whole
   archive has been read and validated.
-- `CoreAction`: core lifecycle, initialization, coalesced restart, and post-restart profile/running-state application.
+- `CoreAction`: core lifecycle, initialization, and status.
 - `SystemAction`: system integration, tray, coordinated resource cleanup, terminal Core close, exit, and brightness.
 - `StoreAction`: profile storage operations.
 - `ThemeAction`: theme state updates.

@@ -31,7 +31,8 @@ class _RunRequest {
 }
 
 @Riverpod(keepAlive: true)
-class SetupAction extends _$SetupAction with _SetupTunAuthorization {
+class SetupAction extends _$SetupAction
+    with _SetupTunAuthorization, _SetupRestart {
   @override
   CoreController get _core => ref.read(coreHandlerProvider);
 
@@ -279,6 +280,7 @@ class SetupAction extends _$SetupAction with _SetupTunAuthorization {
     }
   }
 
+  @override
   Future<bool> _endStart(_RunRequest request, bool applied) async {
     try {
       if (!applied && _isCurrent(request)) {
@@ -712,10 +714,11 @@ class SetupAction extends _$SetupAction with _SetupTunAuthorization {
       _Applied() => Future.value(true),
       _Failed() => Future.value(false),
       _FreshSessionNeeded(:final restarted) => restarted,
-      _NoSession() => ref.read(coreActionProvider.notifier)._joinRestart(),
+      _NoSession() => _joinRunning() ?? Future.value(false),
     };
   }
 
+  @override
   Future<SetupResult> _applyAfterRestart(CoreRestart restart) {
     if (!wantsRunning) {
       return runSetup(force: true, restart: restart);

@@ -9,6 +9,7 @@ final class TunGrant {
 
 mixin _SetupTunAuthorization on _$SetupAction {
   CoreController get _core;
+  Future<bool> _restartFor(TunGrant grant);
 
   TunGrant? _tunGrant;
   static final _unauthorizedHelper = Object();
@@ -22,7 +23,7 @@ mixin _SetupTunAuthorization on _$SetupAction {
         if (_admitsTun(_core.session)) {
           restart?._hold(grant);
         } else {
-          restarted = ref.read(coreActionProvider.notifier)._restartFor(grant);
+          restarted = _restartFor(grant);
         }
       },
     );
