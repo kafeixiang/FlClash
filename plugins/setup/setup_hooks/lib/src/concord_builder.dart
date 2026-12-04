@@ -144,14 +144,20 @@ class ConcordBuilder {
       '-Vv',
     ], workingDirectory: _workspace);
     builder.addValue('rustc_version', (rustVersion.stdout as String).trim());
-    final inputs = collectFiles(
-      _workspace,
-      excludedDirectories: const {'target', '.git', '.idea'},
-    )..addAll(harnessInputs);
+    final inputs = concordSources(_workspace)..addAll(harnessInputs);
     builder.addFiles(inputs);
     return builder.finishWithInputs();
   }
 }
+
+/// Concord checkouts keep further build directories, such as `target-b`, beside
+/// `target`; hashing their gigabytes runs the hook out of memory.
+List<String> concordSources(String workspace) => collectFiles(
+  workspace,
+  excludedDirectories: const {'target', '.git', '.idea'},
+  excludeDirectory: (path) =>
+      p.split(path).length == 1 && path.startsWith('target-'),
+);
 
 /// A non-root Core sees other sockets on macOS 27 only under a dotted id.
 String coreInfoPlist(String bundleId) {

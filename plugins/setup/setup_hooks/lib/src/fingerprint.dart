@@ -68,6 +68,7 @@ List<String> collectFiles(
   String rootDir, {
   bool Function(String relativePath)? include,
   Set<String> excludedDirectories = const {},
+  bool Function(String relativePath)? excludeDirectory,
 }) {
   final root = Directory(rootDir);
   if (!root.existsSync()) return const [];
@@ -81,7 +82,8 @@ List<String> collectFiles(
     for (final entity in entries) {
       final relativePath = p.relative(entity.path, from: rootDir);
       if (entity is Directory) {
-        if (!excludedDirectories.contains(p.basename(entity.path))) {
+        if (!excludedDirectories.contains(p.basename(entity.path)) &&
+            !(excludeDirectory?.call(relativePath) ?? false)) {
           pending.add(entity);
         }
       } else if (entity is File && (include?.call(relativePath) ?? true)) {
