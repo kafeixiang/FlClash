@@ -3331,6 +3331,56 @@ void main() {
       expect(shownGroups(), ['Proxy']);
     });
 
+    test('a push that fails leaves nothing applied, so the config it was '
+        'replacing is pushed again', () async {
+      final profile = Profile.normal(label: 'p');
+      final mocks = coreMocks();
+      var failing = false;
+      when(
+        () => mocks.api.inspectProfile(any()),
+      ).thenAnswer((_) async => _inspected());
+      when(() => _applied(mocks.api)).thenAnswer((_) async {
+        if (failing) {
+          throw const CoreMethodException(
+            code: 'core_unavailable',
+            message: 'gone',
+          );
+        }
+        return const [];
+      });
+      final scoped = ProviderContainer(
+        overrides: [
+          profilesProvider.overrideWith(() => TestProfiles([profile])),
+          currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+          setupStateProvider.overrideWith(
+            (_, _) => nullProfileSetupState.copyWith(profileId: profile.id),
+          ),
+          coreHandlerProvider.overrideWithValue(mocks.controller),
+          setupActionProvider.overrideWith(SetupAction.new),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      final setupAction = scoped.read(setupActionProvider.notifier);
+      void setHosts(Map<String, String> hosts) {
+        scoped
+            .read(patchClashConfigProvider.notifier)
+            .update((state) => state.copyWith(hosts: hosts));
+      }
+
+      final originalHosts = scoped.read(patchClashConfigProvider).hosts;
+      expect(await setupAction.applyProfile(force: true), isTrue);
+
+      failing = true;
+      setHosts({'example.com': '127.0.0.1'});
+      expect(await setupAction.applyProfile(), isFalse);
+      expect(globalState.lastConfigMd5, isNull);
+
+      failing = false;
+      setHosts(originalHosts);
+      expect(await setupAction.applyProfile(), isTrue);
+      verify(() => _applied(mocks.api)).called(3);
+    });
+
     test('a profile file leaves its bulk sections in the Core and records '
         'what the Core was handed', () async {
       final profile = Profile.normal(label: 'p');
