@@ -155,11 +155,16 @@ class _FunctionCollector extends SimpleAstVisitor<void> {
   }
 }
 
-typedef _Ratchets = ({Map<String, int> files, Map<String, int> functions});
+typedef _Ratchets = ({
+  Map<String, int> files,
+  Map<String, int> functions,
+  Set<String> exemptFiles,
+});
 
 _Ratchets _loadRatchets() {
   final files = <String, int>{};
   final functions = <String, int>{};
+  final exemptFiles = <String>{};
   final rawLines = File(_ratchetPath).readAsLinesSync();
   for (var i = 0; i < rawLines.length; i++) {
     final line = rawLines[i].trim();
@@ -167,6 +172,12 @@ _Ratchets _loadRatchets() {
       continue;
     }
     final parts = line.split(RegExp(r'\s+'));
+    if (parts case ['file-exempt', final path]) {
+      if (!exemptFiles.add(path)) {
+        fail('$_ratchetPath:${i + 1}: duplicate file-exempt entry "$path"');
+      }
+      continue;
+    }
     if (parts.length != 3) {
       fail('$_ratchetPath:${i + 1}: expected "<kind> <key> <limit>"');
     }
@@ -191,7 +202,7 @@ _Ratchets _loadRatchets() {
         fail('$_ratchetPath:${i + 1}: unknown ratchet kind "$kind"');
     }
   }
-  return (files: files, functions: functions);
+  return (files: files, functions: functions, exemptFiles: exemptFiles);
 }
 
 Map<String, int> _measureFiles() {
@@ -236,6 +247,9 @@ void main() {
   test('no source file exceeds its line ceiling', () {
     final offenders = <String>[];
     for (final MapEntry(key: path, value: lines) in fileLines.entries) {
+      if (ratchets.exemptFiles.contains(path)) {
+        continue;
+      }
       final limit = ratchets.files[path] ?? _maxFileLines;
       if (lines > limit) {
         offenders.add('$path: $lines lines (ceiling $limit)');
@@ -284,6 +298,19 @@ void main() {
         stale.add(
           'file-lines $path $ceiling — shrank to $actual lines; tighten ceiling',
         );
+      }
+    }
+    for (final path in ratchets.exemptFiles) {
+      final actual = fileLines[path];
+      if (actual == null) {
+        stale.add('file-exempt $path — file no longer exists');
+      } else if (actual <= _maxFileLines) {
+        stale.add(
+          'file-exempt $path — now $actual lines (<= $_maxFileLines); '
+          'remove this entry',
+        );
+      } else if (ratchets.files.containsKey(path)) {
+        stale.add('file-exempt $path — also has a file-lines ceiling');
       }
     }
     for (final MapEntry(key: key, value: ceiling)
