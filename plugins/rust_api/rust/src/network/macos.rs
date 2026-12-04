@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use block2::RcBlock;
 use objc2_core_foundation::{CFArray, CFRetained, CFString};
 
+use super::facts::{moved, routable};
 use super::Notifier;
 use crate::api::network::NetworkState;
 
@@ -58,9 +59,13 @@ unsafe extern "C" {
 }
 
 static WIFI: Mutex<Option<bool>> = Mutex::new(None);
-static ADDRESSES: Mutex<Addresses> = Mutex::new(BTreeSet::new());
 
-type Addresses = BTreeSet<(String, IpAddr)>;
+type Addresses = BTreeSet<(String, IpAddr, u8)>;
+
+struct Store {
+    notifier: Notifier,
+    addresses: Option<Addresses>,
+}
 
 pub fn state() -> Option<NetworkState> {
     let wifi = (*WIFI.lock().ok()?)?;
@@ -91,80 +96,93 @@ pub fn watch(notifier: Notifier) {
         nw_path_monitor_set_update_handler(monitor, &handler);
         nw_path_monitor_start(monitor);
         std::mem::forget(handler);
-        refresh_addresses(interface_addresses());
         watch_store(queue, notifier);
     }
 }
 
 extern "C" fn store_changed(_store: *mut c_void, keys: *const CFArray, info: *mut c_void) {
-    // SAFETY: `keys` is the array of changed keys, `info` the notifier `watch_store` leaked.
-    let (keys, notifier) = unsafe {
+    // SAFETY: `info` is the `Store` `watch_store` leaked, which only the serial queue touches.
+    let (keys, store) = unsafe {
         (
             (*keys).cast_unchecked::<CFString>(),
-            &*info.cast::<Notifier>(),
+            &mut *info.cast::<Store>(),
         )
     };
     let primary = keys
         .iter()
         .any(|key| key.to_string().starts_with("State:/Network/Global/"));
-    if refresh_addresses(interface_addresses()) || primary {
-        notifier.changed();
+    if moved(&mut store.addresses, interface_addresses()) || primary {
+        store.notifier.changed();
     }
 }
 
 /// AirDrop's awdl0 and llw0 gain and drop link-local addresses all day.
-fn refresh_addresses(found: impl IntoIterator<Item = (String, IpAddr)>) -> bool {
-    let next: Addresses = found
+fn dialable(entries: impl IntoIterator<Item = (String, u32, IpAddr, u8)>) -> Addresses {
+    entries
         .into_iter()
-        .filter(|(_, address)| match address {
-            IpAddr::V4(v4) => !v4.is_loopback() && !v4.is_link_local(),
-            IpAddr::V6(v6) => !v6.is_loopback() && (v6.segments()[0] & 0xffc0) != 0xfe80,
+        .filter(|(_, flags, _, _)| flags & libc::IFF_UP as u32 != 0)
+        .filter_map(|(name, _, address, prefix)| {
+            routable(address, prefix).map(|(address, prefix)| (name, address, prefix))
         })
-        .collect();
-    ADDRESSES.lock().map_or(true, |mut current| {
-        let changed = *current != next;
-        *current = next;
-        changed
-    })
+        .collect()
 }
 
-fn interface_addresses() -> Vec<(String, IpAddr)> {
-    let mut found = Vec::new();
+unsafe fn ip_of(address: *const libc::sockaddr) -> Option<IpAddr> {
+    let family = c_int::from(unsafe { address.as_ref() }?.sa_family);
+    unsafe {
+        match family {
+            libc::AF_INET => {
+                let v4 = &*address.cast::<libc::sockaddr_in>();
+                Some(Ipv4Addr::from(v4.sin_addr.s_addr.to_ne_bytes()).into())
+            }
+            libc::AF_INET6 => {
+                let v6 = &*address.cast::<libc::sockaddr_in6>();
+                Some(Ipv6Addr::from(v6.sin6_addr.s6_addr).into())
+            }
+            _ => None,
+        }
+    }
+}
+
+fn prefix_of(mask: Option<IpAddr>) -> Option<u8> {
+    let ones = match mask? {
+        IpAddr::V4(mask) => u32::from(mask).leading_ones(),
+        IpAddr::V6(mask) => u128::from(mask).leading_ones(),
+    };
+    u8::try_from(ones).ok()
+}
+
+fn interface_addresses() -> Option<Addresses> {
     let mut list: *mut libc::ifaddrs = null_mut();
-    // SAFETY: the list is freed once; each address is read as the family it declares.
+    let mut found = Vec::new();
     unsafe {
         if libc::getifaddrs(&mut list) != 0 {
-            return found;
+            return None;
         }
         let mut next = list.cast_const();
         while let Some(entry) = next.as_ref() {
             next = entry.ifa_next;
-            let Some(address) = entry.ifa_addr.as_ref() else {
+            let Some(address) = ip_of(entry.ifa_addr) else {
                 continue;
             };
-            let ip = match c_int::from(address.sa_family) {
-                libc::AF_INET => {
-                    let v4 = &*entry.ifa_addr.cast::<libc::sockaddr_in>();
-                    IpAddr::V4(Ipv4Addr::from(v4.sin_addr.s_addr.to_ne_bytes()))
-                }
-                libc::AF_INET6 => {
-                    let v6 = &*entry.ifa_addr.cast::<libc::sockaddr_in6>();
-                    IpAddr::V6(Ipv6Addr::from(v6.sin6_addr.s6_addr))
-                }
-                _ => continue,
-            };
+            let whole = if address.is_ipv4() { 32 } else { 128 };
+            let prefix = prefix_of(ip_of(entry.ifa_netmask)).unwrap_or(whole);
             let name = CStr::from_ptr(entry.ifa_name).to_string_lossy();
-            found.push((name.into_owned(), ip));
+            found.push((name.into_owned(), entry.ifa_flags, address, prefix));
         }
         libc::freeifaddrs(list);
     }
-    found
+    Some(dialable(found))
 }
 
 unsafe fn watch_store(queue: *mut c_void, notifier: Notifier) {
     let mut context = SCDynamicStoreContext {
         version: 0,
-        info: Box::into_raw(Box::new(notifier)).cast(),
+        info: Box::into_raw(Box::new(Store {
+            notifier,
+            addresses: interface_addresses(),
+        }))
+        .cast(),
         retain: null(),
         release: null(),
         copy_description: null(),
@@ -199,24 +217,32 @@ fn strings(values: &[&str]) -> CFRetained<CFArray> {
 mod tests {
     use super::*;
 
-    fn address(interface: &str, ip: &str) -> (String, IpAddr) {
-        (interface.to_owned(), ip.parse().unwrap())
+    const UP: u32 = libc::IFF_UP as u32;
+
+    fn entry(interface: &str, flags: u32, ip: &str, prefix: u8) -> (String, u32, IpAddr, u8) {
+        (interface.to_owned(), flags, ip.parse().unwrap(), prefix)
     }
 
     #[test]
-    fn only_a_routable_address_counts_as_a_change() {
-        let wifi = address("en0", "192.168.1.20");
-        let airdrop = address("awdl0", "fe80::1");
-        let self_assigned = address("en5", "169.254.9.9");
-        refresh_addresses([wifi.clone()]);
+    fn only_what_the_core_dials_by_counts() {
+        let wifi = entry("en0", UP, "10.1.2.3", 24);
+        let before = dialable([wifi.clone()]);
+        let airdrop = entry("awdl0", UP, "fe80::1", 64);
+        let down = entry("en5", 0, "192.168.9.9", 24);
 
-        assert!(!refresh_addresses([wifi.clone(), airdrop, self_assigned]));
-        assert!(!refresh_addresses([wifi.clone()]));
-        assert!(refresh_addresses([
-            wifi.clone(),
-            address("en0", "2001:db8::2")
-        ]));
-        assert!(refresh_addresses([address("en0", "192.168.2.20")]));
-        assert!(refresh_addresses([]));
+        assert_eq!(dialable([wifi.clone(), airdrop, down]), before);
+        assert_ne!(dialable([entry("en0", UP, "10.1.2.3", 16)]), before);
+        assert_ne!(dialable([entry("en0", 0, "10.1.2.3", 24)]), before);
+        assert_ne!(
+            dialable([wifi, entry("en5", UP, "192.168.9.9", 24)]),
+            before
+        );
+    }
+
+    #[test]
+    fn reads_the_loopback_but_leaves_it_out() {
+        let found = interface_addresses().unwrap();
+
+        assert!(found.iter().all(|(_, address, _)| !address.is_loopback()));
     }
 }

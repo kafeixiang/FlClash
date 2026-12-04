@@ -1,3 +1,6 @@
+#[cfg(any(target_os = "macos", windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+mod facts;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
