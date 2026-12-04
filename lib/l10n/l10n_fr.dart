@@ -42,6 +42,61 @@ class AppLocalizationsFr extends AppLocalizations {
   String get resources => 'Ressources';
 
   @override
+  String get usageDay => 'Jour';
+
+  @override
+  String get usageWeek => 'Semaine';
+
+  @override
+  String get usageMonth => 'Mois';
+
+  @override
+  String get usageToday => 'Aujourd’hui';
+
+  @override
+  String get usageYesterday => 'Hier';
+
+  @override
+  String get usageThisWeek => 'Cette semaine';
+
+  @override
+  String get usageLastWeek => 'Semaine dernière';
+
+  @override
+  String get usageThisMonth => 'Ce mois-ci';
+
+  @override
+  String get usageLastMonth => 'Mois dernier';
+
+  @override
+  String get usagePrevious => 'Précédent';
+
+  @override
+  String get usageNext => 'Suivant';
+
+  @override
+  String get usageProxy => 'Proxy';
+
+  @override
+  String get usageApps => 'Applications';
+
+  @override
+  String get usageDomains => 'Domaines';
+
+  @override
+  String get usageNodes => 'Nœuds';
+
+  @override
+  String usageAllDay(Object period) {
+    return '$period, toute la journée';
+  }
+
+  @override
+  String usageProxyShare(Object percent) {
+    return '$percent % via proxy';
+  }
+
+  @override
   String get trafficUsage => 'Trafic utilisé';
 
   @override

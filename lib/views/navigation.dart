@@ -55,6 +55,12 @@ class Navigation implements NavigationPort {
             : [],
       ),
       NavigationItem(
+        glyph: AppGlyphs.dataUsage,
+        label: PageLabel.usage,
+        builder: (_) => const UsageView(),
+        modes: [NavigationItemMode.desktop, NavigationItemMode.more],
+      ),
+      NavigationItem(
         glyph: AppGlyphs.tools,
         label: PageLabel.tools,
         builder: (_) => const ToolsView(),

@@ -1,0 +1,167 @@
+// GENERATED CODE - DO NOT MODIFY BY HAND
+
+part of '../usage.dart';
+
+// **************************************************************************
+// RiverpodGenerator
+// **************************************************************************
+
+// GENERATED CODE - DO NOT MODIFY BY HAND
+// ignore_for_file: type=lint, type=warning
+/// One sum for each bar of [range].
+
+@ProviderFor(usageBars)
+final usageBarsProvider = UsageBarsFamily._();
+
+/// One sum for each bar of [range].
+
+final class UsageBarsProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<List<UsageSum>>,
+          List<UsageSum>,
+          Stream<List<UsageSum>>
+        >
+    with $FutureModifier<List<UsageSum>>, $StreamProvider<List<UsageSum>> {
+  /// One sum for each bar of [range].
+  UsageBarsProvider._({
+    required UsageBarsFamily super.from,
+    required UsageRange super.argument,
+  }) : super(
+         retry: null,
+         name: r'usageBarsProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$usageBarsHash();
+
+  @override
+  String toString() {
+    return r'usageBarsProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $StreamProviderElement<List<UsageSum>> $createElement(
+    $ProviderPointer pointer,
+  ) => $StreamProviderElement(pointer);
+
+  @override
+  Stream<List<UsageSum>> create(Ref ref) {
+    final argument = this.argument as UsageRange;
+    return usageBars(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is UsageBarsProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$usageBarsHash() => r'819839d369aecbca4d1e6d4c884314f11b20297f';
+
+/// One sum for each bar of [range].
+
+final class UsageBarsFamily extends $Family
+    with $FunctionalFamilyOverride<Stream<List<UsageSum>>, UsageRange> {
+  UsageBarsFamily._()
+    : super(
+        retry: null,
+        name: r'usageBarsProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// One sum for each bar of [range].
+
+  UsageBarsProvider call(UsageRange range) =>
+      UsageBarsProvider._(argument: range, from: this);
+
+  @override
+  String toString() => r'usageBarsProvider';
+}
+
+@ProviderFor(usageTop)
+final usageTopProvider = UsageTopFamily._();
+
+final class UsageTopProvider
+    extends
+        $FunctionalProvider<AsyncValue<UsageTop>, UsageTop, Stream<UsageTop>>
+    with $FutureModifier<UsageTop>, $StreamProvider<UsageTop> {
+  UsageTopProvider._({
+    required UsageTopFamily super.from,
+    required (UsageDimension, int, int) super.argument,
+  }) : super(
+         retry: null,
+         name: r'usageTopProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$usageTopHash();
+
+  @override
+  String toString() {
+    return r'usageTopProvider'
+        ''
+        '$argument';
+  }
+
+  @$internal
+  @override
+  $StreamProviderElement<UsageTop> $createElement($ProviderPointer pointer) =>
+      $StreamProviderElement(pointer);
+
+  @override
+  Stream<UsageTop> create(Ref ref) {
+    final argument = this.argument as (UsageDimension, int, int);
+    return usageTop(ref, argument.$1, argument.$2, argument.$3);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is UsageTopProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$usageTopHash() => r'18d3f5158da1a33651c8123bb00fc5425bba7799';
+
+final class UsageTopFamily extends $Family
+    with
+        $FunctionalFamilyOverride<
+          Stream<UsageTop>,
+          (UsageDimension, int, int)
+        > {
+  UsageTopFamily._()
+    : super(
+        retry: null,
+        name: r'usageTopProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  UsageTopProvider call(UsageDimension dimension, int from, int to) =>
+      UsageTopProvider._(argument: (dimension, from, to), from: this);
+
+  @override
+  String toString() => r'usageTopProvider';
+}

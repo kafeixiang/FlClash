@@ -1,0 +1,73 @@
+import 'package:drift/native.dart';
+import 'package:fl_clash/database/usage.dart';
+import 'package:fl_clash/providers/providers.dart';
+import 'package:fl_clash/views/usage/usage.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../helpers/test_app.dart';
+
+UsageSample _sample(DateTime slot, String app, {bool direct = false}) =>
+    UsageSample(
+      slot: slot.toUtc(),
+      app: app,
+      domain: '$app.example',
+      host: 'a.$app.example',
+      node: 'HK',
+      direct: direct,
+      up: 1024,
+      down: 1024,
+    );
+
+Future<void> _settle(WidgetTester tester) async {
+  for (var turn = 0; turn < 6; turn++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+  }
+}
+
+void main() {
+  setUp(() {
+    usageDatabase = UsageDatabase(NativeDatabase.memory());
+  });
+
+  testWidgets('shows the totals and rankings of the period', (tester) async {
+    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final now = DateTime.now();
+    final noon = DateTime(now.year, now.month, now.day, 12);
+    await tester.runAsync(
+      () => usageDatabase.ingest(1, [
+        _sample(noon, 'browser'),
+        _sample(noon, 'mail', direct: true),
+      ]),
+    );
+
+    await tester.pumpWidget(
+      TestApp(
+        overrides: [packageIconSourceProvider.overrideWithValue(null)],
+        child: const UsageView(),
+      ),
+    );
+    await _settle(tester);
+
+    expect(find.text('4 KB'), findsWidgets);
+    expect(find.text('50%'), findsOneWidget);
+    expect(find.text('browser'), findsOneWidget);
+    expect(find.text('mail.example'), findsOneWidget);
+    expect(find.text('Direct'), findsWidgets);
+
+    await tester.tap(find.text('Week'));
+    await _settle(tester);
+
+    expect(find.text('This week'), findsOneWidget);
+    expect(find.text('browser'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(usageDatabase.close);
+    await tester.pump(const Duration(seconds: 1));
+  });
+}

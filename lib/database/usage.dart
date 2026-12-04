@@ -210,6 +210,23 @@ class UsageDatabase extends _$UsageDatabase {
     return _sums(usageHours.day, usageHours.day.isBetweenValues(from, to));
   }
 
+  Future<int> nameCount(UsageDimension dimension, int from, int to) async {
+    final count = _nameOf(dimension).count(distinct: true);
+    final query = selectOnly(usageRecords)
+      ..addColumns([count])
+      ..where(usageRecords.day.isBetweenValues(from, to));
+    return (await query.getSingle()).read(count)!;
+  }
+
+  GeneratedColumn<String> _nameOf(UsageDimension dimension) {
+    return switch (dimension) {
+      UsageDimension.app => usageRecords.app,
+      UsageDimension.domain => usageRecords.domain,
+      UsageDimension.host => usageRecords.host,
+      UsageDimension.node => usageRecords.node,
+    };
+  }
+
   /// Largest first; the unknown name, if any, comes last.
   Future<List<UsageRank>> ranking(
     UsageDimension dimension,
@@ -219,12 +236,7 @@ class UsageDatabase extends _$UsageDatabase {
     String? domain,
     int? limit,
   }) async {
-    final name = switch (dimension) {
-      UsageDimension.app => usageRecords.app,
-      UsageDimension.domain => usageRecords.domain,
-      UsageDimension.host => usageRecords.host,
-      UsageDimension.node => usageRecords.node,
-    };
+    final name = _nameOf(dimension);
     final up = usageRecords.up.sum();
     final down = usageRecords.down.sum();
     final query = selectOnly(usageRecords)

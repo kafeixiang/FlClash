@@ -44,6 +44,7 @@ void main() {
         PageLabel.requests,
         PageLabel.profiles,
         PageLabel.logs,
+        PageLabel.usage,
         PageLabel.tools,
       ]);
     }

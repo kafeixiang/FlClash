@@ -545,6 +545,7 @@ enum PageLabel {
   requests,
   resources,
   dns,
+  usage,
 }
 
 enum RuleAction {
