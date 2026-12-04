@@ -4547,6 +4547,65 @@ void main() {
         expect(setupAction.coreRunningCalls.last, isFalse);
       });
 
+      test('a stop while a restart launches is not undone by it', () async {
+        final setupAction = _ScriptedGrantSetupAction([]);
+        final coreAction = _StubLifecycleCoreAction();
+        final scoped = scopedWith(setupAction, coreAction: coreAction);
+        session = _session(1);
+        when(() => _applied(api)).thenAnswer((_) async => const []);
+        when(() => api.resetTraffic()).thenAnswer((_) async {});
+        expect(await setupAction.setRunning(true, initialize: true), isTrue);
+        coreAction.onRestart = () => session = _session(2);
+        final launch = coreAction.restartGate = Completer<void>();
+
+        final restart = scoped.read(coreActionProvider.notifier).restartCore();
+        await pumpEventQueue();
+        await setupAction.setRunning(false);
+        launch.complete();
+
+        expect(await restart, isTrue);
+        expect(scoped.read(isStartProvider), isFalse);
+        expect(setupAction.coreRunningCalls, [true, false]);
+      });
+
+      test('a stop while a restart applies keeps it from starting the '
+          'listeners again', () async {
+        Completer<SetupState>? building;
+        var held = false;
+        final setupAction = _ScriptedGrantSetupAction([]);
+        final coreAction = _StubLifecycleCoreAction();
+        final scoped = scopedWith(
+          setupAction,
+          coreAction: coreAction,
+          setupState: () {
+            final gate = building;
+            if (gate == null) {
+              return nullProfileSetupState;
+            }
+            held = true;
+            return gate.future;
+          },
+        );
+        session = _session(1);
+        when(() => _applied(api)).thenAnswer((_) async => const []);
+        when(() => api.resetTraffic()).thenAnswer((_) async {});
+        expect(await setupAction.setRunning(true, initialize: true), isTrue);
+        coreAction.onRestart = () => session = _session(2);
+        building = Completer<SetupState>();
+        scoped.invalidate(setupStateProvider);
+
+        final restart = scoped.read(coreActionProvider.notifier).restartCore();
+        while (!held) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        await setupAction.setRunning(false);
+        building.complete(nullProfileSetupState);
+
+        expect(await restart, isTrue);
+        expect(scoped.read(isStartProvider), isFalse);
+        expect(setupAction.coreRunningCalls, [true, false]);
+      });
+
       test('two fresh requests share a replacement even when a reapply joins '
           'after them', () async {
         final setupAction = _ScriptedGrantSetupAction([
