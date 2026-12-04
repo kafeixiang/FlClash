@@ -44,14 +44,10 @@ pub fn listen(sink: StreamSink<NetworkState, SseCodec>) {
         *current = Some(sink);
     }
     if let Some(signals) = SIGNALS.get_or_init(start) {
-        subscribe(signals, platform::refresh);
+        #[cfg(windows)]
+        platform::refresh();
+        let _ = signals.send(Signal::Listen);
     }
-}
-
-/// A stored reading can be one a failed callback left behind, so read first.
-fn subscribe(signals: &Sender<Signal>, refresh: impl FnOnce() -> bool) {
-    refresh();
-    let _ = signals.send(Signal::Listen);
 }
 
 #[cfg_attr(
@@ -119,19 +115,10 @@ mod platform {
     pub use super::macos::{state, watch};
     #[cfg(windows)]
     pub use super::windows::{refresh, state, watch};
-
-    #[cfg(not(windows))]
-    pub fn refresh() -> bool {
-        false
-    }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 mod platform {
-    pub fn refresh() -> bool {
-        false
-    }
-
     pub fn state() -> Option<super::NetworkState> {
         None
     }
@@ -140,20 +127,6 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_subscription_reads_before_it_asks_to_be_answered() {
-        let (sender, receiver) = mpsc::channel();
-        let mut read_first = false;
-
-        subscribe(&sender, || {
-            read_first = receiver.try_recv().is_err();
-            true
-        });
-
-        assert!(read_first);
-        assert!(matches!(receiver.try_recv(), Ok(Signal::Listen)));
-    }
 
     #[test]
     fn settles_once_the_burst_goes_quiet() {
