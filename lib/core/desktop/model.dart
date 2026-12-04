@@ -37,19 +37,14 @@ final class CoreProcessStopResult {
   const CoreProcessStopResult({required this.exitConfirmed});
 }
 
-abstract interface class CoreProcessCleanup {
+abstract interface class CoreProcessLease {
   String get sessionId;
 
   CoreProcessOwner get owner;
 
-  int? get pid;
+  int get pid;
 
   Future<CoreProcessStopResult> stop(Duration timeout);
-}
-
-abstract interface class CoreProcessLease implements CoreProcessCleanup {
-  @override
-  int get pid;
 }
 
 final class DesktopCoreSession {

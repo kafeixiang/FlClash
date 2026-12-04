@@ -152,22 +152,6 @@ class System {
     return false;
   }
 
-  Future<bool> isLinuxHelperStopped() async {
-    try {
-      final result = await runProcess('systemctl', [
-        'show',
-        '--property=LoadState',
-        '--property=ActiveState',
-        helperUnitName,
-      ]);
-      final properties = result.stdout.toString().trim().split(RegExp(r'\s+'));
-      return properties.contains('ActiveState=inactive') &&
-          (result.exitCode == 0 || properties.contains('LoadState=not-found'));
-    } catch (_) {
-      return false;
-    }
-  }
-
   Future<bool> checkIsAdmin() async {
     if (hasHelperService) {
       return await helperClient.readiness() == HelperReadiness.ready;

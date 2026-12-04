@@ -119,21 +119,6 @@ final class DirectCoreLease implements CoreProcessLease {
   }
 }
 
-final class UnconfirmedCoreLaunchException implements Exception {
-  final CoreProcessCleanup leftover;
-  final Object cause;
-  final StackTrace causeStackTrace;
-
-  const UnconfirmedCoreLaunchException({
-    required this.leftover,
-    required this.cause,
-    required this.causeStackTrace,
-  });
-
-  @override
-  String toString() => 'UnconfirmedCoreLaunchException($cause)';
-}
-
 final class HelperLauncher implements CoreProcessLauncher {
   final HelperClient client;
   final ProcessLivenessProbe livenessProbe;
@@ -157,26 +142,13 @@ final class HelperLauncher implements CoreProcessLauncher {
         livenessProbe: livenessProbe,
       );
     } catch (error, stackTrace) {
-      if (error is HelperException &&
-          error.transport != HelperTransportOutcome.uncertain) {
-        Error.throwWithStackTrace(error, stackTrace);
-      }
-      final leftover = UnconfirmedHelperSession(
-        sessionId: sessionId,
-        client: client,
-      );
       try {
-        await leftover.stop(HelperClient.stopTimeout);
+        await client.stop(sessionId);
       } catch (releaseError) {
         commonPrint.log(
           'Failed to release the Helper session after a start failure: '
           '${compactError(releaseError)}',
           logLevel: LogLevel.warning,
-        );
-        throw UnconfirmedCoreLaunchException(
-          leftover: leftover,
-          cause: error,
-          causeStackTrace: stackTrace,
         );
       }
       Error.throwWithStackTrace(error, stackTrace);
@@ -249,15 +221,24 @@ final class HelperLauncherResolver implements DesktopCoreLauncherResolver {
   }
 }
 
-abstract base class _HelperSessionCleanup implements CoreProcessCleanup {
+final class HelperCoreLease implements CoreProcessLease {
   @override
   final String sessionId;
 
+  @override
+  final int pid;
+
   final HelperClient _client;
+  final ProcessLivenessProbe _livenessProbe;
   Future<CoreProcessStopResult>? _stopOperation;
 
-  _HelperSessionCleanup({required this.sessionId, required HelperClient client})
-    : _client = client;
+  HelperCoreLease({
+    required this.sessionId,
+    required this.pid,
+    required HelperClient client,
+    ProcessLivenessProbe livenessProbe = isProcessAlive,
+  }) : _client = client,
+       _livenessProbe = livenessProbe;
 
   @override
   CoreProcessOwner get owner => CoreProcessOwner.helper;
@@ -279,65 +260,20 @@ abstract base class _HelperSessionCleanup implements CoreProcessCleanup {
     return nextOperation;
   }
 
+  // A dead Helper takes its Core with it; the OS is then the only witness.
   Future<CoreProcessStopResult> _stop() async {
     try {
       await _client.stop(sessionId);
     } on HelperException catch (error) {
-      if (!await _confirmExitAfterStopError(error)) {
+      if (error.code != 'transportError' || await _livenessProbe(pid)) {
         rethrow;
       }
+      commonPrint.log(
+        'Helper is unreachable and Core $pid has already exited; '
+        'its session is released',
+        logLevel: LogLevel.warning,
+      );
     }
     return const CoreProcessStopResult(exitConfirmed: true);
-  }
-
-  Future<bool> _confirmExitAfterStopError(HelperException error);
-}
-
-final class HelperCoreLease extends _HelperSessionCleanup
-    implements CoreProcessLease {
-  @override
-  final int pid;
-
-  final ProcessLivenessProbe _livenessProbe;
-
-  HelperCoreLease({
-    required super.sessionId,
-    required this.pid,
-    required super.client,
-    ProcessLivenessProbe livenessProbe = isProcessAlive,
-  }) : _livenessProbe = livenessProbe;
-
-  // A dead Helper takes its Core with it; the OS is then the only witness.
-  @override
-  Future<bool> _confirmExitAfterStopError(HelperException error) async {
-    if (error.code != 'transportError' || await _livenessProbe(pid)) {
-      return false;
-    }
-    commonPrint.log(
-      'Helper is unreachable and Core $pid has already exited; '
-      'its session is released',
-      logLevel: LogLevel.warning,
-    );
-    return true;
-  }
-}
-
-final class UnconfirmedHelperSession extends _HelperSessionCleanup {
-  UnconfirmedHelperSession({required super.sessionId, required super.client});
-
-  @override
-  int? get pid => null;
-
-  @override
-  Future<bool> _confirmExitAfterStopError(HelperException error) async {
-    if (error.transport != HelperTransportOutcome.refused &&
-        !(error.missingSystemdSocket && await system.isLinuxHelperStopped())) {
-      return false;
-    }
-    commonPrint.log(
-      'Helper is unavailable; releasing the unconfirmed session',
-      logLevel: LogLevel.warning,
-    );
-    return true;
   }
 }

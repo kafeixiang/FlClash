@@ -21,35 +21,16 @@ final class HelperStartResponse {
   const HelperStartResponse({required this.sessionId, required this.pid});
 }
 
-enum HelperTransportOutcome { uncertain, notSent, refused }
-
 final class HelperException implements Exception {
   final String code;
   final String message;
   final Object? details;
-  final HelperTransportOutcome transport;
 
   const HelperException({
     required this.code,
     required this.message,
     this.details,
-    this.transport = HelperTransportOutcome.uncertain,
   });
-
-  bool get missingSystemdSocket =>
-      code == 'transportError' &&
-      transport == HelperTransportOutcome.notSent &&
-      switch (details) {
-        SocketException(
-          address: InternetAddress(
-            type: InternetAddressType.unix,
-            address: helperSocketPath,
-          ),
-          osError: OSError(errorCode: 2),
-        ) =>
-          true,
-        _ => false,
-      };
 
   @override
   String toString() => 'HelperException($code, $message, $details)';
@@ -272,10 +253,6 @@ final class HelperClient {
   /// slow to tear down its TUN reports as stopped rather than as a transport error.
   static const stopTimeout = Duration(seconds: 6);
 
-  /// Windows loopback retries SYN for ~2.2 s before delivering
-  /// ERROR_CONNECTION_REFUSED (1225) to ConnectEx.
-  static const stopConnectTimeout = Duration(seconds: 4);
-
   Future<HelperStartResponse> start({
     required String address,
     required String sessionId,
@@ -319,11 +296,7 @@ final class HelperClient {
       final response = await _dio.post<Object?>(
         '$baseUrl/stop',
         data: {'sessionId': sessionId},
-        options: _options(
-          ResponseType.json,
-          connectTimeout: stopConnectTimeout,
-          receiveTimeout: stopTimeout,
-        ),
+        options: _options(ResponseType.json, receiveTimeout: stopTimeout),
       );
       _validateStopResponse(response, sessionId);
     } on HelperException {
@@ -405,29 +378,8 @@ final class HelperClient {
     return HelperException(
       code: 'transportError',
       message: 'Helper $operation request failed',
-      details: error.error is SocketException ? error.error : error.toString(),
-      transport: _classifyTransport(error),
+      details: error.toString(),
     );
-  }
-
-  static HelperTransportOutcome _classifyTransport(DioException error) {
-    if (error.type == DioExceptionType.connectionTimeout) {
-      return HelperTransportOutcome.notSent;
-    }
-    if (error.type == DioExceptionType.connectionError) {
-      if (error.error case final SocketException socketError) {
-        final code = socketError.osError?.errorCode;
-        final refused = Platform.isWindows
-            ? (code == 10061 || code == 1225)
-            : Platform.isMacOS
-            ? code == 61
-            : code == 111;
-        return refused
-            ? HelperTransportOutcome.refused
-            : HelperTransportOutcome.notSent;
-      }
-    }
-    return HelperTransportOutcome.uncertain;
   }
 
   Map<String, Object?>? _mapFrom(Object? data) {
@@ -456,12 +408,11 @@ final class HelperClient {
   Options _options(
     ResponseType responseType, {
     bool acceptAnyStatus = false,
-    Duration connectTimeout = const Duration(milliseconds: 300),
     Duration receiveTimeout = const Duration(seconds: 2),
   }) {
     return Options(
       responseType: responseType,
-      connectTimeout: connectTimeout,
+      connectTimeout: const Duration(milliseconds: 300),
       receiveTimeout: receiveTimeout,
       // The Helper reports readiness via non-2xx (400, 409, ...), so only
       // transport errors should surface as DioExceptions.

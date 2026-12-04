@@ -315,7 +315,7 @@ choose one for a new setting.
   process still to be stopped. One worker reads the latest intent, takes one step toward it, and repeats until the
   owned Core matches; every lease is stopped through the same release step. A crash only marks the session as a
   leftover, and the worker cleans it up.
-- Observable phases are `idle`, `starting`, `running`, `stopping`, `failed`, and `closed`.
+- A `DesktopCoreFailure` names the phase it arose in: `idle`, `starting`, `running`, `stopping`, or `closed`.
 - A completed command reports `applied`, `coalesced`, or `superseded`, allowing callers and tests to distinguish a command
   that won from one satisfied or replaced by a newer compatible intent.
 - Startup generates a 128-bit lowercase hexadecimal session ID and resolves a launcher, which may wait on the Helper's
@@ -2386,26 +2386,18 @@ older Helper must be reinstalled) uses 32-character lowercase-hex session owners
 - `GET /ping?coreSha256=...` returns the current Helper executable path with `x-flclash-helper-protocol` when the
   requested SHA matches.
 - `POST /start` rejects unknown JSON fields and validates `{address, sessionId}` and, on Linux, the socket owner, which
-  leaves a running Core alone. Each independent launch attempt uses a fresh `sessionId`. It releases any previously
-  managed Core under the manager lock, reserves an in-flight slot identified by a monotonic `op_id`, and releases the
-  lock during Core SHA256 verification and process `spawn()` so a stalled volume never blocks concurrent `/stop` or
-  `/start` calls; a concurrent `/start` returns HTTP 409 `coreStartInProgress`, and a start cancelled while in flight
-  returns HTTP 409 `startCancelled` (neither triggers a compensation `/stop` in `HelperLauncher`). A Core whose exit
-  cannot be confirmed — the old one, a cancelled spawn, or a new one the Helper could not confine or hand its session —
-  stays the managed Core, and every `/start` fails until the Helper confirms that exit: on a `/stop` or `/start`, or
-  when the Core's output ends (matched by `op_id`). Once the Core is confined, the Helper passes `sessionId` to it as
-  one line on its standard input, then closes it; it is the Core's IPC token and appears in no argument list,
+  leaves a running Core alone. Each independent launch attempt uses a fresh `sessionId`. Under the one manager lock it
+  releases any previously managed Core, verifies the Core binary and spawns it. A Core whose exit cannot be confirmed —
+  the old one, or a new one the Helper could not confine or hand its session — stays the managed Core, and `/start`
+  returns `coreStopFailed` rather than spawn a second one. Once the Core is confined, the Helper passes `sessionId` to
+  it as one line on its standard input, then closes it; it is the Core's IPC token and appears in no argument list,
   environment, or log. On Windows, `/start` also sets `CONCORD_HOME_OWNER_SID` in the Core's environment to the
   service's registered owner SID so the elevated Core can verify home-directory ownership.
-- `POST /stop` validates `{sessionId}` and only acts on the matching session (an in-flight or running mismatch is HTTP
-  409). On an idle slot it records `sessionId` in a bounded FIFO tombstone cache (up to 8 entries) and returns HTTP 200
-  `notRunning`, so a late `/start` for the same session returns HTTP 409 `startCancelled` without spawning. Matching
-  `Verifying` clears the slot immediately and returns HTTP 200 `notRunning` without waiting for verification I/O;
-  matching `Spawning` marks the start cancelled while keeping the slot occupied and returns HTTP 500 `coreStopFailed` so
-  the app holds an `UnconfirmedHelperSession` leftover until `/stop` confirms exit (or a connection-stage
-  `ECONNREFUSED`/`WSAECONNREFUSED` proves the Helper is no longer listening, in which case its job/cgroup took the Core
-  down; timeouts and truncated responses remain uncertain and keep the leftover), while the returning spawn binds its
-  job and retires the child without handing over the session token.
+- `POST /stop` validates `{sessionId}` and only acts on the matching session; another one is HTTP 409
+  `sessionMismatch`, and an empty slot is `notRunning`. When `/start` fails for any reason, `HelperLauncher` sends one
+  best-effort `/stop` and rethrows the failure. The app keeps no record of that session, so only the Helper's slot keeps
+  the next launch from running a second Core there. A direct launch made then is not covered by it: a Core the Helper
+  may still hold was given no configuration, and exits when the app's listener drops it.
 - `GET /logs` exposes the bounded recent Helper/Core stderr buffer with `no-store` caching.
 
 `/start` and `/stop` take at most 4096 bytes and need a `Content-Length` (HTTP 413 and 411 otherwise); `HelperClient`

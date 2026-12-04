@@ -106,11 +106,9 @@ void main() {
   });
 
   test('stop waits out the Helper exit budget before giving up', () async {
-    Duration? connectTimeout;
     Duration? receiveTimeout;
     final client = _client(
       _ResponseAdapter((options) {
-        connectTimeout = options.connectTimeout;
         receiveTimeout = options.receiveTimeout;
         return _jsonResponse({'sessionId': _sessionId, 'stopped': true});
       }),
@@ -118,8 +116,6 @@ void main() {
 
     await client.stop(_sessionId);
 
-    expect(connectTimeout, HelperClient.stopConnectTimeout);
-    expect(connectTimeout, greaterThan(const Duration(seconds: 3)));
     expect(receiveTimeout, HelperClient.stopTimeout);
     expect(receiveTimeout, greaterThan(const Duration(milliseconds: 4500)));
   });
@@ -334,192 +330,50 @@ void main() {
   );
 
   test(
-    'Helper launcher compensates an uncertain start with exact stop',
+    'a failed Helper start stops its session once and rethrows the failure',
     () async {
-      final truncatedHeader = DioException(
-        requestOptions: RequestOptions(path: '/start'),
-        type: DioExceptionType.connectionError,
-        error: const HttpException(
-          'Connection closed before full header was received',
-        ),
-      );
-      for (final startFailure in [
-        (RequestOptions options) => DioException(
-          requestOptions: options,
-          type: DioExceptionType.receiveTimeout,
-        ),
-        (RequestOptions options) =>
-            truncatedHeader.copyWith(requestOptions: options),
-      ]) {
-        final requests = <RequestOptions>[];
-        final client = _client(
-          _ResponseAdapter((options) {
-            requests.add(options);
-            if (options.path.endsWith('/start')) {
-              throw startFailure(options);
-            }
-            return _jsonResponse({
-              'sessionId': _sessionId,
-              'stopped': false,
-              'reason': 'notRunning',
-            });
-          }),
-        );
-        final launcher = HelperLauncher(client);
-
-        await expectLater(
-          launcher.start(sessionId: _sessionId, address: 'test-address'),
-          throwsA(
-            isA<HelperException>()
-                .having((error) => error.code, 'code', 'transportError')
-                .having(
-                  (error) => error.transport,
-                  'transport',
-                  HelperTransportOutcome.uncertain,
-                ),
-          ),
-        );
-
-        expect(requests.map((request) => request.path), [
-          endsWith('/start'),
-          endsWith('/stop'),
-        ]);
-        expect(requests.last.data, {'sessionId': _sessionId});
-      }
-    },
-  );
-
-  test(
-    'Helper launcher skips stop when start never reached the Helper',
-    () async {
-      final cases =
-          <(DioException Function(RequestOptions), HelperTransportOutcome)>[
-            (
-              (options) => DioException(
-                requestOptions: options,
-                type: DioExceptionType.connectionTimeout,
-              ),
-              HelperTransportOutcome.notSent,
-            ),
-            (
-              (options) => DioException(
-                requestOptions: options,
-                type: DioExceptionType.connectionError,
-                error: const SocketException('Network unreachable'),
-              ),
-              HelperTransportOutcome.notSent,
-            ),
-            for (final refusedCode in _connectionRefusedErrnos())
-              (
-                (options) => DioException(
-                  requestOptions: options,
-                  type: DioExceptionType.connectionError,
-                  error: SocketException(
-                    'Connection refused',
-                    osError: OSError('Connection refused', refusedCode),
-                  ),
-                ),
-                HelperTransportOutcome.refused,
-              ),
-          ];
-      for (final (buildError, expectedOutcome) in cases) {
-        final requests = <RequestOptions>[];
-        final client = _client(
-          _ResponseAdapter((options) {
-            requests.add(options);
-            throw buildError(options);
-          }),
-        );
-        final launcher = HelperLauncher(client);
-
-        await expectLater(
-          launcher.start(sessionId: _sessionId, address: 'test-address'),
-          throwsA(
-            isA<HelperException>()
-                .having((error) => error.code, 'code', 'transportError')
-                .having(
-                  (error) => error.transport,
-                  'transport',
-                  expectedOutcome,
-                ),
-          ),
-        );
-
-        expect(requests.map((request) => request.path), [endsWith('/start')]);
-      }
-    },
-  );
-
-  test(
-    'real IOHttpClientAdapter separates ECONNREFUSED from truncated response headers',
-    () async {
-      final bindingOverrides = HttpOverrides.current;
-      HttpOverrides.global = null;
-      addTearDown(() => HttpOverrides.global = bindingOverrides);
-
-      final closedServer = await ServerSocket.bind(
-        InternetAddress.loopbackIPv4,
-        0,
-      );
-      final closedPort = closedServer.port;
-      await closedServer.close();
-      final refusedClient = HelperClient(
-        baseUrl: 'http://127.0.0.1:$closedPort',
-        expectedHelperPath: () => r'C:\Helper.exe',
-        readCoreSha256: () async => _coreSha256,
-      );
-      await expectLater(
-        refusedClient.stop(_sessionId),
-        throwsA(
-          isA<HelperException>().having(
-            (error) => error.transport,
-            'transport',
-            HelperTransportOutcome.refused,
-          ),
-        ),
-      );
-
-      final truncatingServer = await ServerSocket.bind(
-        InternetAddress.loopbackIPv4,
-        0,
-      );
-      addTearDown(truncatingServer.close);
-      unawaited(
-        truncatingServer.first.then((socket) async {
-          await socket.first;
-          socket.destroy();
+      final requests = <RequestOptions>[];
+      final client = _client(
+        _ResponseAdapter((options) {
+          requests.add(options);
+          if (options.path.endsWith('/start')) {
+            throw DioException(
+              requestOptions: options,
+              type: DioExceptionType.receiveTimeout,
+            );
+          }
+          return _jsonResponse({
+            'sessionId': _sessionId,
+            'stopped': false,
+            'reason': 'notRunning',
+          });
         }),
       );
-      final truncatedClient = HelperClient(
-        baseUrl: 'http://127.0.0.1:${truncatingServer.port}',
-        expectedHelperPath: () => r'C:\Helper.exe',
-        readCoreSha256: () async => _coreSha256,
-      );
+
       await expectLater(
-        truncatedClient.start(address: 'test-address', sessionId: _sessionId),
+        HelperLauncher(
+          client,
+        ).start(sessionId: _sessionId, address: 'test-address'),
         throwsA(
           isA<HelperException>().having(
-            (error) => error.transport,
-            'transport',
-            HelperTransportOutcome.uncertain,
+            (error) => error.message,
+            'message',
+            'Helper start request failed',
           ),
         ),
       );
+
+      expect(requests.map((request) => request.path), [
+        endsWith('/start'),
+        endsWith('/stop'),
+      ]);
+      expect(requests.last.data, {'sessionId': _sessionId});
     },
   );
 
-  test('Helper launcher skips leftover only when compensation stop is actively '
-      'refused', () async {
-    for (final stopFailure in [
-      (RequestOptions options) => _jsonResponse({
-        'code': 'coreStopFailed',
-        'message': 'Core did not exit after termination',
-      }, statusCode: HttpStatus.internalServerError),
-      (RequestOptions options) => throw DioException(
-        requestOptions: options,
-        type: DioExceptionType.connectionTimeout,
-      ),
-    ]) {
+  test(
+    'a failing compensation stop does not replace the start failure',
+    () async {
       final client = _client(
         _ResponseAdapter((options) {
           if (options.path.endsWith('/start')) {
@@ -528,54 +382,27 @@ void main() {
               type: DioExceptionType.receiveTimeout,
             );
           }
-          return stopFailure(options);
+          return _jsonResponse({
+            'code': 'coreStopFailed',
+            'message': 'Core did not exit after termination',
+          }, statusCode: HttpStatus.internalServerError);
         }),
       );
+
       await expectLater(
         HelperLauncher(
           client,
         ).start(sessionId: _sessionId, address: 'test-address'),
         throwsA(
-          isA<UnconfirmedCoreLaunchException>()
-              .having((e) => e.leftover.sessionId, 'sessionId', _sessionId)
-              .having((e) => e.leftover.pid, 'pid', isNull),
-        ),
-      );
-    }
-
-    for (final refusedCode in _connectionRefusedErrnos()) {
-      final refusedClient = _client(
-        _ResponseAdapter((options) {
-          if (options.path.endsWith('/start')) {
-            throw DioException(
-              requestOptions: options,
-              type: DioExceptionType.receiveTimeout,
-            );
-          }
-          throw DioException(
-            requestOptions: options,
-            type: DioExceptionType.connectionError,
-            error: SocketException(
-              'Connection refused',
-              osError: OSError('Connection refused', refusedCode),
-            ),
-          );
-        }),
-      );
-      await expectLater(
-        HelperLauncher(
-          refusedClient,
-        ).start(sessionId: _sessionId, address: 'test-address'),
-        throwsA(
           isA<HelperException>().having(
-            (error) => error.code,
-            'code',
-            'transportError',
+            (error) => error.message,
+            'message',
+            'Helper start request failed',
           ),
         ),
       );
-    }
-  });
+    },
+  );
 
   test('ping requires protocol 6 and the expected Helper path', () async {
     final adapter = _ResponseAdapter((options) {
@@ -1064,12 +891,4 @@ final class _ResponseAdapter implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
-}
-
-List<int> _connectionRefusedErrnos() {
-  return Platform.isWindows
-      ? const [10061, 1225]
-      : Platform.isMacOS
-      ? const [61]
-      : const [111];
 }
