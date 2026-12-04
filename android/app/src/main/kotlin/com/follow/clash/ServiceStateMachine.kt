@@ -334,8 +334,8 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
         }
     }
 
-    // Flutter's startListener and the native quickSetup both open the Core's listeners before any
-    // service exists to answer for them, and Flutter may be gone before it hears of the failure.
+    // The native quickSetup opens the Core's listeners before any service exists to answer for
+    // them, and no Flutter engine may be there to hear of a failed start.
     private suspend fun reconcileStopped() = transitionLock.withLock {
         when {
             isRunRequested -> publish()

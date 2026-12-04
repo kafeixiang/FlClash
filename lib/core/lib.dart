@@ -24,7 +24,7 @@ class CoreLib extends CoreBackend {
   final StreamController<String> _crashController =
       StreamController<String>.broadcast();
   late final StreamSubscription<ChannelEvent> _sessionEvents;
-  Completer<bool> _connectedCompleter = Completer<bool>();
+  bool _connected = false;
   Future<CoreLifecycleResult>? _closeOperation;
   Future<void> _lastOperation = Future<void>.value();
   int _lifecycleRevision = 0;
@@ -45,9 +45,7 @@ class CoreLib extends CoreBackend {
 
   void _watchSession() {
     _sessionEvents = _service.frames.events.listen((event) {
-      if (event is ChannelDisconnected &&
-          _connectedCompleter.isCompleted &&
-          !_closed) {
+      if (event is ChannelDisconnected && _connected && !_closed) {
         _crashController.add(
           coreSessionLostMessage(event.error, currentAppLocalizations),
         );
@@ -83,7 +81,7 @@ class CoreLib extends CoreBackend {
       _requestRun((revision, _) => _start(revision));
 
   Future<CoreLifecycleResult> _start(int revision) async {
-    if (_connectedCompleter.isCompleted) {
+    if (_connected) {
       return CoreLifecycleResult(
         revision: revision,
         outcome: CoreLifecycleOutcome.coalesced,
@@ -106,7 +104,7 @@ class CoreLib extends CoreBackend {
       await _service.shutdown();
       rethrow;
     }
-    _connectedCompleter.complete(true);
+    _connected = true;
     final String syncError;
     try {
       await globalState.container.read(vpnOptionsProvider.future);
@@ -131,7 +129,7 @@ class CoreLib extends CoreBackend {
   }
 
   Future<void> _disconnect() async {
-    _connectedCompleter = Completer<bool>();
+    _connected = false;
     _service.frames.disconnect();
     await _service.shutdown();
   }
@@ -164,13 +162,13 @@ class CoreLib extends CoreBackend {
   }
 
   Future<CoreLifecycleResult> _stop(int revision) async {
-    if (!_connectedCompleter.isCompleted) {
+    if (!_connected) {
       return CoreLifecycleResult(
         revision: revision,
         outcome: CoreLifecycleOutcome.coalesced,
       );
     }
-    _connectedCompleter = Completer<bool>();
+    _connected = false;
     _service.frames.disconnect();
     final stopped = await _service.shutdown();
     if (!stopped) {

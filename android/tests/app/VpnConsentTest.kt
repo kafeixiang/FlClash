@@ -45,17 +45,16 @@ class VpnConsentTest {
     }
 
     @Test
-    fun `the answer to the dialog goes to the newest request`() {
-        val first = Answers()
-        val second = Answers()
+    fun `a withdrawn request that arrives late does not displace the live one`() {
+        val withdrawn = Answers()
+        val newest = Answers()
+        withdrawn.request.settle(false)
 
-        consent.request(first.request)
-        consent.request(second.request)
+        consent.request(newest.request)
+        consent.request(withdrawn.request)
         consent.onResult(true)
 
-        assertEquals(1, prepares)
-        assertEquals(listOf(false), first.list)
-        assertEquals(listOf(true), second.list)
+        assertEquals(listOf(true), newest.list)
     }
 
     @Test
