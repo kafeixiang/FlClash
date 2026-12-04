@@ -233,7 +233,7 @@ which is a subscription.
 - `CoreController.close()` and platform `close()` implementations are terminal and idempotent. Application shutdown must
   stay centralized in `SystemAction`/`SystemExitCoordinator`.
 - Android start/stop MethodChannel calls are optimistic UI commands. Keep latest-wins arbitration in native
-  `ServiceState`; do not add a Flutter completion callback that creates a second lifecycle owner. What flows back is
+  `ServiceState`'s `ServiceStateMachine`; do not add a Flutter completion callback that creates a second lifecycle owner. What flows back is
   the revision-stamped `stopped` report, which only `SetupAction.adoptServiceStop` takes, booking the stop locally,
   and never answers with a command of its own. Send every listener command through `SetupAction._send`.
 - Android `RunState` is derived in `ServiceStateMachine.publish`; do not assign it from a transition step, and do not
