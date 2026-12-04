@@ -10,6 +10,7 @@ import android.net.NetworkRequest
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.system.OsConstants
 import androidx.core.content.getSystemService
 import com.follow.clash.common.GlobalState
 import com.follow.clash.core.Core
@@ -30,12 +31,22 @@ private data class NetworkInfo(
 
 data class PhysicalNetwork(val network: Network, val addresses: Set<String>)
 
-// A privacy address rotates inside a prefix that stays, so IPv6 counts by its prefix.
-fun stableAddresses(addresses: List<Pair<InetAddress, Int>>): Set<String> = addresses
-    .filterNot { (address, _) -> address.isLoopbackAddress || address.isLinkLocalAddress }
-    .mapTo(mutableSetOf()) { (address, prefix) ->
+data class AssignedAddress(val address: InetAddress, val prefix: Int, val temporary: Boolean)
+
+fun dialableAddresses(linkProperties: LinkProperties): Set<String> = dialableAddresses(
+    linkProperties.linkAddresses.map {
+        val temporary = it.flags and OsConstants.IFA_F_TEMPORARY != 0
+        AssignedAddress(it.address, it.prefixLength, temporary)
+    },
+)
+
+// A temporary privacy address rotates inside a prefix that stays, so only that
+// kind of IPv6 address counts by its prefix.
+fun dialableAddresses(addresses: List<AssignedAddress>): Set<String> = addresses
+    .filterNot { it.address.isLoopbackAddress || it.address.isLinkLocalAddress }
+    .mapTo(mutableSetOf()) { (address, prefix, temporary) ->
         val bytes = address.address
-        if (address is Inet6Address) {
+        if (temporary && address is Inet6Address) {
             for (bit in prefix until bytes.size * 8) {
                 bytes[bit / 8] = (bytes[bit / 8].toInt() and (0x80 shr bit % 8).inv()).toByte()
             }
@@ -103,9 +114,7 @@ object NetworkObserver {
         override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
             networkInfos[network]?.apply {
                 dnsList = linkProperties.dnsServers
-                addresses = stableAddresses(
-                    linkProperties.linkAddresses.map { it.address to it.prefixLength },
-                )
+                addresses = dialableAddresses(linkProperties)
             }
             scheduleUpdateDns()
         }

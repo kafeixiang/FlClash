@@ -10,7 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import com.follow.clash.common.GlobalState
 import com.follow.clash.service.NetworkObserver
-import com.follow.clash.service.stableAddresses
+import com.follow.clash.service.dialableAddresses
 
 data class NetworkLink(val network: Long, val addresses: Set<String>)
 
@@ -125,7 +125,8 @@ class DefaultNetworkWatcher(
         registered = false
     }
 
-    // The request excludes VPNs by default, so the best match is what the tunnel runs over.
+    // FlClash's tunnel follows the system default and the request excludes VPNs,
+    // so the best match is what that tunnel runs over.
     private fun watchUnderlying() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || watchingUnderlying) return
         val request = NetworkRequest.Builder()
@@ -140,7 +141,7 @@ class DefaultNetworkWatcher(
 
     private fun linkFrom(network: Network, linkProperties: LinkProperties) = NetworkLink(
         network.networkHandle,
-        stableAddresses(linkProperties.linkAddresses.map { it.address to it.prefixLength }),
+        dialableAddresses(linkProperties),
     )
 
     private fun schedule() {

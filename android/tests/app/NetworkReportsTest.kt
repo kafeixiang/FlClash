@@ -1,6 +1,7 @@
 package com.follow.clash.plugins
 
-import com.follow.clash.service.stableAddresses
+import com.follow.clash.service.AssignedAddress
+import com.follow.clash.service.dialableAddresses
 import java.net.InetAddress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -14,8 +15,10 @@ class NetworkReportsTest {
 
     private fun offer(path: NetworkPath, validated: Boolean = true) = reports.offer(path, validated)
 
-    private fun addresses(vararg addresses: Pair<String, Int>) =
-        stableAddresses(addresses.map { InetAddress.getByName(it.first) to it.second })
+    private fun addresses(vararg addresses: Pair<String, Int>, temporary: Boolean = false) =
+        dialableAddresses(
+            addresses.map { AssignedAddress(InetAddress.getByName(it.first), it.second, temporary) },
+        )
 
     @Test
     fun `reports the first snapshot once however often the network repeats it`() {
@@ -88,10 +91,17 @@ class NetworkReportsTest {
 
     @Test
     fun `keeps an IPv6 prefix through privacy address rotation and sees it move`() {
-        val before = addresses("2001:db8:1::aaaa" to 64, "fe80::1" to 64)
+        val before = addresses("2001:db8:1::aaaa" to 64, "fe80::1" to 64, temporary = true)
 
-        assertEquals(before, addresses("2001:db8:1::bbbb" to 64))
-        assertNotEquals(before, addresses("2001:db8:2::aaaa" to 64))
+        assertEquals(before, addresses("2001:db8:1::bbbb" to 64, temporary = true))
+        assertNotEquals(before, addresses("2001:db8:2::aaaa" to 64, temporary = true))
+    }
+
+    @Test
+    fun `sees a stable IPv6 address replaced inside its prefix`() {
+        val before = addresses("2001:db8:1::10" to 64)
+
+        assertNotEquals(before, addresses("2001:db8:1::20" to 64))
     }
 
     @Test
