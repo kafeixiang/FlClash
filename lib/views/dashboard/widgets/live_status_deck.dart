@@ -10,6 +10,7 @@ import 'package:prism_ui/prism_ui.dart';
 
 import 'live_status.dart';
 import 'live_status_card.dart';
+import 'live_status_focus.dart';
 
 const _cardSize = Size(320, liveStatusCardHeight);
 const _growMargin = 24.0;
@@ -262,6 +263,9 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
     curve: _settleCurve,
   );
   late final ScrollController _listScroll;
+  final FocusNode _focus = FocusNode();
+  bool _remote = false;
+  bool _landing = false;
   List<LiveStatus> _statuses = const [];
   int _count = 0;
   Object? _shownKey;
@@ -287,10 +291,20 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
   void initState() {
     super.initState();
     _listScroll = sheetScrollController(context);
+    FocusManager.instance.addListener(_scheduleLanding);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _remote = RemoteFocusAdapter.isEnabledOf(context);
+    _focus.skipTraversal = _remote;
   }
 
   @override
   void dispose() {
+    FocusManager.instance.removeListener(_scheduleLanding);
+    _focus.dispose();
     _position.dispose();
     _reflow.dispose();
     _asking.dispose();
@@ -527,6 +541,19 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
     });
   }
 
+  void _scheduleLanding() {
+    if (!_remote || _landing) return;
+    _landing = true;
+    final binding = WidgetsBinding.instance;
+    binding.addPostFrameCallback((_) {
+      _landing = false;
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+        landOnFrontCard(_focus);
+      }
+    });
+    binding.ensureVisualUpdate();
+  }
+
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (_askKey != null || event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
@@ -539,7 +566,7 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
     if (direction == 0) return KeyEventResult.ignored;
     if (_openKey != null) {
       _scrollList(direction);
-    } else {
+    } else if (!_remote || !moveWithinFrontCard(_focus, direction)) {
       _step(direction);
     }
     return KeyEventResult.handled;
@@ -572,6 +599,7 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
         widget.statuses ??
         watchLiveStatuses(ref, separateCore: widget.separateCore);
     _follow(statuses);
+    _scheduleLanding();
     final colorScheme = context.colorScheme;
     final appLocalizations = context.appLocalizations;
     final fill = SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme);
@@ -614,6 +642,7 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
         ),
     };
     return Focus(
+      focusNode: _focus,
       autofocus: true,
       onKeyEvent: _onKey,
       child: Semantics(
@@ -636,6 +665,7 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
             child: AnimatedBuilder(
               animation: Listenable.merge([_position, _reflow, _opening]),
               builder: (context, _) {
+                _scheduleLanding();
                 final placed = _layout()
                   ..sort((a, b) => b.slot.depth.compareTo(a.slot.depth));
                 final away = _openKey == null ? 0.0 : _expansion.value;
@@ -682,23 +712,26 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
       key: card.key,
       child: CustomSingleChildLayout(
         delegate: _CardSlot(widget.placement),
-        child: IgnorePointer(
-          ignoring: !front,
-          child: Opacity(
-            opacity: pose.opacity.clamp(0, 1),
-            child: Transform(
-              alignment: Alignment.center,
-              transform: _transformOf(pose),
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: fill,
-                  shape: AppShape.all(AppCorner.alert),
-                  shadows: shadows,
-                ),
-                child: LiveStatusLeaningRaster(
-                  leaning: !_isFlat(pose),
-                  content: status,
-                  child: card,
+        child: ExcludeFocus(
+          excluding: _remote && !front,
+          child: IgnorePointer(
+            ignoring: !front,
+            child: Opacity(
+              opacity: pose.opacity.clamp(0, 1),
+              child: Transform(
+                alignment: Alignment.center,
+                transform: _transformOf(pose),
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: fill,
+                    shape: AppShape.all(AppCorner.alert),
+                    shadows: shadows,
+                  ),
+                  child: LiveStatusLeaningRaster(
+                    leaning: !_isFlat(pose),
+                    content: status,
+                    child: card,
+                  ),
                 ),
               ),
             ),

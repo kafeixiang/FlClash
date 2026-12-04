@@ -6,6 +6,7 @@ import 'package:fl_clash/providers/mitm.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
+import 'package:fl_clash/views/dashboard/widgets/card.dart';
 import 'package:fl_clash/views/dashboard/widgets/config_warnings_status.dart';
 import 'package:fl_clash/views/dashboard/widgets/live_status.dart';
 import 'package:fl_clash/views/dashboard/widgets/live_status_builtin.dart';
@@ -16,6 +17,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:prism_ui/prism_ui.dart';
 
 import '../../helpers/database.dart';
 import '../../helpers/glyph_finders.dart';
@@ -251,6 +253,112 @@ void main() {
       final open = cardRect(tester);
       expect(open.height, greaterThan(rest.height));
       expect(open.center.dy, closeTo(rest.center.dy, 0.5));
+    });
+  });
+
+  group('by a TV remote', () {
+    Future<void> openDeck(
+      WidgetTester tester,
+      List<LiveStatus> statuses,
+    ) async {
+      tester.view.physicalSize = const Size(960, 540);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      container.read(viewSizeProvider.notifier).value = const Size(960, 540);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: TestApp(
+            locale: const Locale('en'),
+            remoteFocus: true,
+            child: HostScaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    LiveStatusRoute(
+                      anchor: const Rect.fromLTWH(900, 8, 44, 44),
+                      separateCore: false,
+                      barrierColor: const Color(0x80000000),
+                      barrierLabel: 'Close',
+                      statuses: statuses,
+                    ),
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      Focus.of(tester.element(find.text('Open'))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await settle(tester);
+    }
+
+    Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await settle(tester);
+    }
+
+    bool focused(WidgetTester tester, Finder finder) =>
+        Focus.of(tester.element(finder)).hasPrimaryFocus;
+
+    final discard = find.descendant(
+      of: find.byType(DashboardIconButton),
+      matching: find.byType(GlyphIcon),
+    );
+
+    const ready = UpdateStatus(UpdateReady('v0.9.4', '/tmp/update'));
+    const running = CoreLiveStatus(CoreStatus.connected);
+
+    testWidgets('lands on the action and reaches the close button', (
+      tester,
+    ) async {
+      await openDeck(tester, const [ready]);
+      expect(focused(tester, front('Install update')), isTrue);
+
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(focused(tester, discard), isTrue);
+
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(focused(tester, front('Install update')), isTrue);
+    });
+
+    testWidgets('flips once the front card has nothing further that way', (
+      tester,
+    ) async {
+      await openDeck(tester, const [ready, running]);
+
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(focused(tester, front('Force restart')), isTrue);
+
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(focused(tester, front('Install update')), isTrue);
+    });
+
+    testWidgets('keeps stepping past a card with no control', (tester) async {
+      await openDeck(tester, const [
+        CoreLiveStatus(CoreStatus.connecting),
+        ready,
+      ]);
+
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(focused(tester, front('Install update')), isTrue);
+    });
+
+    testWidgets('lands on the question and back on the action', (tester) async {
+      await openDeck(tester, const [running]);
+
+      await press(tester, LogicalKeyboardKey.select);
+      expect(focused(tester, front('Cancel')), isTrue);
+
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(focused(tester, front('Restart')), isTrue);
+
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      await press(tester, LogicalKeyboardKey.select);
+      expect(focused(tester, front('Force restart')), isTrue);
     });
   });
 
