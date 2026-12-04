@@ -1,40 +1,54 @@
 import 'package:flutter/widgets.dart';
 
-/// Tells when a card takes the front place or shows something else there.
-class LandOnArrival extends StatefulWidget {
-  const LandOnArrival({
-    super.key,
-    required this.front,
-    required this.content,
-    required this.onArrival,
-    required this.child,
-  });
+import 'live_status_card.dart';
+
+class CardPlace extends InheritedWidget {
+  CardPlace({super.key, required this.front, required Widget child})
+    : super(
+        child: ExcludeFocus(excluding: !front, child: child),
+      );
 
   final bool front;
-  final Object content;
+
+  @override
+  bool updateShouldNotify(CardPlace oldWidget) => front != oldWidget.front;
+}
+
+/// Tells when this card comes to the front or offers other controls there.
+class LandOnArrival extends StatefulWidget {
+  const LandOnArrival({super.key, required this.card, required this.onArrival});
+
+  final LiveStatusDeckCard card;
   final VoidCallback onArrival;
-  final Widget child;
 
   @override
   State<LandOnArrival> createState() => _LandOnArrivalState();
 }
 
 class _LandOnArrivalState extends State<LandOnArrival> {
+  bool _front = false;
+
   @override
-  void initState() {
-    super.initState();
-    if (widget.front) widget.onArrival();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final place = context.dependOnInheritedWidgetOfExactType<CardPlace>();
+    final front = place?.front ?? false;
+    if (front && !_front) widget.onArrival();
+    _front = front;
   }
 
   @override
   void didUpdateWidget(LandOnArrival oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final arrived = !oldWidget.front || oldWidget.content != widget.content;
-    if (widget.front && arrived) widget.onArrival();
+    final before = oldWidget.card;
+    final offers =
+        before.status != widget.card.status ||
+        before.confirming != widget.card.confirming;
+    if (_front && offers) widget.onArrival();
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) => widget.card;
 }
 
 // A remote has no Tab, so focus has to rest on a control for one to be used.

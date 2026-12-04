@@ -538,8 +538,10 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
     });
   }
 
+  Widget _landing(LiveStatusDeckCard card) =>
+      _remote ? LandOnArrival(card: card, onArrival: _scheduleLanding) : card;
+
   void _scheduleLanding() {
-    if (!_remote) return;
     final binding = WidgetsBinding.instance;
     binding.addPostFrameCallback((_) {
       if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
@@ -604,34 +606,38 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
       for (final status in statuses)
         status.key: RepaintBoundary(
           key: ValueKey(status.key),
-          child: LiveStatusDeckCard(
-            status: status,
-            asking: status.key == _askKey
-                ? _askProgress
-                : kAlwaysDismissedAnimation,
-            confirming: status.key == _askKey && asking,
-            onAsk: () => _ask(status.key),
-            onUnask: _unask,
-            expansion: status.key == _openKey
-                ? _expansion
-                : kAlwaysDismissedAnimation,
-            listScroll: status.key == _openKey ? _listScroll : null,
-            listOpen: status.key == _openKey && listOpen,
-            onToggleList: () => _toggleList(status.key),
+          child: _landing(
+            LiveStatusDeckCard(
+              status: status,
+              asking: status.key == _askKey
+                  ? _askProgress
+                  : kAlwaysDismissedAnimation,
+              confirming: status.key == _askKey && asking,
+              onAsk: () => _ask(status.key),
+              onUnask: _unask,
+              expansion: status.key == _openKey
+                  ? _expansion
+                  : kAlwaysDismissedAnimation,
+              listScroll: status.key == _openKey ? _listScroll : null,
+              listOpen: status.key == _openKey && listOpen,
+              onToggleList: () => _toggleList(status.key),
+            ),
           ),
         ),
       for (final (:status, from: _) in _leaving)
         status.key: RepaintBoundary(
           key: ValueKey(status.key),
-          child: LiveStatusDeckCard(
-            status: status,
-            asking: kAlwaysDismissedAnimation,
-            confirming: false,
-            onAsk: _inert,
-            onUnask: _inert,
-            expansion: kAlwaysDismissedAnimation,
-            listOpen: false,
-            onToggleList: _inert,
+          child: _landing(
+            LiveStatusDeckCard(
+              status: status,
+              asking: kAlwaysDismissedAnimation,
+              confirming: false,
+              onAsk: _inert,
+              onUnask: _inert,
+              expansion: kAlwaysDismissedAnimation,
+              listOpen: false,
+              onToggleList: _inert,
+            ),
           ),
         ),
     };
@@ -701,44 +707,33 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
     required Color fill,
     required List<BoxShadow> shadows,
   }) {
+    final placed = IgnorePointer(
+      ignoring: !front,
+      child: Opacity(
+        opacity: pose.opacity.clamp(0, 1),
+        child: Transform(
+          alignment: Alignment.center,
+          transform: _transformOf(pose),
+          child: DecoratedBox(
+            decoration: ShapeDecoration(
+              color: fill,
+              shape: AppShape.all(AppCorner.alert),
+              shadows: shadows,
+            ),
+            child: LiveStatusLeaningRaster(
+              leaning: !_isFlat(pose),
+              content: status,
+              child: card,
+            ),
+          ),
+        ),
+      ),
+    );
     return Positioned.fill(
       key: card.key,
       child: CustomSingleChildLayout(
         delegate: _CardSlot(widget.placement),
-        child: LandOnArrival(
-          front: front,
-          content: (
-            status,
-            status.key == _askKey,
-            _asking.status.isForwardOrCompleted,
-          ),
-          onArrival: _scheduleLanding,
-          child: ExcludeFocus(
-            excluding: _remote && !front,
-            child: IgnorePointer(
-              ignoring: !front,
-              child: Opacity(
-                opacity: pose.opacity.clamp(0, 1),
-                child: Transform(
-                  alignment: Alignment.center,
-                  transform: _transformOf(pose),
-                  child: DecoratedBox(
-                    decoration: ShapeDecoration(
-                      color: fill,
-                      shape: AppShape.all(AppCorner.alert),
-                      shadows: shadows,
-                    ),
-                    child: LiveStatusLeaningRaster(
-                      leaning: !_isFlat(pose),
-                      content: status,
-                      child: card,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
+        child: _remote ? CardPlace(front: front, child: placed) : placed,
       ),
     );
   }

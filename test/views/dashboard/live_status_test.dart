@@ -12,6 +12,7 @@ import 'package:fl_clash/views/dashboard/widgets/live_status.dart';
 import 'package:fl_clash/views/dashboard/widgets/live_status_builtin.dart';
 import 'package:fl_clash/views/dashboard/widgets/live_status_card.dart';
 import 'package:fl_clash/views/dashboard/widgets/live_status_deck.dart';
+import 'package:fl_clash/views/dashboard/widgets/live_status_focus.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -226,6 +227,7 @@ void main() {
       await openList(tester, const Size(1200, 900));
       final rest = cardRect(tester);
       expect(rest.height, 300);
+      expect(find.byType(LandOnArrival), findsNothing);
 
       await tester.tap(front('All'));
       await settle(tester);
@@ -328,6 +330,25 @@ void main() {
       await tester.binding.handlePopRoute();
       await settle(tester);
       expect(focused(tester, find.text('Open')), isTrue);
+    });
+
+    testWidgets('leaves focus alone while the cards move', (tester) async {
+      await openDeck(tester, const [ready, running]);
+      var rebuilt = 0;
+      debugOnRebuildDirtyWidget = (element, _) {
+        if (element.widget is LandOnArrival) rebuilt++;
+      };
+      try {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        for (var i = 0; i < 40; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+      } finally {
+        debugOnRebuildDirtyWidget = null;
+      }
+
+      // Once for the card that leaves the front and once for the one taking it.
+      expect(rebuilt, 2);
     });
 
     testWidgets('lands on the question past a card with no control', (
