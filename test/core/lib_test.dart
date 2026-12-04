@@ -132,7 +132,6 @@ void main() {
 
   tearDown(() async {
     container.dispose();
-    CoreLib.resetInstance();
     await service.frames.close();
   });
 

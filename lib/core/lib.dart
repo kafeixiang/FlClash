@@ -15,37 +15,28 @@ import 'desktop/model.dart';
 
 class CoreLib extends CoreBackend {
   static CoreLib? _instance;
-  static final _closedIntent = Object();
 
-  final Service? _service;
+  final Service _service;
 
   @override
   final CoreApi api;
 
   final StreamController<String> _crashController =
       StreamController<String>.broadcast();
-  StreamSubscription<ChannelEvent>? _sessionEvents;
+  late final StreamSubscription<ChannelEvent> _sessionEvents;
   Completer<bool> _connectedCompleter = Completer<bool>();
   Future<CoreLifecycleResult>? _closeOperation;
   Future<void> _lastOperation = Future<void>.value();
   int _lifecycleRevision = 0;
   Object? _sessionIntent;
 
-  bool get _closed => identical(_sessionIntent, _closedIntent);
+  bool get _closed => _closeOperation != null;
 
-  bool get _wantsSession => _sessionIntent != null && !_closed;
-
-  CoreLib._internal() : this._(service);
+  bool get _wantsSession => _sessionIntent != null;
 
   @visibleForTesting
-  CoreLib.scoped(Service this._service, {CoreApi? api})
+  CoreLib.scoped(this._service, {CoreApi? api})
     : api = api ?? RpcCoreApi(CoreClient(_service.frames)) {
-    _watchSession();
-  }
-
-  CoreLib._(Service? service)
-    : _service = service,
-      api = RpcCoreApi(CoreClient(service!.frames)) {
     _watchSession();
   }
 
@@ -53,7 +44,7 @@ class CoreLib extends CoreBackend {
   Stream<String> get crashes => _crashController.stream;
 
   void _watchSession() {
-    _sessionEvents = _service?.frames.events.listen((event) {
+    _sessionEvents = _service.frames.events.listen((event) {
       if (event is ChannelDisconnected &&
           _connectedCompleter.isCompleted &&
           !_closed) {
@@ -64,15 +55,7 @@ class CoreLib extends CoreBackend {
     });
   }
 
-  @visibleForTesting
-  static void resetInstance() {
-    _instance = null;
-  }
-
-  factory CoreLib() {
-    _instance ??= CoreLib._internal();
-    return _instance!;
-  }
+  factory CoreLib() => _instance ??= CoreLib.scoped(service!);
 
   /// Runs one transition at a time, so a stop or close waits for a start in
   /// flight to give back what it had already opened.
@@ -109,29 +92,27 @@ class CoreLib extends CoreBackend {
     if (!_wantsSession) {
       return _superseded(revision);
     }
-    final initializationError = await _service?.init() ?? '';
+    final initializationError = await _service.init();
     if (initializationError.isNotEmpty) {
       throw StateError(initializationError);
     }
     if (!_wantsSession) {
-      await _service?.shutdown();
+      await _service.shutdown();
       return _superseded(revision);
     }
     try {
-      _service?.frames.connect();
+      _service.frames.connect();
     } catch (_) {
-      await _service?.shutdown();
+      await _service.shutdown();
       rethrow;
     }
     _connectedCompleter.complete(true);
     final String syncError;
     try {
       await globalState.container.read(vpnOptionsProvider.future);
-      syncError =
-          await _service?.syncState(
-            globalState.container.read(sharedStateProvider),
-          ) ??
-          '';
+      syncError = await _service.syncState(
+        globalState.container.read(sharedStateProvider),
+      );
     } catch (_) {
       await _disconnect();
       rethrow;
@@ -151,8 +132,8 @@ class CoreLib extends CoreBackend {
 
   Future<void> _disconnect() async {
     _connectedCompleter = Completer<bool>();
-    _service?.frames.disconnect();
-    await _service?.shutdown();
+    _service.frames.disconnect();
+    await _service.shutdown();
   }
 
   CoreLifecycleResult _superseded(int revision) => CoreLifecycleResult(
@@ -190,8 +171,8 @@ class CoreLib extends CoreBackend {
       );
     }
     _connectedCompleter = Completer<bool>();
-    _service?.frames.disconnect();
-    final stopped = await _service?.shutdown() ?? true;
+    _service.frames.disconnect();
+    final stopped = await _service.shutdown();
     if (!stopped) {
       throw StateError('Android Core service shutdown failed');
     }
@@ -207,11 +188,11 @@ class CoreLib extends CoreBackend {
   }
 
   Future<CoreLifecycleResult> _close() async {
-    _sessionIntent = _closedIntent;
+    _sessionIntent = null;
     try {
       return await _enqueue(_stop);
     } finally {
-      await _sessionEvents?.cancel();
+      await _sessionEvents.cancel();
       await _crashController.close();
     }
   }
@@ -219,10 +200,10 @@ class CoreLib extends CoreBackend {
   // The service opens and closes the Core's listeners itself and reports a run
   // that ends, so the Core is not asked to.
   Future<ServiceRun?> sendServiceCommand(ServiceCommand command) =>
-      _service!.send(command);
+      _service.send(command);
 
   /// The number of the newest service command, so its stop report can be told apart.
-  int get serviceCommandRevision => _service!.commandRevision;
+  int get serviceCommandRevision => _service.commandRevision;
 }
 
 CoreLib? get coreLib => system.isAndroid ? CoreLib() : null;
