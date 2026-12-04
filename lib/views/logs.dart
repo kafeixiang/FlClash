@@ -571,45 +571,6 @@ class _LevelChip extends StatelessWidget {
   }
 }
 
-InlineSpan _lineSpan(
-  BuildContext context,
-  LogPayload payload,
-  RecordTone tone,
-) {
-  final colorScheme = context.colorScheme;
-  final primary = AppTextStyle.subheadline.of(context);
-  final secondary = primary.copyWith(color: colorScheme.onSurfaceVariant);
-  final route = payload.route;
-  if (route == null) {
-    return TextSpan(
-      text: payload.message,
-      style: primary.copyWith(color: colorScheme.onSurface),
-    );
-  }
-  return TextSpan(
-    children: [
-      TextSpan(
-        text: route.destination,
-        style: primary.copyWith(color: colorScheme.onSurface),
-      ),
-      const TextSpan(text: '   '),
-      if (route.error.isNotEmpty)
-        TextSpan(
-          text: '${route.error}  ',
-          style: secondary.copyWith(color: tone.accentColor(context)),
-        ),
-      if (route.rule.isNotEmpty)
-        TextSpan(text: '${route.rule} → ', style: secondary),
-      TextSpan(
-        text: route.proxy,
-        style: AppTextStyle.subheadline
-            .of(context, emphasized: true)
-            .copyWith(color: colorScheme.primary),
-      ),
-    ],
-  );
-}
-
 class _LogContent extends StatelessWidget {
   final LogPayload payload;
   final RecordTone tone;
@@ -657,7 +618,13 @@ class _LogContent extends StatelessWidget {
     );
     if (singleLine) {
       return Text.rich(
-        _lineSpan(context, payload, tone),
+        TextSpan(
+          children: [
+            destination,
+            const TextSpan(text: '   '),
+            ...routing,
+          ],
+        ),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       );
