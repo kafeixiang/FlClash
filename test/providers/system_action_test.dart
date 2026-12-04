@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:ui' show Brightness, Color;
 
 import 'package:fl_clash/common/app_ports.dart';
+import 'package:fl_clash/common/network.dart';
 import 'package:fl_clash/common/preferences.dart';
 import 'package:fl_clash/models/config.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/actions/system_exit.dart';
+import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/state.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -303,6 +305,25 @@ void main() {
       await action.persist();
 
       expect((await preferences.getConfig())?.windowProps, current);
+    },
+  );
+
+  test(
+    'keeps the local IP shown while it reads the interfaces again',
+    () async {
+      final lister = listNetworkInterfaces;
+      addTearDown(() => listNetworkInterfaces = lister);
+      listNetworkInterfaces = ({bool includeLoopback = false}) async => [];
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      container.listen(localIpProvider, (_, _) {});
+      container.read(localIpProvider.notifier).value = '192.168.1.23';
+      final seen = <String?>[];
+      container.listen(localIpProvider, (_, next) => seen.add(next));
+
+      await container.read(systemActionProvider.notifier).updateLocalIp();
+
+      expect(seen, ['']);
     },
   );
 
