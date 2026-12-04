@@ -367,6 +367,11 @@ Android deliberately keeps Flutter requests optimistic and the native layer auth
   only adopts one already committed. A binding being replaced loses its say over the new start's ticket before it is
   torn down, so its loss during the teardown cannot refuse that start. The tile collects the state on `Dispatchers.Main`, never inline, so its
   `updateTile` call runs after the lock is left.
+- The ledger guards fields of both classes: in `ServiceStateMachine`, the intent `RunIntentArbiter` holds,
+  `pendingConsent` and the published `runState`; in `ServiceRunner`, `bound` with its `lost` flag, the `RunId` serial,
+  `admitted` and `runtime`; and each `RunTicket`'s open flag. They are written under it, though the intent, `bound`
+  and `runtime` are also read without it. `transition`, and the `current` and `opened` runs of `ManagedRuns`, are not
+  its fields.
 - Both services keep their run in `ManagedRuns`. `end()` (a stop, a revoke, `onDestroy`) closes the run's ticket at
   once, without waiting for a start in flight, and then releases only what that run took: its modules and the tunnel
   the Core holds. A tunnel opened for a run whose ticket closed meanwhile is discarded, never handed to the Core.
