@@ -64,7 +64,8 @@ Whether the key takes effect is decided by those two checks, as the rule in `.ag
 Focused tests live at the narrowest layer, and the matching commands are in `.agents/commands.md`:
 
 - Desktop lifecycle/transport/RPC: `test/core/desktop/` plus `test/core/service_test.dart`.
-- Cross-language wire contract: `test/core/api/contract_test.dart` against `concord/schema/api.json`, and `cargo test` in `concord/`.
+- Cross-language wire contract: `test/core/api/contract_test.dart` against `concord/schema/api.json`, and `cargo test` in `concord/`, scoped by Test Scope in
+  `concord/.agents/commands.md`.
 - Provider/exit convergence: `test/providers/action_test.dart` and `test/providers/system_action_test.dart`.
 - Android Kotlin: compile each touched Gradle module with JDK 17.
 - Helper: `cargo fmt --check` and `cargo test`; the `windows-service` feature only builds on Windows.

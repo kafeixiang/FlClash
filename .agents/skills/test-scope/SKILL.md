@@ -17,7 +17,7 @@ Verify) and `make help`; this skill decides which of them a change runs and wher
 | `plugins/setup` | `dart analyze` and `dart test` in `plugins/setup/setup_hooks` | host |
 | `plugins/rust_api/rust` | `make rust-check`; the root tests that load the library, such as `test/plugins/code_forge/` and `test/core/desktop/ipc_native_test.dart` | host; Linux for `cfg(target_os = "linux")` |
 | `services/helper` | `make rust-check` | host; Windows for `--features windows-service` |
-| Concord sources in `concord/` | Concord's own scope, Test Scope in `concord/.agents/commands.md` (from Concord's `dev`; an older pointer has none); `make core-check core-test` | host; another platform where Concord's scope says so |
+| Concord sources in `concord/` | Concord's own scope, Test Scope in `concord/.agents/commands.md` | host; another platform where Concord's scope says so |
 | the `concord` pointer | `make core-gate`; `dart run tool/generate_concord_tiers.dart`, then `test/features/clash_schema_test.dart`, `test/core/sent_config_golden_test.dart` and `test/core/api/`; root tests that read `concord/`, such as `test/models/` | host |
 | `android/` | compile the touched modules, the JVM unit tests | host; a device or emulator for system callbacks such as always-on VPN, revoke, the permission UI, rapid start and stop |
 | `linux/`, `macos/`, `windows/`, `plugins/*/{linux,macos,windows}` | `flutter build <platform> --debug` | that platform |

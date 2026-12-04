@@ -3,7 +3,8 @@
 `make` is the entry point on macOS and Linux: `make help` lists every target with its variables, generated from the
 `##` comments in the `Makefile`, and `test/tool/makefile_test.dart` keeps the two in step. Each target only calls the
 command this file documents, so the logic stays in `tool/` and `xtask`; `make doctor` names a missing toolchain,
-`make check` is CI's `dart` job, `make core-gate` the Concord gate, and `make run` starts the safe mode build, the only
+`make check` is CI's `dart` job, `make core-gate` the Concord gate (without the `check-go`,
+`test-h2`, `cargo doc` and `check-commits` steps of Concord's full gate), and `make run` starts the safe mode build, the only
 kind a shared host may run.
 
 ## Building
@@ -330,7 +331,7 @@ cargo run -p xtask -- check-layers
 cargo run -p xtask -- schema                      # rewrite concord/schema/, then commit it
 cargo run -p xtask -- schema --check
 cargo deny check
-cargo run -p xtask -- check-size target/release/concord 15000000
+cargo run -p xtask -- check-size target/release/concord <bytes>   # CORE_MAX_BYTES in the Makefile
 ```
 
 `make core-sent-config` (`dart tool/check_sent_config.dart` from the repository root, part of `make core-gate` and CI's
@@ -345,8 +346,8 @@ Android and Windows targets. Never point cargo at another target directory, neve
 do not `cargo clean` a tree someone else is building. Release uses fat LTO, so build it only when its size or speed is
 the question. Run `cargo` with `CARGO_INCREMENTAL=0` and without a stale `all_proxy`.
 
-CI runs the `rust-core` job in `build.yaml`, and `concord/.github/workflows/ci.yaml` runs the same steps inside the
-Concord repository. The first checks the public `concord-net/concord` submodule out into `concord/` without a token and
+CI runs the `rust-core` job in `build.yaml`, and `concord/.github/workflows/ci.yaml` runs Concord's own gate inside the
+Concord repository, with its own `CORE_MAX_BYTES`. The first checks the public `concord-net/concord` submodule out into `concord/` without a token and
 is not a release gate: `upload` does not wait for it.
 
 ## Changelog And Release
@@ -362,7 +363,7 @@ bullets when a release predates it.
 
 ```bash
 dart run tool/changelog.dart verify                  # what CI checks
-dart run tool/changelog.dart release --version 0.8.96
+dart run tool/changelog.dart release --version X.Y.Z
 dart run tool/changelog.dart build --unreleased      # changelog.json only, includes untagged work
 dart run tool/changelog.dart markdown                # CHANGELOG.md from changelog.json after a hand edit
 dart run tool/changelog.dart render release --out release.md
@@ -372,13 +373,13 @@ Releasing a stable version, in order:
 
 ```bash
 tool/bump_version.sh major
-dart run tool/changelog.dart release --version 0.8.96
+dart run tool/changelog.dart release --version X.Y.Z
 # edit changelog.json, then:
 dart run tool/changelog.dart markdown
 dart run tool/changelog.dart verify
-git commit -am "chore(release): v0.8.96"
-git tag v0.8.96
-git push origin main && git push origin v0.8.96
+git commit -am "chore(release): vX.Y.Z"
+git tag vX.Y.Z
+git push origin main && git push origin vX.Y.Z
 ```
 
 The tag decides the version, not a commit. A release tag is `vX.Y.Z`, `vX.Y.Z-pre.N`, or `vX.Y.Z-pre.N+M`, where `+M`
