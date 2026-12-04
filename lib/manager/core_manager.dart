@@ -33,6 +33,9 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
   StreamSubscription<String>? _crashes;
   bool _away = false;
   var _shownSince = 0;
+  Timer? _usageTimer;
+
+  static const _usageInterval = Duration(minutes: 1);
 
   static const _pausedAway = ['connections', 'counters', 'dns', 'logs'];
 
@@ -92,10 +95,20 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
         _syncLogFeed();
       }
     });
+    ref.listenManual(appVisibleProvider, (_, visible) {
+      _setAway(!visible);
+      if (visible && _usageTimer != null) {
+        _collectUsage();
+      }
+    }, fireImmediately: true);
     ref.listenManual(
-      appVisibleProvider,
-      (_, visible) => _setAway(!visible),
-      fireImmediately: true,
+      appSettingProvider.select((state) => state.trafficStatistics),
+      (_, enabled) {
+        _syncUsage();
+        if (!enabled) {
+          unawaited(ref.read(usageActionProvider.notifier).end());
+        }
+      },
     );
     ref.listenManual(coreStatusProvider, (prev, next) {
       if (next == CoreStatus.connected && prev != CoreStatus.connected) {
@@ -106,7 +119,26 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
       if (prev == CoreStatus.connected && next != CoreStatus.connected) {
         ref.read(requestsProvider.notifier).closeAll();
       }
+      _syncUsage();
     }, fireImmediately: true);
+  }
+
+  void _syncUsage() {
+    if (ref.read(coreStatusProvider) != CoreStatus.connected ||
+        !ref.read(appSettingProvider).trafficStatistics) {
+      _usageTimer?.cancel();
+      _usageTimer = null;
+      return;
+    }
+    if (_usageTimer != null) {
+      return;
+    }
+    _usageTimer = Timer.periodic(_usageInterval, (_) => _collectUsage());
+    _collectUsage();
+  }
+
+  void _collectUsage() {
+    unawaited(ref.read(usageActionProvider.notifier).collect());
   }
 
   void _feed<T>(String name, Stream<T> stream, void Function(T value) onData) {
@@ -226,6 +258,7 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
     _demand.removeListener(_syncConnectionCounters);
     unawaited(_crashes?.cancel());
     _closeFeeds();
+    _usageTimer?.cancel();
     super.dispose();
   }
 

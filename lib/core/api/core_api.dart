@@ -294,6 +294,14 @@ abstract interface class CoreApi {
 
   Future<void> resetTraffic();
 
+  /// The traffic counted and not yet acked, the empty batch when there is none.
+  /// A batch comes again until acked, and the first call starts the recording.
+  Future<UsageBatch> takeUsage();
+
+  Future<void> ackUsage(int id);
+
+  Future<void> stopUsage();
+
   Stream<ConnectionUpdate> watchConnections({
     int? maxBatchMs,
     bool counters = true,

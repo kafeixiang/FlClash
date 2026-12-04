@@ -48,7 +48,7 @@ final class UpdateParamsProvider
   }
 }
 
-String _$updateParamsHash() => r'5fd57ac0367e819679f998b431f82077d99d7192';
+String _$updateParamsHash() => r'650c30fcb3df80279d598d06965a41d285d3d672';
 
 @ProviderFor(coreOptions)
 final coreOptionsProvider = CoreOptionsProvider._();

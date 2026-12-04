@@ -127,6 +127,9 @@ final Map<String, _Call> _calls = {
     api.watchTraffic(intervalMs: 1000, onlyProxy: true, changesOnly: true),
   ),
   'traffic.reset': (api) => api.resetTraffic(),
+  'usage.take': (api) => api.takeUsage(),
+  'usage.ack': (api) => api.ackUsage(1),
+  'usage.stop': (api) => api.stopUsage(),
   'connection.watch': (api) => _first(api.watchConnections(maxBatchMs: 250)),
   'connection.close': (api) async {
     await api.closeConnections(ids: [1, 2]);

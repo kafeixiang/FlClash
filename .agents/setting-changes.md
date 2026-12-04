@@ -26,6 +26,8 @@ The update path carries these fields:
   `device`, `stack`, and `auto-route`, always on.
 - From `PatchClashConfig`, only while picked in `generalOverrideKeys`: `ipv6`, `tcp-concurrent` and `unified-delay`.
   Unpicked, they go as null and the Core leaves the profile's value running.
+- `AppSettingProps.trafficStatistics`, which sends `find-process-mode` as `always` while on and leaves the saved
+  mode as picked.
 - `NetworkProps.authentication`, and `coreOptionsProvider`'s `CoreOptions`, sent as `options`:
   `PatchClashConfig.testUrl`, `AppSettingProps.checkCertificate` as `skip-cert-verify`, and `Mitm.capture` as
   `mitm-capture`, which `setupOnly` resets and `coreJson` leaves out of the `mitm` section.

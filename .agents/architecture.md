@@ -1609,7 +1609,10 @@ counter; a schema change bumps it and goes into the one step the coming release 
 `.agents/rules.md` describes.
 
 Traffic statistics live apart in `usage.sqlite` (`lib/database/usage.dart`, its own `schemaVersion`): backups never
-carry it, since it names the apps and domains visited, and clearing app data deletes it.
+carry it, since it names the apps and domains visited, and clearing app data deletes it. The Core counts in memory only,
+so `CoreManager` has `UsageAction` collect on connect, on return to the foreground and every minute, and a Core is
+collected once more before it is restarted or closed. Each collection takes one batch: a moving connection never leaves
+the Core with nothing to give.
 
 Tables:
 

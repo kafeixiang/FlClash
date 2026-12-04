@@ -112,6 +112,7 @@ class SystemAction extends _$SystemAction {
 
   @protected
   Future<void> closeCore() async {
+    await ref.read(usageActionProvider.notifier).collectLast();
     await _core.close();
     commonPrint.log('exit');
   }

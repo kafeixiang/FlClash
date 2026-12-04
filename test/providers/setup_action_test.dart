@@ -1537,6 +1537,9 @@ void main() {
     });
 
     test('reads a find process mode the app does not offer as strict', () {
+      scoped
+          .read(appSettingProvider.notifier)
+          .update((state) => state.copyWith(trafficStatistics: false));
       FindProcessMode adopted(String? mode) {
         repairing.adoptCoreGeneral(GeneralChange(findProcessMode: mode));
         return scoped.read(patchClashConfigProvider).findProcessMode;
@@ -1547,6 +1550,17 @@ void main() {
       expect(adopted('off'), FindProcessMode.strict);
       expect(adopted('always'), FindProcessMode.always);
       expect(adopted('strict'), FindProcessMode.strict);
+    });
+
+    test('keeps the picked find process mode while statistics force it', () {
+      final picked = scoped.read(patchClashConfigProvider).findProcessMode;
+
+      repairing.adoptCoreGeneral(
+        const GeneralChange(findProcessMode: 'always'),
+      );
+
+      expect(picked, FindProcessMode.strict);
+      expect(scoped.read(patchClashConfigProvider).findProcessMode, picked);
     });
   });
 
@@ -4196,6 +4210,25 @@ void main() {
         expect(setupAction.authorizeCalls, 1);
         expect(coreAction.lifecycleRestarts, 2);
         verify(() => _applied(api)).called(1);
+      });
+
+      test('a restart collects usage before it replaces the Core', () async {
+        final coreAction = _StubLifecycleCoreAction();
+        final scoped = scopedWith(
+          _ScriptedGrantSetupAction([]),
+          coreAction: coreAction,
+        );
+        scoped.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+        when(() => _applied(api)).thenAnswer((_) async => const []);
+        final restartsAtTake = <int>[];
+        when(() => api.takeUsage()).thenAnswer((_) async {
+          restartsAtTake.add(coreAction.lifecycleRestarts);
+          return const UsageBatch();
+        });
+
+        await scoped.read(coreActionProvider.notifier).restartCore();
+
+        expect(restartsAtTake, [0, 0]);
       });
 
       test('a grant that arrives while a restart applies gets a Core started '

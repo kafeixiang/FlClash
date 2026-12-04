@@ -1096,6 +1096,20 @@ void main() {
     expect(container.read(updateParamsProvider).options?.mitmCapture, isTrue);
   });
 
+  test('traffic statistics find every process whatever mode is saved', () {
+    container.listen(setupPatchProvider, (_, _) {});
+    container.listen(updateParamsProvider, (_, _) {});
+    final setup = container.read(setupPatchProvider);
+    expect(container.read(updateParamsProvider).findProcessMode, 'always');
+
+    container
+        .read(appSettingProvider.notifier)
+        .update((state) => state.copyWith(trafficStatistics: false));
+
+    expect(container.read(updateParamsProvider).findProcessMode, 'strict');
+    expect(container.read(setupPatchProvider), setup);
+  });
+
   test('the setup patch changes only with what a re-apply carries', () {
     container.listen(setupPatchProvider, (_, _) {});
     final initial = container.read(setupPatchProvider);

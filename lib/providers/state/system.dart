@@ -8,10 +8,14 @@ ConfigPatch updateParams(Ref ref) {
   final options = ref.watch(coreOptionsProvider);
   final hostCredential = ref.watch(hostCredentialProvider);
   final tunDisabled = ref.watch(tunDisabledThisRunProvider);
+  final trafficStatistics = ref.watch(
+    appSettingProvider.select((state) => state.trafficStatistics),
+  );
   return ref.watch(
     patchClashConfigProvider.select(
       (state) => configPatchOf(
-        tunDisabled ? state.copyWith.tun(enable: false) : state,
+        (tunDisabled ? state.copyWith.tun(enable: false) : state)
+            .forTrafficStatistics(trafficStatistics),
         authentication: authentication.credentials,
         hostCredential: hostCredential,
         options: options,

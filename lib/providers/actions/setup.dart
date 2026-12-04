@@ -611,6 +611,7 @@ class SetupAction extends _$SetupAction
     if (mixedPort != null && !refusedPort && mixedPort != keptPort) {
       commonPrint.log('mixed-port $keptPort -> $mixedPort from the Core');
     }
+    final lookupForced = ref.read(appSettingProvider).trafficStatistics;
     ref.read(patchClashConfigProvider.notifier).update((state) {
       final overrides = state.generalOverrideKeys;
       return state.copyWith(
@@ -619,6 +620,8 @@ class SetupAction extends _$SetupAction
         allowLan: change.allowLan ?? state.allowLan,
         mixedPort: refusedPort ? state.mixedPort : mixedPort ?? state.mixedPort,
         findProcessMode: switch (change.findProcessMode) {
+          // The Core echoes the forced mode, which is not the user's pick.
+          _ when lookupForced => state.findProcessMode,
           null => state.findProcessMode,
           final name =>
             FindProcessMode.values.asNameMap()[name] ?? FindProcessMode.strict,

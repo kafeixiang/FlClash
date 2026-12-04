@@ -242,6 +242,39 @@ void main() {
     } catch (_) {}
   });
 
+  testWidgets('usage is collected on connect and every minute until the '
+      'switch ends the recording', (tester) async {
+    final harness = _harness();
+    final api = harness.mocks.api;
+    when(() => api.takeUsage()).thenAnswer((_) async => const UsageBatch());
+    when(() => api.stopUsage()).thenAnswer((_) async {});
+
+    final container = await _pumpConnected(tester, harness);
+    verify(() => api.takeUsage()).called(1);
+
+    await tester.pump(const Duration(minutes: 1));
+    verify(() => api.takeUsage()).called(1);
+
+    container.read(appVisibleProvider.notifier).shown = false;
+    await tester.pump();
+    verifyNever(() => api.takeUsage());
+    container.read(appVisibleProvider.notifier).shown = true;
+    await tester.pump();
+    verify(() => api.takeUsage()).called(1);
+
+    container
+        .read(appSettingProvider.notifier)
+        .update((state) => state.copyWith(trafficStatistics: false));
+    await tester.pump();
+    verify(() => api.stopUsage()).called(1);
+    clearInteractions(api);
+
+    await tester.pump(const Duration(minutes: 2));
+    verifyNever(() => api.takeUsage());
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('duplicate crash reports disconnect the core only once', (
     tester,
   ) async {

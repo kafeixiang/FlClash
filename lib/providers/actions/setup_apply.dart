@@ -91,9 +91,12 @@ class _SetupConfigApplier {
 
   /// What [session] is to run; a write of it goes to that session only.
   PatchClashConfig effectivePatchConfig(
-    PatchClashConfig patchConfig,
+    PatchClashConfig config,
     DesktopCoreSession? session,
   ) {
+    final patchConfig = config.forTrafficStatistics(
+      _ref.read(appSettingProvider).trafficStatistics,
+    );
     if (_ref.read(safeModeProvider)) {
       return patchConfig.copyWith(
         tun: patchConfig.tun.copyWith(enable: false),

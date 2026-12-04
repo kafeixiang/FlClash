@@ -2357,6 +2357,11 @@ class MitmRules {
 }
 
 extension PatchClashConfigExt on PatchClashConfig {
+  /// Statistics rank by app, which takes a process lookup for every
+  /// connection, whatever the saved mode says.
+  PatchClashConfig forTrafficStatistics(bool enabled) =>
+      enabled ? copyWith(findProcessMode: FindProcessMode.always) : this;
+
   Map<String, Object?> get generalOverrideJson => _overrideJson(
     toJson(),
     GeneralOverrideKey.values,
