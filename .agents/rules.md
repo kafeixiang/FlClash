@@ -431,9 +431,7 @@ A test that only passes in a fresh isolate is leaning on a global it did not set
 its write failures only because `currentAppLocalizations` threw before anything had loaded them. The script reruns such
 a file alone so it cannot fail the run, and lists it; fix it where it reads the global.
 
-Construct the Android lib handler with `CoreLib.scoped(fakeService)`. The `service` global is gated on `Platform.isAndroid`
-and is therefore null on every test host, so a `CoreLib()` built from it silently takes the null-service fallback on every
-path. `CoreLib.scoped` binds an explicit `Service` instead; reset the singleton with `CoreLib.resetInstance()` in `tearDown`.
+Android Core tests construct an independent instance with `CoreLib.scoped(fakeService)`.
 
 `RustLib.initMock` replaces the Rust bridge for the whole isolate, so follow it with `addTearDown(RustLib.dispose)`. A
 mock left behind makes the next `initEditorNative` throw that the bridge is initialized twice, and hands every later
