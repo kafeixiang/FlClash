@@ -73,7 +73,7 @@ pub(super) enum StopDecision {
 pub(super) fn is_allowed_host(host: Option<&str>) -> bool {
     host.is_none_or(|host| {
         host.parse::<Authority>().is_ok_and(|authority| {
-            ["127.0.0.1", "localhost", "FlClashHelperService"]
+            ["127.0.0.1", "localhost", env!("HELPER_SERVICE_NAME")]
                 .iter()
                 .any(|allowed| authority.host().eq_ignore_ascii_case(allowed))
         })
@@ -210,7 +210,7 @@ mod tests {
         assert!(is_allowed_host(None));
         assert!(is_allowed_host(Some("127.0.0.1:47890")));
         assert!(is_allowed_host(Some("localhost:47890")));
-        assert!(is_allowed_host(Some("FlClashHelperService")));
+        assert!(is_allowed_host(Some(env!("HELPER_SERVICE_NAME"))));
         assert!(!is_allowed_host(Some("attacker.test:47890")));
         assert!(!is_allowed_host(Some("127.0.0.1.evil.test")));
         assert!(!is_allowed_host(Some("[invalid")));

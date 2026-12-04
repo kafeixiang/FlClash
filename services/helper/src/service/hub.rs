@@ -1114,7 +1114,11 @@ mod tests {
                     .is_none());
             }
         }
-        for host in ["127.0.0.1:47890", "localhost:47890", "FlClashHelperService"] {
+        for host in [
+            "127.0.0.1:47890",
+            "localhost:47890",
+            env!("HELPER_SERVICE_NAME"),
+        ] {
             let response =
                 handle_request(build_request("GET", "/logs", &[("host", host)], None)).await;
             assert_eq!(response.status(), StatusCode::OK);
@@ -1271,8 +1275,9 @@ mod tests {
                 addr,
                 format!(
                     "GET /ping?coreSha256={wrong} HTTP/1.1\r\n\
-                     Host: FlClashHelperService\r\n\
-                     Connection: close\r\n\r\n"
+                     Host: {}\r\n\
+                     Connection: close\r\n\r\n",
+                    env!("HELPER_SERVICE_NAME")
                 )
                 .as_bytes(),
             )

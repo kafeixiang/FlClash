@@ -14,9 +14,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::runtime::Runtime;
 use tokio::signal::unix::{signal, SignalKind};
 
-const SERVICE_NAME: &str = "flclash-helper";
 const UNIT_PATH: &str = env!("HELPER_UNIT_PATH");
-const RUNTIME_DIR_NAME: &str = "flclash";
 const SOCKET_PATH: &str = env!("HELPER_SOCKET_PATH");
 const OWNER_UID_ENV: &str = "FLCLASH_HELPER_OWNER_UID";
 const OWNER_GID_ENV: &str = "FLCLASH_HELPER_OWNER_GID";
@@ -176,7 +174,7 @@ fn unit_contents(executable: &Path, owner: Owner) -> String {
          Group={gid}\n\
          Environment={OWNER_UID_ENV}={uid}\n\
          Environment={OWNER_GID_ENV}={gid}\n\
-         RuntimeDirectory={RUNTIME_DIR_NAME}\n\
+         RuntimeDirectory={runtime_directory}\n\
          RuntimeDirectoryMode=0755\n\
          Restart=on-failure\n\
          RestartSec=5\n\
@@ -186,7 +184,21 @@ fn unit_contents(executable: &Path, owner: Owner) -> String {
         executable = quoted_unit_argument(executable),
         uid = owner.uid,
         gid = owner.gid,
+        runtime_directory = runtime_directory(),
     )
+}
+
+fn unit_name() -> &'static str {
+    UNIT_PATH.rsplit('/').next().unwrap_or(UNIT_PATH)
+}
+
+/// systemd creates `RuntimeDirectory=` under /run, and the socket is bound inside it.
+fn runtime_directory() -> &'static str {
+    SOCKET_PATH
+        .strip_prefix("/run/")
+        .and_then(|path| path.rsplit_once('/'))
+        .map(|(directory, _)| directory)
+        .expect("the Helper socket sits in a directory under /run")
 }
 
 /// The unit runs this binary as root at every boot, so one the invoking user
@@ -224,7 +236,8 @@ fn ensure_unit_is_free_for(owner: Owner) -> Result<()> {
     match installed_owner_uid(&existing) {
         Some(uid) if uid != owner.uid => bail!(
             "the Helper is already installed for UID {uid}; \
-             run `FlClashHelperService uninstall` as that user first"
+             run `{} uninstall` as that user first",
+            env!("HELPER_SERVICE_NAME")
         ),
         _ => Ok(()),
     }
@@ -242,12 +255,12 @@ fn install_service() -> Result<()> {
         .with_context(|| format!("secure {UNIT_PATH}"))?;
 
     run_systemctl(&["daemon-reload"])?;
-    run_systemctl(&["enable", SERVICE_NAME])?;
-    run_systemctl(&["restart", SERVICE_NAME])
+    run_systemctl(&["enable", unit_name()])?;
+    run_systemctl(&["restart", unit_name()])
 }
 
 fn uninstall_service() -> Result<()> {
-    silence_systemctl(&["disable", "--now", SERVICE_NAME]);
+    silence_systemctl(&["disable", "--now", unit_name()]);
     match fs::remove_file(UNIT_PATH) {
         Ok(()) => {}
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
@@ -385,7 +398,9 @@ mod tests {
         assert!(unit.contains("Group=1001\n"));
         assert!(unit.contains("Environment=FLCLASH_HELPER_OWNER_UID=1000\n"));
         assert!(unit.contains("Environment=FLCLASH_HELPER_OWNER_GID=1001\n"));
-        assert!(unit.contains(&format!("RuntimeDirectory={RUNTIME_DIR_NAME}\n")));
+        let directory = Path::new(SOCKET_PATH).parent().unwrap();
+        let directory = directory.strip_prefix("/run").unwrap().display();
+        assert!(unit.contains(&format!("RuntimeDirectory={directory}\n")));
         assert!(unit.contains("Restart=on-failure\n"));
         assert!(unit.contains("StartLimitBurst=5\n"));
         assert!(!unit.contains("network-online.target"));
