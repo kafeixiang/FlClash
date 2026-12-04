@@ -15,9 +15,9 @@ use tokio::runtime::Runtime;
 use tokio::signal::unix::{signal, SignalKind};
 
 const SERVICE_NAME: &str = "flclash-helper";
-const UNIT_PATH: &str = "/etc/systemd/system/flclash-helper.service";
+const UNIT_PATH: &str = env!("HELPER_UNIT_PATH");
 const RUNTIME_DIR_NAME: &str = "flclash";
-const SOCKET_PATH: &str = "/run/flclash/helper.sock";
+const SOCKET_PATH: &str = env!("HELPER_SOCKET_PATH");
 const OWNER_UID_ENV: &str = "FLCLASH_HELPER_OWNER_UID";
 const OWNER_GID_ENV: &str = "FLCLASH_HELPER_OWNER_GID";
 const SOCKET_MODE: u32 = 0o660;

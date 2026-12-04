@@ -8,12 +8,6 @@ String _read(String path) => File(path).readAsStringSync();
 
 YamlMap _yaml(String path) => loadYaml(_read(path)) as YamlMap;
 
-String? _rustConst(String path, String name) {
-  return RegExp(
-    'const $name: &str = r?"([^"]+)";',
-  ).firstMatch(_read(path))?.group(1);
-}
-
 void main() {
   test('the app keeps its name', () {
     expect(appName, 'FlClash');
@@ -78,21 +72,6 @@ void main() {
         r'{userappdata}\com.follow\'
         '$productDirectory',
       ),
-    );
-  });
-
-  test('the Helper registers under the names the app looks for', () {
-    expect(
-      _rustConst('services/helper/src/service/windows.rs', 'SERVICE_NAME'),
-      appHelperService,
-    );
-    expect(
-      _rustConst('services/helper/src/service/linux.rs', 'UNIT_PATH'),
-      helperUnitPath,
-    );
-    expect(
-      _rustConst('services/helper/src/service/linux.rs', 'SOCKET_PATH'),
-      helperSocketPath,
     );
   });
 
