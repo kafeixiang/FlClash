@@ -110,32 +110,21 @@ void main() {
     expect(_modes(sync.take(_mode(9, 'global'))), ['global']);
   });
 
-  test('a dashboard pick that comes while the app\'s own pick is unanswered '
-      'waits for the answer, which decides whether it stands', () {
+  test('a dashboard pick of a group whose own pick is unanswered is '
+      'dropped', () {
     final sync = _settled(1);
-    final held = <StateWrite>[];
-    sync.onHeldPicks = held.addAll;
 
+    sync.selectStarted('G');
     sync.selectStarted('G');
     expect(sync.take(_selected(2, 'G', 'dashboard')), isEmpty);
     sync.selectEnded('G', 3);
-    expect(held, isEmpty);
-
-    sync.selectStarted('G');
-    expect(sync.take(_selected(4, 'G', 'dashboard')), isEmpty);
-    sync.selectEnded('G', null);
-    expect(held, const [SelectionWrite('G', 'dashboard')]);
-
-    held.clear();
-    sync.selectStarted('G');
-    sync.selectStarted('G');
-    expect(sync.take(_selected(5, 'G', 'later')), isEmpty);
-    sync.selectEnded('G', 6);
-    expect(held, isEmpty);
-    sync.selectEnded('G', 7);
-    expect(held, isEmpty);
-    expect(sync.take(_selected(8, 'H', 'other')), const [
+    expect(sync.take(_selected(4, 'G', 'later')), isEmpty);
+    expect(sync.take(_selected(5, 'H', 'other')), const [
       SelectionWrite('H', 'other'),
+    ]);
+    sync.selectEnded('G', null);
+    expect(sync.take(_selected(6, 'G', 'after')), const [
+      SelectionWrite('G', 'after'),
     ]);
   });
 

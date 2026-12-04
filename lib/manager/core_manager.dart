@@ -143,8 +143,7 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
     });
     _sync
       ..reset()
-      ..onApplied = _resyncState
-      ..onHeldPicks = _writeState;
+      ..onApplied = _resyncState;
     _feed('events', api.watchEvents(delays: true, state: true), (events) {
       events.forEach(_onEvent);
     });

@@ -368,28 +368,30 @@ class SetupAction extends _$SetupAction with _SetupTunAuthorization {
         rethrow;
       }
       _markDispatch(dispatch, _DispatchPhase.sent);
-      final sent = _lastSent?.revision;
-      final settling = _settle(
+      Future<void> settle(bool Function() isLatest) => _settle(
         command,
         reply,
-        sent: sent,
+        isLatest: isLatest,
         stillWanted: stillWanted,
         dispatch: dispatch,
       );
-      // Only the Android service numbers its commands, and it orders them where they arrive.
-      if (sent == null) {
-        await settling;
+      final revision = _lastSent?.revision;
+      if (revision == null) {
+        // The desktop has no order but this queue, so it holds until the reply is booked.
+        await settle(() => true);
+        return null;
       }
-      return (settling,);
+      // The Android service orders its numbered commands where they arrive; only the send is queued.
+      return (settle(() => _lastSent?.revision == revision),);
     });
     await settling?.$1;
   }
 
-  /// Books the reply while [sent] is the last command sent; [stillWanted] only shapes what is shown.
+  /// Books the reply while [isLatest]; [stillWanted] only shapes what is shown.
   Future<void> _settle(
     ServiceCommand command,
     Future<ServiceRun?> reply, {
-    required int? sent,
+    required bool Function() isLatest,
     required bool Function() stillWanted,
     _RunRequest? dispatch,
   }) async {
@@ -398,14 +400,13 @@ class SetupAction extends _$SetupAction with _SetupTunAuthorization {
       run = await reply;
     } catch (error) {
       dispatch?.phase = _DispatchPhase.failed;
-      if (_isUnanswered(error) && _lastSent?.revision == sent) {
+      if (_isUnanswered(error) && isLatest()) {
         ref.read(runningVpnOptionsProvider.notifier).value = null;
       }
       rethrow;
     }
     // A run that did not start answers through its stop report.
-    if (_lastSent?.revision != sent ||
-        command is RunServiceCommand && run == null) {
+    if (!isLatest() || command is RunServiceCommand && run == null) {
       return;
     }
     if (command is RestartService) {
