@@ -134,6 +134,7 @@ final _glyphs = {
   'memory': AppGlyphs.memory,
   'cpu': AppGlyphs.cpu,
   'devices': AppGlyphs.devices,
+  'computer': AppGlyphs.computer,
   'broom': AppGlyphs.broom,
   'wifi': AppGlyphs.wifi,
   'wifiOff': AppGlyphs.wifiOff,

@@ -4254,4 +4254,154 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get httpConditionTip =>
       '같은 필드의 조건은 하나만 맞으면 되고, 다른 필드의 조건은 모두 맞아야 합니다.';
+
+  @override
+  String get meshNetworks => '메시 네트워크';
+
+  @override
+  String get enableTailscale => 'Tailscale 사용';
+
+  @override
+  String get tailnetOff => '꺼짐';
+
+  @override
+  String get tailnetIdle => '시작하면 연결';
+
+  @override
+  String get needsSignIn => '로그인 필요';
+
+  @override
+  String get needsApproval => '승인 대기 중';
+
+  @override
+  String get tailnetFailed => '오류';
+
+  @override
+  String get localAddress => '이 기기의 주소';
+
+  @override
+  String get meshTunOffNote => 'TUN이 꺼져 있으면 프록시를 지원하는 앱만 이 네트워크에 접근할 수 있습니다.';
+
+  @override
+  String get signIn => '로그인';
+
+  @override
+  String get exitNode => '출구 노드';
+
+  @override
+  String get acceptSubnetRoutes => '서브넷 경로 수락';
+
+  @override
+  String get meshDevices => '기기';
+
+  @override
+  String onlineOfTotal(Object online, Object total) {
+    return '$online/$total 온라인';
+  }
+
+  @override
+  String get meshExitNodeNote =>
+      '출구 노드는 규칙이나 프록시 그룹이 TAILSCALE로 보내는 트래픽에만 사용됩니다.';
+
+  @override
+  String get meshSubnetBypassNote =>
+      '사설 주소를 우회하는 동안에는 10.0.0.0/8 및 192.168.0.0/16의 서브넷 경로가 FlClash를 거치지 않습니다.';
+
+  @override
+  String get deviceName => '기기 이름';
+
+  @override
+  String get controlServer => '제어 서버';
+
+  @override
+  String get authKey => '인증 키';
+
+  @override
+  String get advancedOptions => '고급';
+
+  @override
+  String get ephemeralDevice => '임시 기기';
+
+  @override
+  String get exitNodeLanAccess => '출구 노드 사용 중 LAN 접근 허용';
+
+  @override
+  String get signOut => '로그아웃';
+
+  @override
+  String get signOutTailscaleTip => '다시 로그인할 때까지 이 기기는 tailnet에서 나갑니다.';
+
+  @override
+  String onlineDevices(Object count) {
+    return '온라인 $count';
+  }
+
+  @override
+  String offlineDevices(Object count) {
+    return '오프라인 $count';
+  }
+
+  @override
+  String lastSeenAt(Object time) {
+    return '마지막 접속 $time';
+  }
+
+  @override
+  String get subnetRoutes => '서브넷 경로';
+
+  @override
+  String get keyExpiry => '키 만료';
+
+  @override
+  String get ping => 'Ping';
+
+  @override
+  String pingRelayed(Object via) {
+    return '$via 릴레이 경유';
+  }
+
+  @override
+  String pingViaPeer(Object via) {
+    return '피어 $via 경유';
+  }
+
+  @override
+  String get tailnetConnectedTitle => 'Tailscale 연결됨';
+
+  @override
+  String get tailnetConnectingTitle => 'Tailscale 연결 중';
+
+  @override
+  String get tailnetConnectingDesc => '제어 서버에서 네트워크 정보를 가져오는 중입니다.';
+
+  @override
+  String get tailnetSignInTitle => 'Tailscale 로그인이 필요합니다';
+
+  @override
+  String get tailnetSignInDesc => '브라우저에서 로그인을 마치면 자동으로 연결됩니다.';
+
+  @override
+  String get tailnetApprovalTitle => '관리자 승인을 기다리는 중';
+
+  @override
+  String get tailnetApprovalDesc => '로그인되었습니다. 관리자가 이 기기를 승인하면 연결됩니다.';
+
+  @override
+  String get tailnetFailedTitle => 'Tailscale 연결 실패';
+
+  @override
+  String get manage => '관리';
+
+  @override
+  String get notSignedIn => '로그인하지 않음';
+
+  @override
+  String thisDeviceAddress(Object address) {
+    return '이 기기 $address';
+  }
+
+  @override
+  String exitNodeNamed(Object name) {
+    return '출구 노드: $name';
+  }
 }

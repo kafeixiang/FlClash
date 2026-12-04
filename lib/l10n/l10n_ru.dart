@@ -4386,4 +4386,159 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get httpConditionTip =>
       'Условия по одному полю объединяются через «или», по разным полям — через «и».';
+
+  @override
+  String get meshNetworks => 'Mesh-сеть';
+
+  @override
+  String get enableTailscale => 'Включить Tailscale';
+
+  @override
+  String get tailnetOff => 'Выключено';
+
+  @override
+  String get tailnetIdle => 'Подключится после запуска';
+
+  @override
+  String get needsSignIn => 'Нужен вход';
+
+  @override
+  String get needsApproval => 'Ожидает одобрения';
+
+  @override
+  String get tailnetFailed => 'Ошибка';
+
+  @override
+  String get localAddress => 'Адрес этого устройства';
+
+  @override
+  String get meshTunOffNote =>
+      'Без TUN эта сеть доступна только приложениям, использующим прокси.';
+
+  @override
+  String get signIn => 'Войти';
+
+  @override
+  String get exitNode => 'Выходной узел';
+
+  @override
+  String get acceptSubnetRoutes => 'Принимать маршруты подсетей';
+
+  @override
+  String get meshDevices => 'Устройства';
+
+  @override
+  String onlineOfTotal(Object online, Object total) {
+    return '$online/$total в сети';
+  }
+
+  @override
+  String get meshExitNodeNote =>
+      'Выходной узел используется только для трафика, который правила или группы направляют в TAILSCALE.';
+
+  @override
+  String get meshSubnetBypassNote =>
+      'Пока частные адреса идут в обход, маршруты в 10.0.0.0/8 и 192.168.0.0/16 не проходят через FlClash.';
+
+  @override
+  String get deviceName => 'Имя устройства';
+
+  @override
+  String get controlServer => 'Сервер управления';
+
+  @override
+  String get authKey => 'Ключ авторизации';
+
+  @override
+  String get advancedOptions => 'Дополнительно';
+
+  @override
+  String get ephemeralDevice => 'Временное устройство';
+
+  @override
+  String get exitNodeLanAccess => 'Доступ к локальной сети при выходном узле';
+
+  @override
+  String get signOut => 'Выйти';
+
+  @override
+  String get signOutTailscaleTip =>
+      'Устройство покинет tailnet до следующего входа.';
+
+  @override
+  String onlineDevices(Object count) {
+    return 'В сети $count';
+  }
+
+  @override
+  String offlineDevices(Object count) {
+    return 'Не в сети $count';
+  }
+
+  @override
+  String lastSeenAt(Object time) {
+    return 'Был в сети $time';
+  }
+
+  @override
+  String get subnetRoutes => 'Маршруты подсетей';
+
+  @override
+  String get keyExpiry => 'Срок действия ключа';
+
+  @override
+  String get ping => 'Ping';
+
+  @override
+  String pingRelayed(Object via) {
+    return 'Через ретранслятор $via';
+  }
+
+  @override
+  String pingViaPeer(Object via) {
+    return 'Через узел $via';
+  }
+
+  @override
+  String get tailnetConnectedTitle => 'Tailscale подключён';
+
+  @override
+  String get tailnetConnectingTitle => 'Подключение к Tailscale';
+
+  @override
+  String get tailnetConnectingDesc =>
+      'Получение сведений о сети от сервера управления.';
+
+  @override
+  String get tailnetSignInTitle => 'Нужен вход в Tailscale';
+
+  @override
+  String get tailnetSignInDesc =>
+      'Подключение начнётся после входа в браузере.';
+
+  @override
+  String get tailnetApprovalTitle => 'Ожидается одобрение администратора';
+
+  @override
+  String get tailnetApprovalDesc =>
+      'Вход выполнен. Подключение после одобрения устройства.';
+
+  @override
+  String get tailnetFailedTitle => 'Не удалось подключить Tailscale';
+
+  @override
+  String get manage => 'Управление';
+
+  @override
+  String get notSignedIn => 'Вход не выполнен';
+
+  @override
+  String thisDeviceAddress(Object address) {
+    return 'Это устройство $address';
+  }
+
+  @override
+  String exitNodeNamed(Object name) {
+    return 'Выходной узел: $name';
+  }
 }

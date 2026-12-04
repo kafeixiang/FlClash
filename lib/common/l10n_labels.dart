@@ -239,3 +239,18 @@ extension ServiceStartFailureL10n on ServiceStartFailure {
     };
   }
 }
+
+extension TailnetPhaseL10n on TailnetPhase {
+  String get label {
+    final appLocalizations = currentAppLocalizations;
+    return switch (this) {
+      TailnetPhase.off => appLocalizations.tailnetOff,
+      TailnetPhase.idle => appLocalizations.tailnetIdle,
+      TailnetPhase.connecting => appLocalizations.connecting,
+      TailnetPhase.needsLogin => appLocalizations.needsSignIn,
+      TailnetPhase.needsApproval => appLocalizations.needsApproval,
+      TailnetPhase.connected => appLocalizations.connected,
+      TailnetPhase.failed => appLocalizations.tailnetFailed,
+    };
+  }
+}

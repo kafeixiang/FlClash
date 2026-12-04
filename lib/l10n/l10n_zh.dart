@@ -4131,4 +4131,153 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get httpConditionTip => '同一字段的条件满足其一即可，不同字段的都要满足。';
+
+  @override
+  String get meshNetworks => '组网';
+
+  @override
+  String get enableTailscale => '启用 Tailscale';
+
+  @override
+  String get tailnetOff => '未开启';
+
+  @override
+  String get tailnetIdle => '启动后连接';
+
+  @override
+  String get needsSignIn => '需要登录';
+
+  @override
+  String get needsApproval => '等待批准';
+
+  @override
+  String get tailnetFailed => '出错';
+
+  @override
+  String get localAddress => '本机地址';
+
+  @override
+  String get meshTunOffNote => '未开启 TUN 时，只有支持代理的应用能访问此网络。';
+
+  @override
+  String get signIn => '登录';
+
+  @override
+  String get exitNode => '出口节点';
+
+  @override
+  String get acceptSubnetRoutes => '接受子网路由';
+
+  @override
+  String get meshDevices => '设备';
+
+  @override
+  String onlineOfTotal(Object online, Object total) {
+    return '$online/$total 在线';
+  }
+
+  @override
+  String get meshExitNodeNote => '出口节点只用于规则或代理组中指向 TAILSCALE 的流量。';
+
+  @override
+  String get meshSubnetBypassNote =>
+      '开启“绕过私有路由地址”时，10.0.0.0/8 和 192.168.0.0/16 内的子网路由不经过 FlClash。';
+
+  @override
+  String get deviceName => '设备名称';
+
+  @override
+  String get controlServer => '控制服务器';
+
+  @override
+  String get authKey => '认证密钥';
+
+  @override
+  String get advancedOptions => '高级';
+
+  @override
+  String get ephemeralDevice => '临时设备';
+
+  @override
+  String get exitNodeLanAccess => '使用出口节点时允许访问局域网';
+
+  @override
+  String get signOut => '退出登录';
+
+  @override
+  String get signOutTailscaleTip => '退出后本机将离开 tailnet，需重新登录才能连接。';
+
+  @override
+  String onlineDevices(Object count) {
+    return '在线 $count';
+  }
+
+  @override
+  String offlineDevices(Object count) {
+    return '离线 $count';
+  }
+
+  @override
+  String lastSeenAt(Object time) {
+    return '上次在线 $time';
+  }
+
+  @override
+  String get subnetRoutes => '子网路由';
+
+  @override
+  String get keyExpiry => '密钥到期';
+
+  @override
+  String get ping => 'Ping';
+
+  @override
+  String pingRelayed(Object via) {
+    return '经 $via 中继';
+  }
+
+  @override
+  String pingViaPeer(Object via) {
+    return '经节点 $via 中继';
+  }
+
+  @override
+  String get tailnetConnectedTitle => 'Tailscale 已连接';
+
+  @override
+  String get tailnetConnectingTitle => '正在连接 Tailscale';
+
+  @override
+  String get tailnetConnectingDesc => '正在向控制服务器获取网络信息。';
+
+  @override
+  String get tailnetSignInTitle => '需要登录 Tailscale';
+
+  @override
+  String get tailnetSignInDesc => '在浏览器中完成登录后自动连接。';
+
+  @override
+  String get tailnetApprovalTitle => '等待管理员批准';
+
+  @override
+  String get tailnetApprovalDesc => '已登录，管理员批准此设备后自动连接。';
+
+  @override
+  String get tailnetFailedTitle => 'Tailscale 连接失败';
+
+  @override
+  String get manage => '管理';
+
+  @override
+  String get notSignedIn => '尚未登录';
+
+  @override
+  String thisDeviceAddress(Object address) {
+    return '本机 $address';
+  }
+
+  @override
+  String exitNodeNamed(Object name) {
+    return '出口节点：$name';
+  }
 }

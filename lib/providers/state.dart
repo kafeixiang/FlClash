@@ -22,6 +22,7 @@ import 'config.dart';
 import 'core.dart';
 import 'database.dart';
 import 'mitm.dart';
+import 'tailnet.dart';
 
 part 'generated/state.g.dart';
 part 'state/proxies.dart';

@@ -419,6 +419,31 @@ const _$LiquidGlassModeEnumMap = {
   LiquidGlassMode.ultra: 'ultra',
 };
 
+_Tailscale _$TailscaleFromJson(Map<String, dynamic> json) => _Tailscale(
+  enable: json['enable'] as bool? ?? false,
+  hostname: json['hostname'] as String? ?? '',
+  authKey: json['authKey'] as String? ?? '',
+  controlUrl: json['controlUrl'] as String? ?? '',
+  ephemeral: json['ephemeral'] as bool? ?? false,
+  acceptRoutes: json['acceptRoutes'] as bool? ?? false,
+  exitNode: json['exitNode'] as String? ?? '',
+  exitNodeAllowLanAccess: json['exitNodeAllowLanAccess'] as bool? ?? false,
+  dialerProxy: json['dialerProxy'] as String? ?? '',
+);
+
+Map<String, dynamic> _$TailscaleToJson(_Tailscale instance) =>
+    <String, dynamic>{
+      'enable': instance.enable,
+      'hostname': instance.hostname,
+      'authKey': instance.authKey,
+      'controlUrl': instance.controlUrl,
+      'ephemeral': instance.ephemeral,
+      'acceptRoutes': instance.acceptRoutes,
+      'exitNode': instance.exitNode,
+      'exitNodeAllowLanAccess': instance.exitNodeAllowLanAccess,
+      'dialerProxy': instance.dialerProxy,
+    };
+
 _Config _$ConfigFromJson(Map<String, dynamic> json) => _Config(
   currentProfileId: (json['currentProfileId'] as num?)?.toInt(),
   hotKeyActions:
@@ -461,6 +486,9 @@ _Config _$ConfigFromJson(Map<String, dynamic> json) => _Config(
           ?.map((e) => e as String)
           .toList() ??
       const [],
+  tailscale: json['tailscale'] == null
+      ? defaultTailscale
+      : Tailscale.fromJson(json['tailscale'] as Map<String, dynamic>),
 );
 
 Map<String, dynamic> _$ConfigToJson(_Config instance) => <String, dynamic>{
@@ -475,4 +503,5 @@ Map<String, dynamic> _$ConfigToJson(_Config instance) => <String, dynamic>{
   'windowGeometry': instance.windowProps,
   'patchClashConfig': instance.patchClashConfig,
   'excludeSSIDs': instance.excludeSSIDs,
+  'tailscale': instance.tailscale,
 };

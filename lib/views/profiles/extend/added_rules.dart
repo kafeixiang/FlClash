@@ -29,7 +29,11 @@ class _AddedRulesContentState extends ConsumerState<AddedRulesContent> {
     ]);
     final res = await showFormSheet<Rule>(
       context: context,
-      builder: (_) => RuleForm(rule: rule, exits: exits),
+      builder: (_) => RuleForm(
+        rule: rule,
+        exits: exits,
+        meshOutbounds: ref.read(meshOutboundsProvider),
+      ),
     );
     if (res == null) {
       return;
@@ -331,6 +335,7 @@ class ExitsSection extends ConsumerWidget {
                 items: [
                   for (final name in RuleTarget.ruleTargetNames)
                     if (!groupTypes.containsKey(name)) name,
+                  ...ref.watch(meshOutboundsProvider),
                 ],
               ),
               SelectionSection(
@@ -381,7 +386,9 @@ class ExitsSection extends ConsumerWidget {
   }) {
     bool usable(String? name) =>
         name != null &&
-        (RuleTarget.ruleTargets.contains(name) || names!.contains(name));
+        (RuleTarget.ruleTargets.contains(name) ||
+            ref.watch(meshOutboundsProvider).contains(name) ||
+            names!.contains(name));
     final invalid = names != null && target != null && !usable(target);
     final actual = names == null || (target != null && !invalid)
         ? null

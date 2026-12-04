@@ -95,6 +95,7 @@ class _SetupProfileBuilder {
             : lastMatchTarget(profileBase.base.matchRules),
         safeMode: _ref.read(safeModeProvider),
         mitmModules: setupState.mitmModules,
+        tailscale: _ref.read(tailscaleSettingProvider),
         keepOverlay: profileBase != null,
       ),
     );

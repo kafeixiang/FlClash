@@ -795,6 +795,18 @@ extension RulePayloadErrorExt on RulePayloadError {
   }
 }
 
+enum TailnetPhase {
+  off,
+
+  /// The network only runs while FlClash does.
+  idle,
+  connecting,
+  needsLogin,
+  needsApproval,
+  connected,
+  failed,
+}
+
 enum RuleTarget {
   DIRECT('DIRECT'),
   REJECT('REJECT'),

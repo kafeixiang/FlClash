@@ -101,16 +101,19 @@ final class SetupPatchProvider
             bool appendSystemDns,
             bool bypassPrivateRoute,
             PatchClashConfig patchConfig,
+            Tailscale tailscale,
           }),
           ({
             bool appendSystemDns,
             bool bypassPrivateRoute,
             PatchClashConfig patchConfig,
+            Tailscale tailscale,
           }),
           ({
             bool appendSystemDns,
             bool bypassPrivateRoute,
             PatchClashConfig patchConfig,
+            Tailscale tailscale,
           })
         >
     with
@@ -119,6 +122,7 @@ final class SetupPatchProvider
             bool appendSystemDns,
             bool bypassPrivateRoute,
             PatchClashConfig patchConfig,
+            Tailscale tailscale,
           })
         > {
   SetupPatchProvider._()
@@ -142,6 +146,7 @@ final class SetupPatchProvider
       bool appendSystemDns,
       bool bypassPrivateRoute,
       PatchClashConfig patchConfig,
+      Tailscale tailscale,
     })
   >
   $createElement($ProviderPointer pointer) => $ProviderElement(pointer);
@@ -151,6 +156,7 @@ final class SetupPatchProvider
     bool appendSystemDns,
     bool bypassPrivateRoute,
     PatchClashConfig patchConfig,
+    Tailscale tailscale,
   })
   create(Ref ref) {
     return setupPatch(ref);
@@ -162,6 +168,7 @@ final class SetupPatchProvider
       bool appendSystemDns,
       bool bypassPrivateRoute,
       PatchClashConfig patchConfig,
+      Tailscale tailscale,
     })
     value,
   ) {
@@ -173,13 +180,14 @@ final class SetupPatchProvider
               bool appendSystemDns,
               bool bypassPrivateRoute,
               PatchClashConfig patchConfig,
+              Tailscale tailscale,
             })
           >(value),
     );
   }
 }
 
-String _$setupPatchHash() => r'd09fb41d40ced4cd47c9131fe55e983e35128724';
+String _$setupPatchHash() => r'f3c14cf47ffc33d209897665cbcf42ba151109b8';
 
 @ProviderFor(trayState)
 final trayStateProvider = TrayStateProvider._();
@@ -1053,7 +1061,7 @@ final class CustomProfileDataProvider
   }
 }
 
-String _$customProfileDataHash() => r'ac6ab2c3e19ae2724704bfbda1b8751867219e2b';
+String _$customProfileDataHash() => r'ccc21f0e5b2e77cbed407f52600a42750b31ce4d';
 
 /// Null until every source loads, so no check reads a loading one as empty.
 

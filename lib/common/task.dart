@@ -456,6 +456,10 @@ void _applyRulesAndGroups(
   Map<dynamic, dynamic> rawConfig,
   MakeRealProfileState data,
 ) {
+  Set<String> exitOutbounds() => {
+    ...data.outboundNames ?? outboundNamesOf(rawConfig),
+    if (data.tailscale.enable) tailscaleOutbound,
+  };
   List<String> rules = [];
   if (data.rules.isEmpty) {
     if (rawConfig['rules'] != null) {
@@ -464,15 +468,18 @@ void _applyRulesAndGroups(
     if (data.addedRules.isNotEmpty) {
       final exitTarget = exitTargetResolver(
         targets: data.exitTargets,
-        outbounds: data.outboundNames ?? outboundNamesOf(rawConfig),
+        outbounds: exitOutbounds(),
         fallback: data.defaultExitTarget ?? lastMatchTarget(rules),
       );
       final finalAddedRules = [
         for (final rule in data.addedRules)
-          (rule.customExit && rule.ruleTarget != null
-                  ? rule.copyWith(ruleTarget: exitTarget(rule.ruleTarget!))
-                  : rule)
-              .rawValue,
+          if (data.tailscale.enable ||
+              rule.customExit ||
+              rule.ruleTarget != tailscaleOutbound)
+            (rule.customExit && rule.ruleTarget != null
+                    ? rule.copyWith(ruleTarget: exitTarget(rule.ruleTarget!))
+                    : rule)
+                .rawValue,
       ];
       rules = [...finalAddedRules, ...rules];
     }
@@ -490,7 +497,7 @@ void _applyRulesAndGroups(
   if (policies.isNotEmpty) {
     final exitTarget = exitTargetResolver(
       targets: data.exitTargets,
-      outbounds: data.outboundNames ?? outboundNamesOf(rawConfig),
+      outbounds: exitOutbounds(),
       fallback: data.defaultExitTarget ?? lastMatchTarget(rules),
     );
     (rawConfig['mitm'] as Map)['module-policy'] = {
@@ -498,6 +505,19 @@ void _applyRulesAndGroups(
     };
   }
   rawConfig['rules'] = rules;
+}
+
+void _applyMesh(Map<dynamic, dynamic> rawConfig, MakeRealProfileState data) {
+  rawConfig.remove('mesh');
+  final tailscale = data.tailscale;
+  if (!tailscale.enable) {
+    return;
+  }
+  rawConfig['mesh'] = {
+    'tailscale': tailscale.coreJson(
+      data.outboundNames ?? outboundNamesOf(rawConfig),
+    ),
+  };
 }
 
 Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
@@ -512,6 +532,7 @@ Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
     disableHostEffects(rawConfig);
   }
   _applyRulesAndGroups(rawConfig, data);
+  _applyMesh(rawConfig, data);
   final yaml = await _encodeYaml(Map<String, dynamic>.from(rawConfig));
   return (
     yaml: yaml,

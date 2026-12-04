@@ -1299,6 +1299,84 @@ void main() {
     });
   });
 
+  group('the tailnet setting', () {
+    Future<YamlMap> build(Tailscale tailscale) async {
+      final real = await makeRealProfileTask(
+        MakeRealProfileState(
+          profilesPath: '/profiles',
+          profileId: 12,
+          rawConfig: {
+            'proxies': [
+              {'name': 'node', 'type': 'direct'},
+            ],
+            'mesh': {
+              'tailscale': {'enable': true, 'auth-key': 'from-the-profile'},
+            },
+            'rules': ['MATCH,DIRECT'],
+          },
+          realPatchConfig: const PatchClashConfig(),
+          appendSystemDns: false,
+          proxyGroups: const [],
+          rules: const [],
+          addedRules: const [
+            Rule(
+              ruleAction: RuleAction.DOMAIN_SUFFIX,
+              content: 'ts.net',
+              ruleTarget: tailscaleOutbound,
+            ),
+          ],
+          defaultUA: 'FlClash-Test',
+          tailscale: tailscale,
+        ),
+      );
+      return loadYaml(real.yaml) as YamlMap;
+    }
+
+    test('off leaves no mesh section and no rule that needs one', () async {
+      final config = await build(const Tailscale());
+
+      expect(config.containsKey('mesh'), isFalse);
+      expect(config['rules'], ['MATCH,DIRECT']);
+    });
+
+    test('on replaces the mesh section the profile brought', () async {
+      final config = await build(
+        const Tailscale(
+          enable: true,
+          hostname: 'laptop',
+          acceptRoutes: true,
+          dialerProxy: 'node',
+        ),
+      );
+
+      expect(config['mesh'], {
+        'tailscale': {
+          'enable': true,
+          'accept-routes': true,
+          'ephemeral': false,
+          'exit-node-allow-lan-access': false,
+          'hostname': 'laptop',
+          'dialer-proxy': 'node',
+        },
+      });
+      expect(config['rules'], [
+        'DOMAIN-SUFFIX,ts.net,TAILSCALE',
+        'MATCH,DIRECT',
+      ]);
+    });
+
+    test('a dialer the profile lacks is left out', () async {
+      final config = await build(
+        const Tailscale(enable: true, dialerProxy: 'gone'),
+      );
+
+      expect(
+        (config['mesh'] as YamlMap)['tailscale'],
+        isNot(contains('dialer-proxy')),
+      );
+    });
+  });
+
   test('log and list tasks produce stable mapped output', () async {
     final logs = [
       const Log(

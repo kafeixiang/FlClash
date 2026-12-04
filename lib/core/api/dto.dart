@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 part 'event_dto.dart';
+part 'mesh_dto.dart';
 part 'mitm_query_dto.dart';
 part 'module_dto.dart';
 

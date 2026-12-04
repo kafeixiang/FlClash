@@ -148,7 +148,7 @@ class _MemberPickerState<M> extends ConsumerState<MemberPicker<M>> {
       _Category(
         label: appLocalizations.basicStrategy,
         entries: [
-          for (final target in RuleTarget.baseTargetNames)
+          for (final target in ref.watch(ruleBaseTargetsProvider))
             if (!proxies.contains(target))
               _named(MemberKind.proxy, target, null),
         ],

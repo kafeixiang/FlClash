@@ -1,5 +1,4 @@
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/models/models.dart' hide FileInfo;
 import 'package:fl_clash/providers/providers.dart';
@@ -161,7 +160,7 @@ class _MembersSliverState<M> extends ConsumerState<_MembersSliver<M>>
         MemberKind.proxy =>
           groupTypes[name] ??
               nodeTypes[name] ??
-              (RuleTarget.baseTargets.contains(name)
+              (ref.watch(ruleBaseTargetsProvider).contains(name)
                   ? appLocalizations.basicStrategy
                   : null),
         MemberKind.provider => appLocalizations.proxyProviders,

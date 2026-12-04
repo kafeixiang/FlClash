@@ -186,6 +186,19 @@ abstract interface class CoreApi {
 
   Stream<EngineStatus> watchEngineStatus();
 
+  /// The tailnet as it stands, with traffic counters, which change without a
+  /// [watchTailnet] event.
+  Future<MeshStatus> tailnetStatus();
+
+  Stream<MeshStatus> watchTailnet();
+
+  /// A peer's address or name, or empty for none.
+  Future<void> setExitNode(String exitNode);
+
+  Future<void> logoutTailnet();
+
+  Future<MeshPingResult> pingPeer(String addr, {required Duration timeout});
+
   Future<void> startEngine();
 
   Future<void> stopEngine();

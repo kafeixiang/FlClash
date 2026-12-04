@@ -4440,4 +4440,159 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get httpConditionTip =>
       'Les conditions d’un même champ en demandent une seule, celles de champs différents toutes.';
+
+  @override
+  String get meshNetworks => 'Réseau maillé';
+
+  @override
+  String get enableTailscale => 'Activer Tailscale';
+
+  @override
+  String get tailnetOff => 'Désactivé';
+
+  @override
+  String get tailnetIdle => 'Connexion au démarrage';
+
+  @override
+  String get needsSignIn => 'Connexion requise';
+
+  @override
+  String get needsApproval => 'En attente d’approbation';
+
+  @override
+  String get tailnetFailed => 'Erreur';
+
+  @override
+  String get localAddress => 'Adresse de cet appareil';
+
+  @override
+  String get meshTunOffNote =>
+      'Sans TUN, seules les applications utilisant le proxy accèdent à ce réseau.';
+
+  @override
+  String get signIn => 'Se connecter';
+
+  @override
+  String get exitNode => 'Nœud de sortie';
+
+  @override
+  String get acceptSubnetRoutes => 'Accepter les routes de sous-réseau';
+
+  @override
+  String get meshDevices => 'Appareils';
+
+  @override
+  String onlineOfTotal(Object online, Object total) {
+    return '$online/$total en ligne';
+  }
+
+  @override
+  String get meshExitNodeNote =>
+      'Le nœud de sortie ne sert qu’au trafic que les règles ou groupes envoient vers TAILSCALE.';
+
+  @override
+  String get meshSubnetBypassNote =>
+      'Tant que les adresses privées sont contournées, les routes en 10.0.0.0/8 et 192.168.0.0/16 ne passent pas par FlClash.';
+
+  @override
+  String get deviceName => 'Nom de l’appareil';
+
+  @override
+  String get controlServer => 'Serveur de contrôle';
+
+  @override
+  String get authKey => 'Clé d’authentification';
+
+  @override
+  String get advancedOptions => 'Avancé';
+
+  @override
+  String get ephemeralDevice => 'Appareil éphémère';
+
+  @override
+  String get exitNodeLanAccess => 'Autoriser le LAN avec un nœud de sortie';
+
+  @override
+  String get signOut => 'Se déconnecter';
+
+  @override
+  String get signOutTailscaleTip =>
+      'Cet appareil quitte le tailnet jusqu’à la prochaine connexion.';
+
+  @override
+  String onlineDevices(Object count) {
+    return 'En ligne $count';
+  }
+
+  @override
+  String offlineDevices(Object count) {
+    return 'Hors ligne $count';
+  }
+
+  @override
+  String lastSeenAt(Object time) {
+    return 'Vu $time';
+  }
+
+  @override
+  String get subnetRoutes => 'Routes de sous-réseau';
+
+  @override
+  String get keyExpiry => 'Expiration de la clé';
+
+  @override
+  String get ping => 'Ping';
+
+  @override
+  String pingRelayed(Object via) {
+    return 'Relayé par $via';
+  }
+
+  @override
+  String pingViaPeer(Object via) {
+    return 'Relayé par le pair $via';
+  }
+
+  @override
+  String get tailnetConnectedTitle => 'Tailscale connecté';
+
+  @override
+  String get tailnetConnectingTitle => 'Connexion à Tailscale';
+
+  @override
+  String get tailnetConnectingDesc =>
+      'Récupération des informations auprès du serveur de contrôle.';
+
+  @override
+  String get tailnetSignInTitle => 'Connectez-vous à Tailscale';
+
+  @override
+  String get tailnetSignInDesc =>
+      'La connexion se fait après l’identification dans le navigateur.';
+
+  @override
+  String get tailnetApprovalTitle => 'En attente de l’administrateur';
+
+  @override
+  String get tailnetApprovalDesc =>
+      'Identifié. La connexion se fera après l’approbation de cet appareil.';
+
+  @override
+  String get tailnetFailedTitle => 'Échec de la connexion à Tailscale';
+
+  @override
+  String get manage => 'Gérer';
+
+  @override
+  String get notSignedIn => 'Non connecté';
+
+  @override
+  String thisDeviceAddress(Object address) {
+    return 'Cet appareil $address';
+  }
+
+  @override
+  String exitNodeNamed(Object name) {
+    return 'Nœud de sortie : $name';
+  }
 }

@@ -14,6 +14,7 @@ import 'live_status_builtin.dart';
 import 'live_status_deck.dart';
 import 'mitm_consent_status.dart';
 import 'status_badge.dart';
+import 'tailnet_status.dart';
 
 /// What is happening now and still needs the user: one card each in the deck.
 abstract class LiveStatus {
@@ -35,6 +36,9 @@ abstract class LiveStatus {
   bool get expands => false;
 
   LiveStatusPill pillOf(BuildContext context);
+
+  /// Laid over the bar button's lower corner.
+  Widget? pillBadgeOf(BuildContext context) => null;
 
   String? pillNumber(int count) => count > 1 ? '$count' : null;
 
@@ -116,6 +120,7 @@ const liveStatusSources = <LiveStatusSource>[
   (watch: watchUpdateStatuses, previews: updateStatusPreviews),
   (watch: watchMitmConsentStatuses, previews: mitmConsentStatusPreviews),
   (watch: watchConfigWarningStatuses, previews: configWarningStatusPreviews),
+  (watch: watchTailnetStatuses, previews: tailnetStatusPreviews),
 ];
 
 bool _isRunningCore(LiveStatus status) =>
@@ -258,7 +263,8 @@ class _LiveStatusPill extends StatelessWidget {
       background: fill,
       foreground: content,
     );
-    return Semantics(
+    final badge = status.pillBadgeOf(context);
+    final button = Semantics(
       label: shown == null ? label : '$label, $shown',
       excludeSemantics: true,
       button: true,
@@ -283,6 +289,15 @@ class _LiveStatusPill extends StatelessWidget {
               onPressed: onPressed,
               icon: icon,
             ),
+    );
+    if (badge == null) {
+      return button;
+    }
+    return Stack(
+      children: [
+        button,
+        Positioned.fill(child: IgnorePointer(child: badge)),
+      ],
     );
   }
 }

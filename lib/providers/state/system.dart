@@ -44,7 +44,12 @@ CoreOptions coreOptions(Ref ref) {
 }
 
 @riverpod
-({PatchClashConfig patchConfig, bool appendSystemDns, bool bypassPrivateRoute})
+({
+  PatchClashConfig patchConfig,
+  bool appendSystemDns,
+  bool bypassPrivateRoute,
+  Tailscale tailscale,
+})
 setupPatch(Ref ref) {
   return (
     patchConfig: ref.watch(
@@ -59,6 +64,7 @@ setupPatch(Ref ref) {
         ref.watch(
           networkSettingProvider.select((state) => state.bypassPrivateRoute),
         ),
+    tailscale: ref.watch(tailscaleSettingProvider),
   );
 }
 

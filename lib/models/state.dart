@@ -6,6 +6,7 @@ import 'package:prism_ui/color.dart';
 import 'app.dart';
 import 'clash_config.dart';
 import 'common.dart';
+import 'config.dart';
 import 'core.dart';
 import 'profile.dart';
 
@@ -226,6 +227,7 @@ abstract class MakeRealProfileState with _$MakeRealProfileState {
     String? defaultExitTarget,
     @Default(false) bool safeMode,
     @Default([]) List<MitmModuleSource> mitmModules,
+    @Default(defaultTailscale) Tailscale tailscale,
   }) = _MakeRealProfileState;
 }
 

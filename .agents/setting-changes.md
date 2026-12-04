@@ -54,10 +54,12 @@ Prefer update whenever the Core has a setter for the setting, because an apply r
 ## Apply
 
 `CoreManager` answers each change of `setupPatchProvider` with `applyProfileDebounce(silence: true)`. That call
-rebuilds the profile YAML and hands it to the Core's `config.apply` through `setupConfig`. The provider holds three values:
+rebuilds the profile YAML and hands it to the Core's `config.apply` through `setupConfig`. The provider holds four values:
 
 - `PatchClashConfig.setupOnly`: the config with every field that update carries reset to its default.
 - `NetworkProps.appendSystemDns`.
+- `Config.tailscale`. The task writes it as the whole `mesh` section, or removes the section while it is off, whatever
+  the profile says, so only the app joins a network. A backup carries no auth key.
 - `NetworkProps.bypassPrivateRoute` on desktop, where the task adds the private ranges to the TUN's final
   `route-exclude-address`.
 

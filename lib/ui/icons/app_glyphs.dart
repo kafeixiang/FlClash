@@ -97,6 +97,14 @@ abstract final class AppGlyphs {
     ], role: GlyphRole.detail),
   ]);
 
+  static const computer = Glyph([
+    GlyphBox(3, 4, 21, 16.5, 2.5),
+    GlyphPolyline([
+      GlyphVertex(8.5, 20),
+      GlyphVertex(15.5, 20),
+    ], role: GlyphRole.line),
+  ]);
+
   static const connections = Glyph([
     GlyphCircle(12, 5.2, 2.4),
     GlyphCircle(5.2, 17.6, 2.4),

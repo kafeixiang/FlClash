@@ -396,6 +396,7 @@ class _AddOrEditRuleViewState extends ConsumerState<_AddOrEditRuleView> {
                   items: [
                     for (final name in RuleTarget.ruleTargetNames)
                       if (!groupTypes.containsKey(name)) name,
+                    ...ref.watch(meshOutboundsProvider),
                   ],
                 ),
                 SelectionSection(

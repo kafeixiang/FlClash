@@ -10,7 +10,7 @@ import 'schema_core.dart';
 
 /// Methods of the schema this app never calls: the Kotlin service owns the
 /// first three, the next four serve the views of a dashboard on the external
-/// controller, and `mesh.*` waits for a page of the joined networks.
+/// controller.
 const _notCalledByDart = {
   'core.setPressure',
   'tun.start',
@@ -19,11 +19,6 @@ const _notCalledByDart = {
   'dns.query',
   'provider.healthCheck',
   'proxy.states',
-  'mesh.status',
-  'mesh.watch',
-  'mesh.setExitNode',
-  'mesh.logout',
-  'mesh.ping',
 };
 
 typedef _Call = Future<Object?> Function(CoreApi api);
@@ -43,6 +38,12 @@ final Map<String, _Call> _calls = {
   'debug.crash': (api) => api.debugCrash(),
   'engine.state': (api) => api.engineStatus(),
   'engine.start': (api) => api.startEngine(),
+  'mesh.status': (api) => api.tailnetStatus(),
+  'mesh.watch': (api) => _first(api.watchTailnet()),
+  'mesh.setExitNode': (api) => api.setExitNode('router'),
+  'mesh.logout': (api) => api.logoutTailnet(),
+  'mesh.ping': (api) =>
+      api.pingPeer('100.64.0.1', timeout: const Duration(seconds: 5)),
   'engine.stop': (api) => api.stopEngine(),
   'config.apply': (api) => api.applyConfig(
     profilePath: '/profile.yaml',
