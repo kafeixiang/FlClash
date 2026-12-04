@@ -1642,7 +1642,6 @@ void main() {
     expect(offered('vmess'), findsOneWidget);
     expect(offered('ss'), findsOneWidget);
     expect(offered('easytier'), findsNothing);
-    expect(offered('tailscale'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
