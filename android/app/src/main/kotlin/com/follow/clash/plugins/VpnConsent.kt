@@ -8,33 +8,31 @@ internal enum class VpnPreparation {
     UNAVAILABLE,
 }
 
-/**
- * One system VPN consent dialog at a time, answered to the newest live request; main thread only.
- * The machine withdraws a request before it hands over a newer one, so only one is kept.
- */
+/** One system VPN consent dialog at a time, answered to the newest live request; main thread only. */
 internal class VpnConsent(private val prepare: () -> VpnPreparation) {
-    private var newest: VpnConsentRequest? = null
-    private var showing = false
+    /** The request the dialog on screen answers; a withdrawn one still stands for that dialog. */
+    private var asked: VpnConsentRequest? = null
 
     fun request(request: VpnConsentRequest) {
         if (!request.isLive) return
-        newest = request
-        if (showing) return
+        if (asked != null) {
+            asked = request
+            return
+        }
         when (prepare()) {
             VpnPreparation.GRANTED -> request.settle(true)
-            VpnPreparation.SHOWN -> showing = true
+            VpnPreparation.SHOWN -> asked = request
             VpnPreparation.UNAVAILABLE -> request.settle(false)
         }
     }
 
-    fun onResult(granted: Boolean) {
-        if (!showing) return
-        showing = false
-        newest?.settle(granted)
-    }
+    fun onResult(granted: Boolean) = answer(granted)
 
-    fun cancelAll() {
-        showing = false
-        newest?.settle(false)
+    fun cancelAll() = answer(false)
+
+    private fun answer(granted: Boolean) {
+        val request = asked ?: return
+        asked = null
+        request.settle(granted)
     }
 }
