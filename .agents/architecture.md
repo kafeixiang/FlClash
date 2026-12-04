@@ -1813,6 +1813,9 @@ What the hook protocol forces:
 
 - `PATH` arrives unextended, so `runCommand` appends the Homebrew and `~/.cargo/bin` locations that Xcode's and Gradle's
   stripped `PATH` hides.
+- `SDKROOT` does not arrive either, and inside Xcode's build phases `clang` on `PATH` is the toolchain's own, which
+  finds no system header without it. `flutter test` runs `/usr/bin/clang`, which supplies one, so only a build fails.
+  Both macOS compiles, the Core's and the Tailscale library's, get `SDKROOT` from `xcrun`.
 - The hook does not know the build mode: the protocol carries none and `linkingEnabled` only says whether link hooks
   run, so nothing in the hook branches on debug versus release. It cannot tell `flutter test` from a build either; the
   `build_assets: false` user-define in the root `pubspec.yaml` is the one switch (see `.agents/commands.md`), and

@@ -35,7 +35,7 @@ void main() {
             cache: env.cache,
             notice: env.notice,
             harnessInputs: env.harnessInputs,
-            runSync: fakeGoVersion,
+            runSync: fakeToolQueries,
             run: fakeTsnetCommands(
               t,
               unsigned: 'unsigned-${t.goos}',

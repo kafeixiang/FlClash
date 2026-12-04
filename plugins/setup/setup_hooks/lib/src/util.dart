@@ -97,6 +97,17 @@ typedef StreamedCommand =
       Map<String, String>? environment,
     });
 
+/// The hooks runner drops SDKROOT, and Xcode's build phases put the toolchain's
+/// clang, which has no default SDK, ahead of /usr/bin/clang on PATH.
+String macosSdkRoot(SyncCommand run, String workingDirectory) {
+  final sdk = run('xcrun', [
+    '--sdk',
+    'macosx',
+    '--show-sdk-path',
+  ], workingDirectory: workingDirectory);
+  return (sdk.stdout as String).trim();
+}
+
 Future<void> runCommandStream(
   String executable,
   List<String> arguments, {

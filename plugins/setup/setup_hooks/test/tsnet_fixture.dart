@@ -13,12 +13,18 @@ void writeTsnetBuildScript(String rootDir, BuildConfig config) {
     ..writeAsStringSync('');
 }
 
-ProcessResult fakeGoVersion(
+const fakeSdkRoot = '/sdk/MacOSX.sdk';
+
+ProcessResult fakeToolQueries(
   String executable,
   List<String> arguments, {
   String? workingDirectory,
   Map<String, String>? environment,
 }) {
+  if (executable == 'xcrun') {
+    expect(arguments, ['--sdk', 'macosx', '--show-sdk-path']);
+    return ProcessResult(0, 0, '$fakeSdkRoot\n', '');
+  }
   expect(executable, 'go');
   expect(arguments, ['env', 'GOVERSION']);
   expect(environment, {'GOTOOLCHAIN': 'local'});

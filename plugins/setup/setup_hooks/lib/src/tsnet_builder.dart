@@ -44,7 +44,10 @@ class TsnetBuilder {
     }
     final destDir = p.join(rootDir, config.outputDir, target.platformDir);
     ensureDir(destDir);
-    final env = tsnetEnvironment(target);
+    final env = {
+      ...tsnetEnvironment(target),
+      if (target.goos == 'darwin') 'SDKROOT': macosSdkRoot(runSync, _sources),
+    };
     return cache.run(
       key: '${target.platformDir}-${target.goarch}-tsnet',
       fingerprint: () => _calculateFingerprint(target, env),

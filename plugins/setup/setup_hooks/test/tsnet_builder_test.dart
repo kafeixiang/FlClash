@@ -49,7 +49,7 @@ void main() {
         config: config,
         cache: BuildCache(rootDir: root.path),
         notice: BuildNotice(),
-        runSync: fakeGoVersion,
+        runSync: fakeToolQueries,
         run: fakeTsnetCommands(target, log: commands),
       ).build(target);
       return (commands, File(execution.primaryOutput).readAsStringSync());
@@ -61,6 +61,34 @@ void main() {
     final linux = await ran(Target.linuxAmd64);
     expect(linux.$1, ['sh']);
     expect(linux.$2, 'unsigned');
+  });
+
+  test('only a macOS library builds against the SDK from xcrun', () async {
+    final root = Directory.systemTemp.createTempSync('setup_tsnet_');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final config = BuildConfig.load(rootDir: root.path);
+    writeTsnetBuildScript(root.path, config);
+
+    Future<String?> sdkRootFor(Target target) async {
+      String? sdkRoot;
+      final commands = fakeTsnetCommands(target);
+      await TsnetBuilder(
+        rootDir: root.path,
+        config: config,
+        cache: BuildCache(rootDir: root.path),
+        notice: BuildNotice(),
+        runSync: fakeToolQueries,
+        run: (executable, arguments, {workingDirectory, environment}) {
+          if (executable == 'sh') sdkRoot = environment?['SDKROOT'];
+          return commands(executable, arguments);
+        },
+      ).build(target);
+      return sdkRoot;
+    }
+
+    expect(await sdkRootFor(Target.macosArm64), fakeSdkRoot);
+    expect(await sdkRootFor(Target.linuxAmd64), isNull);
+    expect(await sdkRootFor(Target.windowsAmd64), isNull);
   });
 
   test('each target builds the library its Core looks for', () {

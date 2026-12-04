@@ -102,18 +102,11 @@ class ConcordBuilder {
     if (target.goos == 'darwin') ..._macosEnvironment(),
   };
 
-  // Hooks lack Xcode's SDK settings; the target matches macos/Runner.xcodeproj.
-  Map<String, String> _macosEnvironment() {
-    final sdk = runCommand('xcrun', [
-      '--sdk',
-      'macosx',
-      '--show-sdk-path',
-    ], workingDirectory: _workspace);
-    return {
-      'SDKROOT': (sdk.stdout as String).trim(),
-      'MACOSX_DEPLOYMENT_TARGET': macosDeploymentTarget,
-    };
-  }
+  // The target matches macos/Runner.xcodeproj.
+  Map<String, String> _macosEnvironment() => {
+    'SDKROOT': macosSdkRoot(runCommand, _workspace),
+    'MACOSX_DEPLOYMENT_TARGET': macosDeploymentTarget,
+  };
 
   // `cargo rustc` gives these flags to the executable alone, not its deps.
   List<String> _buildArguments(Target target) => [
