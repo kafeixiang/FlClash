@@ -24,7 +24,7 @@ use super::Notifier;
 use crate::api::network::NetworkState;
 
 pub fn state() -> Option<NetworkState> {
-    published(&mut *KNOWN.lock().ok()?, read)
+    published(&*KNOWN.lock().ok()?)
 }
 
 fn up_adapters() -> Option<Vec<(u32, u64)>> {
@@ -156,7 +156,7 @@ fn read() -> Option<Reading> {
 }
 
 /// Read under the lock, so callbacks on different threads cannot store an older reading last.
-fn refresh() -> bool {
+pub fn refresh() -> bool {
     KNOWN
         .lock()
         .is_ok_and(|mut known| moved(&mut known, read()))
@@ -193,7 +193,7 @@ unsafe extern "system" fn route_changed(
 }
 
 /// The three registrations live for the process and call back on system
-/// threads, which only hand a signal to the watcher.
+/// threads, which refresh the reading and signal the watcher if it moved.
 pub fn watch(notifier: Notifier) {
     let context = std::ptr::from_ref::<Notifier>(Box::leak(Box::new(notifier))).cast::<c_void>();
     let mut handle: HANDLE = null_mut();
@@ -216,6 +216,4 @@ pub fn watch(notifier: Notifier) {
         );
         NotifyRouteChange2(AF_UNSPEC, Some(route_changed), context, false, &mut handle);
     }
-    // After registering, so no change falls between the first reading and them.
-    refresh();
 }

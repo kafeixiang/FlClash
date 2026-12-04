@@ -95,13 +95,7 @@ impl Reading {
 }
 
 /// A second read could fail and lose a change the callbacks already took.
-pub fn published(
-    known: &mut Option<Reading>,
-    read: impl FnOnce() -> Option<Reading>,
-) -> Option<NetworkState> {
-    if known.is_none() {
-        *known = read();
-    }
+pub fn published(known: &Option<Reading>) -> Option<NetworkState> {
     known.as_ref().map(|reading| reading.state)
 }
 
@@ -206,16 +200,18 @@ mod tests {
     }
 
     #[test]
-    fn what_a_callback_read_is_published_without_reading_again() {
+    fn the_last_successful_reading_is_published() {
         let up = [(IF_TYPE_IEEE80211, 2)];
         let read = |routes: &[DefaultRoute]| Some(Reading::new(&up, routes, BTreeSet::new()));
         let mut known = None;
-        assert!(published(&mut known, || None).is_none());
-        assert!(published(&mut known, || read(&[])).is_some_and(|state| !state.wifi));
+        assert!(published(&known).is_none());
+        assert!(moved(&mut known, read(&[])));
+
+        assert!(!moved(&mut known, None));
+        assert!(published(&known).is_some_and(|state| !state.wifi));
 
         assert!(moved(&mut known, read(&[route(2, "10.1.0.1", 50)])));
-
-        assert!(published(&mut known, || None).is_some_and(|state| state.wifi));
+        assert!(published(&known).is_some_and(|state| state.wifi));
     }
 
     #[test]
