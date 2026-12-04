@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/database/database.dart';
+import 'package:fl_clash/database/usage.dart';
 import 'package:fl_clash/enum/enum.dart';
 
 Future<void> clearAppData() async {
@@ -15,9 +16,21 @@ Future<void> clearAppData() async {
       logLevel: LogLevel.warning,
     );
   }
-  final databasePath = await appPath.databasePath;
-  await File(databasePath).safeDelete(recursive: true);
-  await File('$databasePath-wal').safeDelete(recursive: true);
-  await File('$databasePath-shm').safeDelete(recursive: true);
+  try {
+    await usageDatabase.close();
+  } catch (error) {
+    commonPrint.log(
+      'close usage database failed: $error',
+      logLevel: LogLevel.warning,
+    );
+  }
+  for (final path in [
+    await appPath.databasePath,
+    await appPath.usageDatabasePath,
+  ]) {
+    await File(path).safeDelete(recursive: true);
+    await File('$path-wal').safeDelete(recursive: true);
+    await File('$path-shm').safeDelete(recursive: true);
+  }
   await Directory(await appPath.profilesPath).safeDelete(recursive: true);
 }

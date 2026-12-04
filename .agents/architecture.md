@@ -1608,6 +1608,9 @@ The app uses Drift/SQLite in `lib/database/`. `schemaVersion` in `lib/database/d
 counter; a schema change bumps it and goes into the one step the coming release takes, as the Migrations section of
 `.agents/rules.md` describes.
 
+Traffic statistics live apart in `usage.sqlite` (`lib/database/usage.dart`, its own `schemaVersion`): backups never
+carry it, since it names the apps and domains visited, and clearing app data deletes it.
+
 Tables:
 
 - `Profiles`

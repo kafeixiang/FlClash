@@ -1,0 +1,122 @@
+import 'package:drift/native.dart';
+import 'package:fl_clash/database/usage.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+UsageSample _sample(
+  DateTime slot, {
+  String app = 'browser',
+  String domain = 'example.com',
+  String host = 'a.example.com',
+  String node = 'HK',
+  bool direct = false,
+  int up = 1,
+  int down = 2,
+}) {
+  return UsageSample(
+    slot: slot.toUtc(),
+    app: app,
+    domain: domain,
+    host: host,
+    node: node,
+    direct: direct,
+    up: up,
+    down: down,
+  );
+}
+
+void main() {
+  late UsageDatabase database;
+  final first = DateTime(2026, 3, 1, 23, 45);
+  final next = DateTime(2026, 3, 2, 0, 15);
+
+  setUp(() {
+    database = UsageDatabase(NativeDatabase.memory());
+  });
+
+  tearDown(() async {
+    await database.close();
+  });
+
+  test('a batch that comes again is added once', () async {
+    await database.ingest(1, [_sample(first), _sample(first)]);
+    await database.ingest(1, [_sample(first)]);
+    await database.ingest(2, [_sample(first, direct: true, node: 'Own')]);
+
+    expect(await database.hours(20260301), {
+      23: const UsageSum(proxyUp: 2, proxyDown: 4, directUp: 1, directDown: 2),
+    });
+    expect(await database.ranking(UsageDimension.node, 20260301, 20260301), [
+      (name: 'HK', up: 2, down: 4),
+      (name: 'DIRECT', up: 1, down: 2),
+    ]);
+  });
+
+  test('days and rankings follow the local day of the slot', () async {
+    await database.ingest(1, [
+      _sample(first, app: '', up: 50),
+      _sample(first),
+      _sample(next, app: 'mail', domain: 'example.org', up: 9),
+    ]);
+
+    expect((await database.days(20260301, 20260302)).keys, [
+      20260301,
+      20260302,
+    ]);
+    expect(await database.ranking(UsageDimension.app, 20260301, 20260302), [
+      (name: 'mail', up: 9, down: 2),
+      (name: 'browser', up: 1, down: 2),
+      (name: '', up: 50, down: 2),
+    ]);
+    expect(
+      await database.ranking(
+        UsageDimension.domain,
+        20260301,
+        20260302,
+        app: 'mail',
+        limit: 5,
+      ),
+      [(name: 'example.org', up: 9, down: 2)],
+    );
+  });
+
+  test('a finished day keeps only its largest host names', () async {
+    await database.ingest(1, [
+      _sample(first, host: 'big.example.com', up: 100),
+      _sample(first, host: 'small.example.com'),
+      _sample(first, host: 'tiny.example.com', down: 1),
+    ]);
+
+    await database.foldSmallHosts(20260301, keep: 1);
+
+    expect(await database.ranking(UsageDimension.host, 20260301, 20260301), [
+      (name: 'big.example.com', up: 100, down: 2),
+      (name: '', up: 2, down: 3),
+    ]);
+    expect(await database.ranking(UsageDimension.domain, 20260301, 20260301), [
+      (name: 'example.com', up: 102, down: 5),
+    ]);
+  });
+
+  test('the first batch of a new day closes the days before it', () async {
+    await database.ingest(1, [
+      for (var index = 0; index <= usageHostsPerDay; index++)
+        _sample(first, host: 'h$index.example.com', up: index),
+    ]);
+    Future<int> names() async => (await database.ranking(
+      UsageDimension.host,
+      20260301,
+      20260301,
+    )).length;
+    expect(await names(), usageHostsPerDay + 1);
+
+    await database.ingest(2, [_sample(next)]);
+
+    final hosts = await database.ranking(
+      UsageDimension.host,
+      20260301,
+      20260301,
+    );
+    expect(hosts, hasLength(usageHostsPerDay + 1));
+    expect(hosts.last, (name: '', up: 0, down: 2));
+  });
+}
