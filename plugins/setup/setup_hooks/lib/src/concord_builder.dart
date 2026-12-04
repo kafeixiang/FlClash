@@ -102,7 +102,6 @@ class ConcordBuilder {
     if (target.goos == 'darwin') ..._macosEnvironment(),
   };
 
-  // The target matches macos/Runner.xcodeproj.
   Map<String, String> _macosEnvironment() => {
     'SDKROOT': macosSdkRoot(runCommand, _workspace),
     'MACOSX_DEPLOYMENT_TARGET': macosDeploymentTarget,
