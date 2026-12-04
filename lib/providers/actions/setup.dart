@@ -336,8 +336,8 @@ class SetupAction extends _$SetupAction with _SetupTunAuthorization {
 
   /// The one way a listener command goes out. [stillWanted] is asked again once the options are
   /// read, right before the send, because a newer request or an adopted stop may have come since.
-  /// Only the send is queued: a start may wait on a consent dialog, and a stop must still reach
-  /// the service meanwhile, where it withdraws that dialog.
+  /// On Android only the send is queued: a start may wait on a consent dialog, and a stop must
+  /// still reach the service meanwhile, where it withdraws that dialog.
   Future<void> _send(
     _RunKind kind, {
     required bool Function() stillWanted,

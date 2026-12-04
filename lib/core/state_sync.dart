@@ -190,9 +190,7 @@ class CoreStateSync {
       case ApplyOutcome.failed:
         break;
     }
-    if (_applying) {
-      _applying = false;
-      onApplied?.call();
-    }
+    _applying = false;
+    onApplied?.call();
   }
 }
