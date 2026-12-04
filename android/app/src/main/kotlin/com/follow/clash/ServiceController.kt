@@ -27,7 +27,7 @@ object ServiceController {
     internal val runner = ServiceRunner(
         system = createAndroidServiceSystem(),
         log = GlobalState::log,
-        onLost = { release -> ServiceState.machine.handleBindingLost(release) },
+        onLost = ServiceState.machine::handleBindingLost,
     )
 
     fun sendFrame(data: ByteArray): Result<Unit> = runCatching {

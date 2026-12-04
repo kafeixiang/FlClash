@@ -359,7 +359,7 @@ Android deliberately keeps Flutter requests optimistic and the native layer auth
   transitions.
 - `RunState` is derived, never assigned by a step: `ServiceStateMachine.publish` computes it from the transition in
   flight, the latest intent, and `runtime`. A service that is up under a stop intent reads `STOPPING`, a start still
-  waiting on a permission reads `STOPPED`, and `STARTED` needs both a running intent and a runtime. The tile reads this
+  waiting on a permission reads `STARTING`, and `STARTED` needs both a running intent and a runtime. The tile reads this
   value and `getRunTime` reads the same `runtime`, so they cannot disagree with the service.
 - Each fact about a run has one owner. `ServiceStateMachine` holds the newest intent, the committed `runtime` (which
   run, the options it runs on, since when, and the request it `satisfiedBy`) and the published state; `ManagedRuns`
@@ -376,7 +376,8 @@ Android deliberately keeps Flutter requests optimistic and the native layer auth
   committed, so a start superseded on the way hands over nothing and commits nothing: a newer start brings up its own
   run and only adopts one already committed. A run counts only while the service still holds it on a binding never
   lost, and replies, `getRunTime` and the published state all read it that way. A revoke or a lost binding drops
-  `runtime` at once; releasing what it held waits for the transition in flight. The tile collects the state on
+  `runtime`, settles the request it satisfied and publishes before it returns; releasing what the run held waits for
+  the transition in flight. The tile collects the state on
   `Dispatchers.Main`, never inline, so its `updateTile` call runs after the lock is left.
 - Both services keep their run in `ManagedRuns`. `end()` (a stop, a revoke, `onDestroy`) ends the run at once,
   without waiting for a start in flight, and then releases only what that run took: its modules and the tunnel the
@@ -448,8 +449,8 @@ Quick Settings, notification, revoke, and Always-on VPN paths converge on the sa
   wanted, so a request superseded or a stop adopted meanwhile sends nothing. The listener queue covers only that
   send: an Android command settles outside it, so a stop reaches the service while a start still waits on a consent
   dialog, and withdraws that dialog. A desktop Core does not order listener commands, so there a command settles
-  before the next one is sent. The report's revision and failure are captured under the run lock when the stop settles,
-  and posted to the main thread as fixed values rather than re-read when the task runs.
+  before the next one is sent. A report carries the failure its stop settled with; on the main thread, as it is sent, it
+  is dropped unless the request that stop made is still the newest, and takes the command revision of that moment.
 - Android may create an Always-on `VpnService` through `onStartCommand()` without FlClash's bound-service path. The service
   sends the explicit, permission-protected `VPN_START_REQUESTED` broadcast to `ServiceBroadcastReceiver`, which routes it
   through `ServiceStateMachine.handleBroadcast` to `handleStartAction()` so Core/configuration and the normal binding

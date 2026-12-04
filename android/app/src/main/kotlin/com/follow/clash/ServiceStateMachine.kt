@@ -110,16 +110,18 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
     }
 
     /**
-     * The bound service was lost, on any thread. The run is dropped at once and [release] waits
-     * for the transition in flight; a newer request than the one the run served keeps its intent.
+     * A bound service was lost, on any thread. Its run is stopped before this returns, so whatever
+     * arrives next finds it so; only [release] waits for the transition in flight.
      */
-    fun handleBindingLost(release: () -> Unit) {
-        val owner = synchronized(runLock) { runtime?.satisfiedBy.also { runtime = null } }
+    fun handleBindingLost(stillBound: () -> Boolean, release: () -> Unit) {
+        val stopped = synchronized(runLock) {
+            if (!stillBound()) return
+            val lost = runtime
+            runtime = null
+            lost?.let { settleStopped(it.satisfiedBy) }
+        }
         host.scope.launch {
-            val stopped = transitionLock.withLock {
-                release()
-                owner?.takeIf { runtime == null }?.let(::settleStopped)
-            }
+            transitionLock.withLock { release() }
             stopped?.let { notifyStopped(it) }
         }
     }

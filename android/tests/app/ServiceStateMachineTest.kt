@@ -328,7 +328,7 @@ private class FakeHost(
     override val runner = ServiceRunner(
         system = system,
         log = { logs += it },
-        onLost = { machine.handleBindingLost(it) },
+        onLost = { stillBound, release -> machine.handleBindingLost(stillBound, release) },
     )
     override val homeDirPath = "/data/user/0/com.follow.clash/files"
     override val sdkInt = 34
@@ -1591,6 +1591,23 @@ class ServiceStateMachineTest {
         assertFalse(states.contains(RunState.STARTED))
         assertEquals(RunState.STOPPED, machine.runState.value)
         assertEquals(listOf(StartFailure.SERVICE), host.stopFailures)
+    }
+
+    @Test
+    fun `a system start right behind a lost binding brings the service up again`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = host.machine
+        machine.sync(configuredState())
+        assertTrue(machine.startAsFlutter().await())
+
+        host.system.lose()
+        assertEquals(RunState.STOPPED, machine.runState.value)
+        machine.handleStartAction()
+        testScheduler.runCurrent()
+
+        assertEquals(RunState.STARTED, machine.runState.value)
+        assertEquals(2, host.startCalls)
+        assertEquals(0, host.stoppedNotifications)
     }
 
     @Test

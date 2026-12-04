@@ -38,7 +38,7 @@ internal interface ServiceBinding {
 internal class ServiceRunner(
     private val system: ServiceSystem,
     private val log: (String) -> Unit,
-    private val onLost: (release: () -> Unit) -> Unit,
+    private val onLost: (stillBound: () -> Boolean, release: () -> Unit) -> Unit,
 ) {
     private val generation = Random.nextLong()
 
@@ -109,8 +109,7 @@ internal class ServiceRunner(
 
     private fun lose(lost: Bound, message: String) {
         lost.lost = true
-        if (bound !== lost) return
-        onLost {
+        onLost({ bound === lost }) {
             if (bound === lost) {
                 log("Background service disconnected: $message")
                 release()
