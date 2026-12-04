@@ -127,11 +127,11 @@ be checked against the new SDK with a plain `diff` of that file between the two 
 
 ## AOT compiler crash on a local assigned in a switch
 
-- **Bug:** on 3.50.1 (Dart 3.14.0) `gen_snapshot` exits with `linearscan.cc: 3013: error: unreachable code`, and with
-  it every release and profile build, while debug builds, `flutter analyze` and tests pass. It takes all four of: a
-  `final` local declared without a value, assigned inside a case of a `switch` statement over a sealed class, captured
-  by a closure, and an `await` later in the same function. A non-final local, an `if` with a type test, or no capture
-  compiles.
+- **Bug:** on 3.50.1 (Dart 3.14.0) `gen_snapshot` exits with `linearscan.cc: 3013: error: unreachable code`, which broke
+  the macOS release builds (Android's compiled), while debug builds, `flutter analyze` and tests pass. It takes all four
+  of: a `final` local declared without a value, assigned inside a case of a `switch` statement over a sealed class,
+  captured by a closure, and an `await` later in the same function. A non-final local, an `if` with a type test, or no
+  capture compiles.
 - **Workaround:** `_SetupConfigApplier.apply` in `lib/providers/actions/setup_apply.dart` hands the admitted session to
   `_applyAdmitted` as a parameter instead of binding a local in the switch.
 - **Finding the function:** run the engine's `gen_snapshot` on the build's `app.dill` with `--trace_compiler`; the last

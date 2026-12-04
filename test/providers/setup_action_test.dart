@@ -235,6 +235,7 @@ class _ScriptedGrantSetupAction extends SetupAction {
     if (refusal case final refusal?) {
       throw refusal;
     }
+    serviceStart = command is RunServiceCommand ? DateTime.now() : null;
     return command.adopted;
   }
 }
@@ -4722,6 +4723,7 @@ void main() {
           if (!running) {
             expect(await setupAction.setRunning(true), isTrue);
           }
+          expect(setupAction.serviceStart != null, !running);
           coreAction.onRestart = () => session = _session(2);
           final gate = Completer<void>();
           whileInitializing
@@ -4736,22 +4738,46 @@ void main() {
             code: code,
             message: 'refused',
           );
-          Object? failure;
           final request = setupAction
               .setRunning(running)
-              .then<void>((_) {}, onError: (Object e) => failure = e);
+              .then<Object>((done) => done, onError: (Object error) => error);
           await pumpEventQueue();
           setupAction.refusal = null;
           gate.complete();
           await restart;
-          await request;
+          final outcome = await request;
           await pumpEventQueue();
 
           expect(scoped.read(isStartProvider), running);
-          expect(setupAction.coreRunningCalls.last, running);
-          expect(failure, isNull);
+          expect(setupAction.serviceStart != null, running);
+          expect(outcome, isTrue);
         });
       }
+
+      test('a restart whose cleanup breaks on disposal still ends', () async {
+        final coreAction = _StubLifecycleCoreAction()
+          ..restartError = StateError('launch failed');
+        final launch = coreAction.restartGate = Completer<void>();
+        final scoped = scopedWith(
+          _ScriptedGrantSetupAction([]),
+          coreAction: coreAction,
+        );
+
+        var ended = false;
+        unawaited(
+          scoped
+              .read(coreActionProvider.notifier)
+              .restartCore()
+              .then<void>((_) {}, onError: (Object _) {})
+              .whenComplete(() => ended = true),
+        );
+        await pumpEventQueue();
+        scoped.dispose();
+        launch.complete();
+        await pumpEventQueue();
+
+        expect(ended, isTrue);
+      });
 
       test('two fresh requests share a replacement even when a reapply joins '
           'after them', () async {

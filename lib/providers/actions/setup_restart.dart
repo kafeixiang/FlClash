@@ -70,11 +70,11 @@ mixin _SetupRestart on _$SetupAction, _SetupTunAuthorization {
 
   Future<bool> _runRestart(CoreRestart request) {
     _restart = request;
-    unawaited(_work(request));
+    request._done.complete(_work(request));
     return request._done.future;
   }
 
-  Future<void> _work(CoreRestart request) async {
+  Future<bool> _work(CoreRestart request) async {
     final core = ref.read(coreActionProvider.notifier);
     var succeeded = false;
     try {
@@ -93,14 +93,13 @@ mixin _SetupRestart on _$SetupAction, _SetupTunAuthorization {
         }
         succeeded = await _applyAfterRestart(request) is _Applied;
       }
-    } catch (error, stackTrace) {
+    } catch (error) {
       await _finish(request, false);
       core._markStopped(error);
-      request._done.completeError(error, stackTrace);
-      return;
+      rethrow;
     }
     await _finish(request, succeeded);
-    request._done.complete(succeeded);
+    return succeeded;
   }
 
   /// A restart that does not succeed takes back the grants it held and ends

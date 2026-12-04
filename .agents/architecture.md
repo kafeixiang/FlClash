@@ -275,10 +275,11 @@ callers must not try to reuse a closed platform implementation.
   lifecycle restart runs supersedes it, which ends the worker. Otherwise it reapplies running state or the profile,
   rereading `wantsRunning` on every pass (the start state, or a run lost with its Core and due to resume) until nothing
   is pending, so the newest start intent wins.
-- A Core that is being replaced, or not yet initialized, refuses listener commands. A user's start or stop that fails
-  while a restart is in progress is therefore sent once more when the restart ends (`_acrossRestart`), still checked
-  against the latest request, instead of rolling the switch back for the restart to act on. The sends a restart waits
-  on never go through it.
+- A Core that is being replaced, or not yet initialized, refuses listener commands. A command that `_start` or `_stop`
+  sends (the Android VPN restart included) and that throws while a restart is in progress is therefore sent once more
+  when the restart ends (`_acrossRestart`), still checked against the latest request, instead of rolling the switch
+  back for the restart to act on. A refusal the Android service answers with `null` stays the service's to handle, and
+  the sends a restart waits on never go through it.
 - A grant is claimed in the step that publishes it (`requestAdmin`'s `onGrant`). One the committed session cannot use
   asks the running restart, or a new one, for a fresh session there and then, and the apply or patch returns
   `_FreshSessionNeeded`, which a caller out of the setup queue waits on and the restart's own apply leaves to the
