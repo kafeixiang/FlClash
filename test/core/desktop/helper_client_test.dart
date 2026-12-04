@@ -216,7 +216,6 @@ void main() {
     expect(requestedSessions, [
       {'sessionId': _sessionId},
     ]);
-    expect(result.stopped, isFalse);
     expect(result.exitConfirmed, isTrue);
   });
 
@@ -260,7 +259,6 @@ void main() {
     final result = await lease.stop(const Duration(seconds: 1));
 
     expect(stopRequests, 2);
-    expect(result.stopped, isFalse);
     expect(result.exitConfirmed, isTrue);
   });
 
@@ -298,9 +296,8 @@ void main() {
 
       expect(probedPids, [6456]);
       expect(stopRequests, 1);
-      expect(result.stopped, isFalse);
       expect(result.exitConfirmed, isTrue);
-      expect(repeated, result);
+      expect(repeated, same(result));
     },
   );
 

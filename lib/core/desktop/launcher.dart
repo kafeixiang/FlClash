@@ -109,12 +109,12 @@ final class DirectCoreLease implements CoreProcessLease {
   }
 
   Future<CoreProcessStopResult> _stop(Duration timeout) async {
-    final stopped = _process.kill();
+    _process.kill();
     try {
       await _process.exitCode.timeout(timeout);
-      return CoreProcessStopResult(stopped: stopped, exitConfirmed: true);
+      return const CoreProcessStopResult(exitConfirmed: true);
     } on TimeoutException {
-      return CoreProcessStopResult(stopped: stopped, exitConfirmed: false);
+      return const CoreProcessStopResult(exitConfirmed: false);
     }
   }
 }
@@ -280,19 +280,14 @@ abstract base class _HelperSessionCleanup implements CoreProcessCleanup {
   }
 
   Future<CoreProcessStopResult> _stop() async {
-    final HelperStopResponse response;
     try {
-      response = await _client.stop(sessionId);
+      await _client.stop(sessionId);
     } on HelperException catch (error) {
       if (!await _confirmExitAfterStopError(error)) {
         rethrow;
       }
-      return const CoreProcessStopResult(stopped: false, exitConfirmed: true);
     }
-    return CoreProcessStopResult(
-      stopped: response.stopped,
-      exitConfirmed: true,
-    );
+    return const CoreProcessStopResult(exitConfirmed: true);
   }
 
   Future<bool> _confirmExitAfterStopError(HelperException error);

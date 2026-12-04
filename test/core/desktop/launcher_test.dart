@@ -36,10 +36,7 @@ void main() {
     expect(process.stdinText, '0123456789abcdef0123456789abcdef\n');
     expect(process.stdinClosed, isTrue);
     expect(process.killed, isTrue);
-    expect(
-      result,
-      const CoreProcessStopResult(stopped: true, exitConfirmed: true),
-    );
+    expect(result.exitConfirmed, isTrue);
   });
 
   test(
@@ -92,7 +89,6 @@ void main() {
 
     final result = await lease.stop(Duration.zero);
 
-    expect(result.stopped, isTrue);
     expect(result.exitConfirmed, isFalse);
   });
 

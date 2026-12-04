@@ -21,7 +21,7 @@ const _sessionId = '0123456789abcdef0123456789abcdef';
 
 void main() {
   test(
-    'publishes running only after ready, launch, connection, and PID match',
+    'a start commits only after ready, launch, connection, and PID match',
     () async {
       final transport = FakeDesktopCoreTransport();
       final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
@@ -31,16 +31,15 @@ void main() {
       );
 
       final start = lifecycle.start();
-      expect(lifecycle.state, isA<DesktopCoreStarting>());
       transport.ready();
       await launcher.started;
-      expect(lifecycle.state, isNot(isA<DesktopCoreRunning>()));
+      expect(lifecycle.session, isNull);
       transport.connect(pid: 42, generation: 1);
 
       final result = await start;
       expect(result.session?.owner, CoreProcessOwner.direct);
       expect(result.session?.connectionGeneration, 1);
-      expect(lifecycle.state, isA<DesktopCoreRunning>());
+      expect(lifecycle.session, same(result.session));
       expect(transport.expectedSessions, [_sessionId]);
       await _closeRunning(lifecycle, transport, launcher.lease, 1);
     },
@@ -166,8 +165,6 @@ void main() {
       transport: transport,
       resolver: MutableLauncherResolver(launcher),
     );
-    final states = <DesktopCoreState>[];
-    final subscription = lifecycle.states.listen(states.add);
 
     final start = lifecycle.start();
     transport.ready();
@@ -179,12 +176,10 @@ void main() {
     await close;
     expect(startResult.outcome, CoreLifecycleOutcome.superseded);
     expect(launcher.lease.stopCount, 1);
-    expect(states.whereType<DesktopCoreRunning>(), isEmpty);
-    expect(lifecycle.state, isA<DesktopCoreClosed>());
-    await subscription.cancel();
+    expect(transport.closeCount, 1);
   });
 
-  test('stop supersedes an in-flight start and publishes idle', () async {
+  test('stop supersedes an in-flight start and leaves no Core', () async {
     final transport = FakeDesktopCoreTransport();
     final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
     final lifecycle = _createLifecycle(
@@ -193,13 +188,12 @@ void main() {
     );
 
     final start = lifecycle.start();
-    expect(lifecycle.state, isA<DesktopCoreStarting>());
     final stop = lifecycle.stop();
 
     final results = await Future.wait([start, stop]);
     expect(results[0].outcome, CoreLifecycleOutcome.superseded);
     expect(results[1].outcome, CoreLifecycleOutcome.applied);
-    expect(lifecycle.state, isA<DesktopCoreIdle>());
+    expect(lifecycle.session, isNull);
     expect(launcher.startCount, 0);
     await lifecycle.close();
   });
@@ -223,7 +217,7 @@ void main() {
     await expectLater(start, throwsA(isA<DesktopCoreFailure>()));
     final stopResult = await stop;
     expect(stopResult.outcome, CoreLifecycleOutcome.applied);
-    expect(lifecycle.state, isA<DesktopCoreIdle>());
+    expect(lifecycle.session, isNull);
     await lifecycle.close();
   });
 
@@ -231,7 +225,6 @@ void main() {
     final transport = FakeDesktopCoreTransport();
     final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
     launcher.lease.stopResult = const CoreProcessStopResult(
-      stopped: true,
       exitConfirmed: false,
     );
     final lifecycle = _createLifecycle(
@@ -249,13 +242,12 @@ void main() {
 
     await expectLater(start, throwsA(isA<DesktopCoreFailure>()));
     launcher.lease.stopResult = const CoreProcessStopResult(
-      stopped: true,
       exitConfirmed: true,
     );
     final stopResult = await stop;
     expect(stopResult.outcome, CoreLifecycleOutcome.applied);
     expect(launcher.lease.stopCount, greaterThanOrEqualTo(2));
-    expect(lifecycle.state, isA<DesktopCoreIdle>());
+    expect(lifecycle.session, isNull);
     await lifecycle.close();
   });
 
@@ -269,10 +261,7 @@ void main() {
       resolver: resolver,
     );
     await _startConnected(lifecycle, transport, direct, pid: 42);
-    direct.lease.stopResult = const CoreProcessStopResult(
-      stopped: true,
-      exitConfirmed: false,
-    );
+    direct.lease.stopResult = const CoreProcessStopResult(exitConfirmed: false);
     direct.lease.stopGate = Completer<void>();
     resolver.launcher = helper;
 
@@ -285,7 +274,7 @@ void main() {
     await expectLater(start, throwsA(_hasCode('process_exit_unconfirmed')));
     expect(helper.startCount, 0);
     expect(direct.lease.stopCount, 2);
-    expect(lifecycle.state, isA<DesktopCoreFailed>());
+    expect(lifecycle.session, isNull);
     await lifecycle.close();
   });
 
@@ -299,10 +288,7 @@ void main() {
       resolver: resolver,
     );
     await _startConnected(lifecycle, transport, direct, pid: 42);
-    direct.lease.stopResult = const CoreProcessStopResult(
-      stopped: true,
-      exitConfirmed: false,
-    );
+    direct.lease.stopResult = const CoreProcessStopResult(exitConfirmed: false);
     resolver.launcher = helper;
 
     await expectLater(
@@ -333,7 +319,6 @@ void main() {
       );
       await _startConnected(lifecycle, transport, direct, pid: 42);
       direct.lease.stopResult = const CoreProcessStopResult(
-        stopped: true,
         exitConfirmed: false,
       );
 
@@ -344,7 +329,6 @@ void main() {
       transport.disconnect(1);
       await pumpEventQueue();
       direct.lease.stopResult = const CoreProcessStopResult(
-        stopped: true,
         exitConfirmed: true,
       );
       direct.lease.stopGate = Completer<void>();
@@ -364,51 +348,46 @@ void main() {
     },
   );
 
-  test('start superseded while connecting never publishes running', () async {
-    for (var microtasks = 0; microtasks <= 12; microtasks++) {
-      final reason = 'microtasks: $microtasks';
-      final transport = FakeDesktopCoreTransport();
-      final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42)
-        ..startGate = Completer<void>();
-      final lifecycle = _createLifecycle(
-        transport: transport,
-        resolver: MutableLauncherResolver(launcher),
-      );
-      final states = <DesktopCoreState>[];
-      final subscription = lifecycle.states.listen((state) {
-        states.add(state);
-        if (state is DesktopCoreStopping) {
-          scheduleMicrotask(() => transport.disconnect(1));
-        }
-      });
+  test(
+    'a stop at any point of a connecting start releases its Core once',
+    () async {
+      for (var microtasks = 0; microtasks <= 12; microtasks++) {
+        final reason = 'microtasks: $microtasks';
+        final transport = FakeDesktopCoreTransport();
+        final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42)
+          ..startGate = Completer<void>();
+        final lifecycle = _createLifecycle(
+          transport: transport,
+          resolver: MutableLauncherResolver(launcher),
+        );
+        unawaited(
+          launcher.lease.stopStarted.then((_) => transport.disconnect(1)),
+        );
 
-      final start = lifecycle.start();
-      transport.ready();
-      await launcher.started;
-      transport.connect(pid: 42, generation: 1);
-      await pumpEventQueue();
+        final start = lifecycle.start();
+        transport.ready();
+        await launcher.started;
+        transport.connect(pid: 42, generation: 1);
+        await pumpEventQueue();
 
-      Future<CoreLifecycleResult>? stop;
-      var runningBeforeStop = false;
-      launcher.startGate!.complete();
-      _afterMicrotasks(microtasks, () {
-        runningBeforeStop = lifecycle.state is DesktopCoreRunning;
-        stop = lifecycle.stop();
-      });
-      await pumpEventQueue();
+        Future<CoreLifecycleResult>? stop;
+        launcher.startGate!.complete();
+        _afterMicrotasks(microtasks, () => stop = lifecycle.stop());
+        await pumpEventQueue();
 
-      final stopResult = await stop!;
-      await start;
-      if (!runningBeforeStop) {
-        expect(states.whereType<DesktopCoreRunning>(), isEmpty, reason: reason);
+        final stopResult = await stop!;
+        await start;
+        expect(
+          stopResult.outcome,
+          CoreLifecycleOutcome.applied,
+          reason: reason,
+        );
+        expect(launcher.lease.stopCount, 1, reason: reason);
+        expect(lifecycle.session, isNull, reason: reason);
+        await lifecycle.close();
       }
-      expect(stopResult.outcome, CoreLifecycleOutcome.applied, reason: reason);
-      expect(launcher.lease.stopCount, 1, reason: reason);
-      expect(lifecycle.state, isA<DesktopCoreIdle>(), reason: reason);
-      await subscription.cancel();
-      await lifecycle.close();
-    }
-  });
+    },
+  );
 
   test(
     'terminal close failure settles once instead of retrying forever',
@@ -433,7 +412,7 @@ void main() {
         ),
       );
 
-      expect(lifecycle.state, isA<DesktopCoreFailed>());
+      expect(lifecycle.session, isNull);
       expect(identical(lifecycle.close(), close), isTrue);
       expect(transport.closeCount, 1);
     },
@@ -456,7 +435,7 @@ void main() {
     await stop;
 
     expect(crashes, isEmpty);
-    expect(lifecycle.state, isA<DesktopCoreIdle>());
+    expect(lifecycle.session, isNull);
     await subscription.cancel();
     await lifecycle.close();
   });
@@ -479,13 +458,13 @@ void main() {
       await launcher.lease.stopStarted;
       await pumpEventQueue();
       expect(launcher.lease.stopCount, 1);
-      expect(lifecycle.state, isA<DesktopCoreFailed>());
+      expect(lifecycle.session, isNull);
       await lifecycle.close();
     },
   );
 
-  test('a connection lost after the start took its generation is never '
-      'published as running', () async {
+  test('a connection lost after the start took its generation fails the '
+      'start', () async {
     final transport = FakeDesktopCoreTransport()
       ..connectionAnswerGate = Completer<void>();
     final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
@@ -493,8 +472,6 @@ void main() {
       transport: transport,
       resolver: MutableLauncherResolver(launcher),
     );
-    final states = <DesktopCoreState>[];
-    final subscription = lifecycle.states.listen(states.add);
 
     final start = lifecycle.start();
     transport.ready();
@@ -517,14 +494,12 @@ void main() {
             ),
       ),
     );
-    expect(states.whereType<DesktopCoreRunning>(), isEmpty);
+    expect(lifecycle.session, isNull);
     expect(launcher.lease.stopCount, 1);
-    await subscription.cancel();
     await lifecycle.close();
   });
 
-  test('a stop between the hello and the commit is never published as '
-      'running', () async {
+  test('a stop between the hello and the commit releases the Core', () async {
     final greeted = Completer<void>();
     final transport = FakeDesktopCoreTransport();
     final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
@@ -533,8 +508,6 @@ void main() {
       resolver: MutableLauncherResolver(launcher),
       greet: () => greeted.future,
     );
-    final states = <DesktopCoreState>[];
-    final subscription = lifecycle.states.listen(states.add);
 
     final start = lifecycle.start();
     transport.ready();
@@ -546,14 +519,12 @@ void main() {
 
     expect((await start).outcome, CoreLifecycleOutcome.superseded);
     expect((await stop).outcome, CoreLifecycleOutcome.applied);
-    expect(states.whereType<DesktopCoreRunning>(), isEmpty);
     expect(launcher.lease.stopCount, 1);
-    await subscription.cancel();
     await lifecycle.close();
   });
 
-  test('a Core that authenticates and never answers hello is not '
-      'published as running', () async {
+  test('a Core that authenticates and never answers hello fails the '
+      'start', () async {
     final transport = FakeDesktopCoreTransport();
     final client = CoreClient(
       SocketFrameChannel(transport),
@@ -566,8 +537,6 @@ void main() {
       resolver: MutableLauncherResolver(launcher),
       greet: client.ready,
     );
-    final states = <DesktopCoreState>[];
-    final subscription = lifecycle.states.listen(states.add);
 
     final start = lifecycle.start();
     transport.ready();
@@ -587,9 +556,8 @@ void main() {
       ),
     );
     expect(transport.sentMessages.first, contains('core.hello'));
-    expect(states.whereType<DesktopCoreRunning>(), isEmpty);
+    expect(lifecycle.session, isNull);
     expect(launcher.lease.stopCount, 1);
-    await subscription.cancel();
     await lifecycle.close();
   });
 
@@ -614,7 +582,7 @@ void main() {
       expect((await restart).outcome, CoreLifecycleOutcome.superseded);
       await stop;
       expect(launcher.startCount, 1);
-      expect(lifecycle.state, isA<DesktopCoreIdle>());
+      expect(lifecycle.session, isNull);
       await lifecycle.close();
     },
   );
@@ -673,7 +641,7 @@ void main() {
     transport.disconnect(1);
     await pumpEventQueue();
 
-    expect(lifecycle.state, isA<DesktopCoreRunning>());
+    expect(lifecycle.session?.owner, CoreProcessOwner.helper);
     expect(helper.lease.stopCount, 0);
     await _closeRunning(lifecycle, transport, helper.lease, 2);
   });
@@ -688,10 +656,7 @@ void main() {
       resolver: resolver,
     );
     await _startConnected(lifecycle, transport, direct, pid: 42);
-    direct.lease.stopResult = const CoreProcessStopResult(
-      stopped: false,
-      exitConfirmed: false,
-    );
+    direct.lease.stopResult = const CoreProcessStopResult(exitConfirmed: false);
     final crash = lifecycle.crashEvents.first;
 
     transport.disconnect(1);
@@ -706,10 +671,7 @@ void main() {
     expect(direct.lease.stopCount, 2);
     expect(helper.startCount, 0);
 
-    direct.lease.stopResult = const CoreProcessStopResult(
-      stopped: false,
-      exitConfirmed: true,
-    );
+    direct.lease.stopResult = const CoreProcessStopResult(exitConfirmed: true);
     final start = lifecycle.start();
     await helper.started;
     transport.connect(pid: 84, generation: 2);
@@ -718,17 +680,14 @@ void main() {
     expect(result.outcome, CoreLifecycleOutcome.applied);
     expect(direct.lease.stopCount, 3);
     expect(helper.startCount, 1);
-    expect(lifecycle.state, isA<DesktopCoreRunning>());
+    expect(lifecycle.session, same(result.session));
     await _closeRunning(lifecycle, transport, helper.lease, 2);
   });
 
   test('unconfirmed process exit blocks replacement start', () async {
     final transport = FakeDesktopCoreTransport();
     final direct = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
-    direct.lease.stopResult = const CoreProcessStopResult(
-      stopped: true,
-      exitConfirmed: false,
-    );
+    direct.lease.stopResult = const CoreProcessStopResult(exitConfirmed: false);
     final helper = FakeLauncher(owner: CoreProcessOwner.helper, pid: 84);
     final resolver = MutableLauncherResolver(direct);
     final lifecycle = _createLifecycle(
@@ -750,7 +709,7 @@ void main() {
     );
 
     expect(helper.startCount, 0);
-    expect(lifecycle.state, isA<DesktopCoreFailed>());
+    expect(lifecycle.session, isNull);
     await lifecycle.close();
   });
 
@@ -822,7 +781,7 @@ void main() {
 
       expect(transport.resetCount, 1);
       expect(transport.connection, isNull);
-      expect(lifecycle.state, isA<DesktopCoreIdle>());
+      expect(lifecycle.session, isNull);
       await lifecycle.close();
     },
   );
@@ -884,8 +843,6 @@ void main() {
       resolver: MutableLauncherResolver(launcher),
       connection: const Duration(milliseconds: 10),
     );
-    final states = <DesktopCoreState>[];
-    final subscription = lifecycle.states.listen(states.add);
 
     final start = lifecycle.start();
     transport.ready();
@@ -896,9 +853,8 @@ void main() {
     launcher.startGate!.complete();
 
     await expectLater(start, throwsA(_hasCode('start_failed')));
-    expect(states.whereType<DesktopCoreRunning>(), isEmpty);
+    expect(lifecycle.session, isNull);
     expect(launcher.lease.stopCount, 1);
-    await subscription.cancel();
     await lifecycle.close();
   });
 
@@ -993,7 +949,7 @@ void main() {
 
     expect((await crash).code, 'transport_failed');
     await launcher.lease.stopStarted;
-    expect(lifecycle.state, isA<DesktopCoreFailed>());
+    expect(lifecycle.session, isNull);
     await lifecycle.close();
   });
 
@@ -1233,16 +1189,12 @@ void main() {
             disconnection: Duration(seconds: 1),
           ),
         );
-        final states = <DesktopCoreState>[];
-        final sub = lifecycle.states.listen(states.add);
-
         final first = lifecycle.start();
         transport.ready();
         await expectLater(first, throwsA(_hasCode('start_failed')));
         expect(stopRequests, 1);
 
         await expectLater(lifecycle.stop(), throwsA(_hasCode('stop_failed')));
-        expect(states.whereType<DesktopCoreIdle>(), isEmpty);
         expect(stopRequests, 2);
 
         readiness = HelperReadiness.notReady;
@@ -1258,7 +1210,7 @@ void main() {
 
         stopMode = '200';
         await lifecycle.stop();
-        expect(lifecycle.state, isA<DesktopCoreIdle>());
+        expect(lifecycle.session, isNull);
         expect(stopRequests, 5);
 
         final recovered = lifecycle.start();
@@ -1267,7 +1219,6 @@ void main() {
         final result = await recovered;
         expect(result.session?.owner, CoreProcessOwner.direct);
         expect(direct.startCount, 1);
-        await sub.cancel();
         await _closeRunning(lifecycle, transport, direct.lease, 1);
       },
     );

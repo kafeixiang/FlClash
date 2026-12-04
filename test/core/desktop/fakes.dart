@@ -233,10 +233,7 @@ final class FakeProcessLease implements CoreProcessLease {
     required this.owner,
     required this.pid,
     this.sessionId = '0123456789abcdef0123456789abcdef',
-    this.stopResult = const CoreProcessStopResult(
-      stopped: true,
-      exitConfirmed: true,
-    ),
+    this.stopResult = const CoreProcessStopResult(exitConfirmed: true),
   });
 
   Future<void> get stopStarted => _stopStarted.future;
