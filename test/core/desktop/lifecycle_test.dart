@@ -1069,6 +1069,7 @@ void main() {
 
   test('the start after an unconfirmed Helper start goes ahead', () async {
     var readiness = HelperReadiness.ready;
+    final sessionIds = [_sessionId, 'fedcba9876543210fedcba9876543210'];
     final transport = FakeDesktopCoreTransport();
     final direct = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
     final client = HelperClient(
@@ -1092,7 +1093,7 @@ void main() {
       ),
       greet: () async {},
       helperDemand: () => null,
-      sessionIdFactory: () => _sessionId,
+      sessionIdFactory: () => sessionIds.removeAt(0),
       verifyPeerPid: true,
     );
 
