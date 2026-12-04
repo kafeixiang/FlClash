@@ -218,6 +218,7 @@ class _ScriptedGrantSetupAction extends SetupAction {
   bool installed = false;
   DateTime? serviceStart;
   final coreRunningCalls = <bool>[];
+  Exception? refusal;
 
   @override
   bool get helperInstalled => installed;
@@ -231,6 +232,9 @@ class _ScriptedGrantSetupAction extends SetupAction {
   @override
   Future<ServiceRun?> sendServiceCommand(ServiceCommand command) async {
     coreRunningCalls.add(command is RunServiceCommand);
+    if (refusal case final refusal?) {
+      throw refusal;
+    }
     return command.adopted;
   }
 }
@@ -239,13 +243,14 @@ class _StubLifecycleCoreAction extends CoreAction {
   int lifecycleRestarts = 0;
   Completer<void>? startGate;
   Completer<void>? restartGate;
+  Completer<void>? initGate;
   CoreLifecycleOutcome outcome = CoreLifecycleOutcome.applied;
   Error? restartError;
   DesktopCoreSession? Function()? onRestart;
   int Function() submit = () => 1;
 
   @override
-  Future<void> initCore() async {}
+  Future<void> initCore() async => initGate?.future;
 
   @override
   Future<CoreLifecycleResult> startLifecycle() async {
@@ -4697,6 +4702,56 @@ void main() {
         expect(scoped.read(isStartProvider), isFalse);
         expect(setupAction.coreRunningCalls, [true, false]);
       });
+
+      for (final (name, running, code, whileInitializing) in const [
+        ('a stop', false, 'conflict', true),
+        ('a stop', false, 'transport_disconnected', false),
+        ('a start', true, 'conflict', true),
+      ]) {
+        final window = whileInitializing
+            ? 'before the new Core is initialized'
+            : 'while the old Core is torn down';
+        test('$name refused $window holds after the restart', () async {
+          final setupAction = _ScriptedGrantSetupAction([]);
+          final coreAction = _StubLifecycleCoreAction();
+          final scoped = scopedWith(setupAction, coreAction: coreAction);
+          session = _session(1);
+          when(() => _applied(api)).thenAnswer((_) async => const []);
+          when(() => api.resetTraffic()).thenAnswer((_) async {});
+          scoped.read(initProvider.notifier).value = true;
+          if (!running) {
+            expect(await setupAction.setRunning(true), isTrue);
+          }
+          coreAction.onRestart = () => session = _session(2);
+          final gate = Completer<void>();
+          whileInitializing
+              ? coreAction.initGate = gate
+              : coreAction.restartGate = gate;
+
+          final restart = scoped
+              .read(coreActionProvider.notifier)
+              .restartCore();
+          await pumpEventQueue();
+          setupAction.refusal = CoreMethodException(
+            code: code,
+            message: 'refused',
+          );
+          Object? failure;
+          final request = setupAction
+              .setRunning(running)
+              .then<void>((_) {}, onError: (Object e) => failure = e);
+          await pumpEventQueue();
+          setupAction.refusal = null;
+          gate.complete();
+          await restart;
+          await request;
+          await pumpEventQueue();
+
+          expect(scoped.read(isStartProvider), running);
+          expect(setupAction.coreRunningCalls.last, running);
+          expect(failure, isNull);
+        });
+      }
 
       test('two fresh requests share a replacement even when a reapply joins '
           'after them', () async {

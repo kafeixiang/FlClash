@@ -259,7 +259,7 @@ class SetupAction extends _$SetupAction
 
   Future<bool> _start(_RunRequest request) async {
     try {
-      await _startCoreRunning(request);
+      await _acrossRestart(() => _startCoreRunning(request));
     } catch (_) {
       _rollbackRunning(request);
       rethrow;
@@ -305,7 +305,7 @@ class SetupAction extends _$SetupAction
   Future<bool> _stop(_RunRequest request) async {
     (Object, StackTrace)? unanswered;
     try {
-      await _setCoreRunning(request);
+      await _acrossRestart(() => _setCoreRunning(request));
     } catch (error, stackTrace) {
       if (!_isUnanswered(error)) {
         _rollbackRunning(request);

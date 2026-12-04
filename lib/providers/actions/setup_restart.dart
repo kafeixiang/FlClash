@@ -39,6 +39,23 @@ mixin _SetupRestart on _$SetupAction, _SetupTunAuthorization {
     return running?._done.future;
   }
 
+  /// A Core being replaced refuses a listener command, so one refused during a
+  /// restart goes again to the Core that restart leaves. Not for the sends a
+  /// restart waits on.
+  Future<void> _acrossRestart(Future<void> Function() send) async {
+    final earlier = _restart;
+    try {
+      await send();
+    } catch (_) {
+      final restart = _restart ?? earlier;
+      if (restart == null) {
+        rethrow;
+      }
+      await restart._done.future.then<void>((_) {}, onError: (Object _) {});
+      await send();
+    }
+  }
+
   @override
   Future<bool> _restartFor(TunGrant grant) {
     final running = _restart;
