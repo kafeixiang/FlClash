@@ -287,7 +287,6 @@ private class ServiceWire : BinaryMessenger {
 
 private class FakeHost(
     override val scope: CoroutineScope,
-    generation: Long = 1L,
 ) : ServiceStateHost {
     var storedSharedState = configuredState()
     var setupResult: Result<String> = Result.success("")
@@ -323,7 +322,6 @@ private class FakeHost(
         scope = scope,
         log = { logs += it },
         onLost = { machine.handleServiceLost(it) },
-        generation = generation,
     )
     override val homeDirPath = "/data/user/0/com.follow.clash/files"
     override val sdkInt = 34
@@ -1066,7 +1064,7 @@ class ServiceStateMachineTest {
             assertEquals(1400, requireNotNull(second).await()?.options?.mtu)
             testScheduler.runCurrent()
 
-            assertEquals(RunId(1L, 2L), host.runtime?.run)
+            assertEquals(2L, host.runtime?.run?.serial)
             with(host.service) { assertEquals(listOf(1, 1, 0), listOf(attached, discarded, detached)) }
             assertEquals(RunState.STARTED, machine.runState.value)
         }
@@ -1104,7 +1102,7 @@ class ServiceStateMachineTest {
         assertEquals(1400, requireNotNull(second).await()?.options?.mtu)
         testScheduler.runCurrent()
 
-        assertEquals(RunId(1L, 2L), host.runtime?.run)
+        assertEquals(2L, host.runtime?.run?.serial)
         assertEquals(1400, host.service.lastOptions?.mtu)
         with(host.service) { assertEquals(listOf(1, 0, 0), listOf(attached, discarded, detached)) }
         assertEquals(0, host.stoppedNotifications)
@@ -1125,7 +1123,7 @@ class ServiceStateMachineTest {
         assertTrue(machine.requestStart(vpnOptions(enable = true)).started().await())
         testScheduler.runCurrent()
 
-        assertEquals(RunId(1L, 2L), host.runtime?.run)
+        assertEquals(2L, host.runtime?.run?.serial)
         assertEquals(RunState.STARTED, machine.runState.value)
         assertEquals(0, host.stoppedNotifications)
     }
@@ -1469,11 +1467,11 @@ class ServiceStateMachineTest {
 
     @Test
     fun `a revoke queued by an earlier process cannot stop this process's run`() = runTest {
-        val earlier = FakeHost(backgroundScope, generation = 1L)
+        val earlier = FakeHost(backgroundScope)
         earlier.machine.sync(configuredState())
         earlier.machine.startAsFlutter().await()
         val queued = requireNotNull(earlier.service.revoke())
-        val current = FakeHost(backgroundScope, generation = 2L)
+        val current = FakeHost(backgroundScope)
 
         current.machine.deliverSystemStart()
         current.machine.deliverRevoke(queued)
@@ -1551,7 +1549,7 @@ class ServiceStateMachineTest {
         testScheduler.runCurrent()
 
         assertEquals(RunState.STARTED, machine.runState.value)
-        assertEquals(RunId(1L, 2L), host.runtime?.run)
+        assertEquals(2L, host.runtime?.run?.serial)
         with(host.service) { assertEquals(listOf(1, 0, 0), listOf(attached, discarded, detached)) }
         assertEquals(0, host.stoppedNotifications)
     }

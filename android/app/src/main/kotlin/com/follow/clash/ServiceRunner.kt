@@ -63,9 +63,9 @@ internal class ServiceRunner(
     private val scope: CoroutineScope,
     private val log: (String) -> Unit,
     private val onLost: suspend (RunRequest) -> Unit,
-    private val generation: Long = Random.nextLong(),
 ) {
     val ledger = RunLedger()
+    private val generation = Random.nextLong()
 
     private class Bound(val mode: ServiceMode) {
         var binding: ServiceBinding? = null
