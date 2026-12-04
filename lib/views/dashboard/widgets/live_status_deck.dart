@@ -265,7 +265,6 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
   late final ScrollController _listScroll;
   final FocusNode _focus = FocusNode();
   bool _remote = false;
-  bool _landing = false;
   List<LiveStatus> _statuses = const [];
   int _count = 0;
   Object? _shownKey;
@@ -291,7 +290,6 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
   void initState() {
     super.initState();
     _listScroll = sheetScrollController(context);
-    FocusManager.instance.addListener(_scheduleLanding);
   }
 
   @override
@@ -303,7 +301,6 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
 
   @override
   void dispose() {
-    FocusManager.instance.removeListener(_scheduleLanding);
     _focus.dispose();
     _position.dispose();
     _reflow.dispose();
@@ -542,11 +539,9 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
   }
 
   void _scheduleLanding() {
-    if (!_remote || _landing) return;
-    _landing = true;
+    if (!_remote) return;
     final binding = WidgetsBinding.instance;
     binding.addPostFrameCallback((_) {
-      _landing = false;
       if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
         landOnFrontCard(_focus);
       }
@@ -599,7 +594,6 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
         widget.statuses ??
         watchLiveStatuses(ref, separateCore: widget.separateCore);
     _follow(statuses);
-    _scheduleLanding();
     final colorScheme = context.colorScheme;
     final appLocalizations = context.appLocalizations;
     final fill = SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme);
@@ -665,7 +659,6 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
             child: AnimatedBuilder(
               animation: Listenable.merge([_position, _reflow, _opening]),
               builder: (context, _) {
-                _scheduleLanding();
                 final placed = _layout()
                   ..sort((a, b) => b.slot.depth.compareTo(a.slot.depth));
                 final away = _openKey == null ? 0.0 : _expansion.value;
@@ -712,25 +705,30 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
       key: card.key,
       child: CustomSingleChildLayout(
         delegate: _CardSlot(widget.placement),
-        child: ExcludeFocus(
-          excluding: _remote && !front,
-          child: IgnorePointer(
-            ignoring: !front,
-            child: Opacity(
-              opacity: pose.opacity.clamp(0, 1),
-              child: Transform(
-                alignment: Alignment.center,
-                transform: _transformOf(pose),
-                child: DecoratedBox(
-                  decoration: ShapeDecoration(
-                    color: fill,
-                    shape: AppShape.all(AppCorner.alert),
-                    shadows: shadows,
-                  ),
-                  child: LiveStatusLeaningRaster(
-                    leaning: !_isFlat(pose),
-                    content: status,
-                    child: card,
+        child: LandOnArrival(
+          front: front,
+          content: status,
+          onArrival: _scheduleLanding,
+          child: ExcludeFocus(
+            excluding: _remote && !front,
+            child: IgnorePointer(
+              ignoring: !front,
+              child: Opacity(
+                opacity: pose.opacity.clamp(0, 1),
+                child: Transform(
+                  alignment: Alignment.center,
+                  transform: _transformOf(pose),
+                  child: DecoratedBox(
+                    decoration: ShapeDecoration(
+                      color: fill,
+                      shape: AppShape.all(AppCorner.alert),
+                      shadows: shadows,
+                    ),
+                    child: LiveStatusLeaningRaster(
+                      leaning: !_isFlat(pose),
+                      content: status,
+                      child: card,
+                    ),
                   ),
                 ),
               ),

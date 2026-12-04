@@ -1,5 +1,42 @@
 import 'package:flutter/widgets.dart';
 
+/// Tells when a card takes the front place or shows something else there.
+class LandOnArrival extends StatefulWidget {
+  const LandOnArrival({
+    super.key,
+    required this.front,
+    required this.content,
+    required this.onArrival,
+    required this.child,
+  });
+
+  final bool front;
+  final Object content;
+  final VoidCallback onArrival;
+  final Widget child;
+
+  @override
+  State<LandOnArrival> createState() => _LandOnArrivalState();
+}
+
+class _LandOnArrivalState extends State<LandOnArrival> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.front) widget.onArrival();
+  }
+
+  @override
+  void didUpdateWidget(LandOnArrival oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final arrived = !oldWidget.front || oldWidget.content != widget.content;
+    if (widget.front && arrived) widget.onArrival();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 // A remote has no Tab, so focus has to rest on a control for one to be used.
 void landOnFrontCard(FocusNode deck) {
   final controls = deck.traversalDescendants.toList();

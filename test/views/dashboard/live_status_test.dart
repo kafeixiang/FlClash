@@ -259,8 +259,9 @@ void main() {
   group('by a TV remote', () {
     Future<void> openDeck(
       WidgetTester tester,
-      List<LiveStatus> statuses,
-    ) async {
+      List<LiveStatus>? statuses, {
+      bool separateCore = false,
+    }) async {
       tester.view.physicalSize = const Size(960, 540);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -277,7 +278,7 @@ void main() {
                   onPressed: () => Navigator.of(context).push(
                     LiveStatusRoute(
                       anchor: const Rect.fromLTWH(900, 8, 44, 44),
-                      separateCore: false,
+                      separateCore: separateCore,
                       barrierColor: const Color(0x80000000),
                       barrierLabel: 'Close',
                       statuses: statuses,
@@ -323,6 +324,36 @@ void main() {
 
       await press(tester, LogicalKeyboardKey.arrowDown);
       expect(focused(tester, front('Install update')), isTrue);
+
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(focused(tester, find.text('Open')), isTrue);
+    });
+
+    testWidgets('keeps the arrows when the control leaves', (tester) async {
+      container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+      container.read(updateDownloadStateProvider.notifier).value =
+          const UpdateReady('v0.9.4', '/tmp/update');
+      await openDeck(tester, null, separateCore: true);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(focused(tester, front('Force restart')), isTrue);
+
+      container.read(coreStatusProvider.notifier).value = CoreStatus.connecting;
+      await settle(tester);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+
+      expect(focused(tester, front('Install update')), isTrue);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('lands on a control the front card gains', (tester) async {
+      container.read(coreStatusProvider.notifier).value = CoreStatus.connecting;
+      await openDeck(tester, null, separateCore: true);
+
+      container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+      await settle(tester);
+
+      expect(focused(tester, front('Force restart')), isTrue);
     });
 
     testWidgets('flips once the front card has nothing further that way', (
