@@ -17,14 +17,18 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArraySet
 
 private data class NetworkInfo(
     @Volatile var losingUntilMillis: Long = 0,
     @Volatile var dnsList: List<InetAddress> = emptyList(),
+    @Volatile var addresses: Set<InetAddress> = emptySet(),
 ) {
     val priorityPenalty: Int
         get() = if (losingUntilMillis > System.currentTimeMillis()) 10 else 0
 }
+
+data class PhysicalNetwork(val network: Network, val addresses: Set<InetAddress>)
 
 // Outlives every service run: the Core also tests delays and updates providers
 // while stopped, and a `system` nameserver has no upstream until DNS arrives here.
@@ -40,6 +44,15 @@ object NetworkObserver {
     private var currentDnsList = listOf<String>()
     private var currentNetwork: Network? = null
     private var started = false
+    private val listeners = CopyOnWriteArraySet<() -> Unit>()
+
+    @Volatile
+    var physical: PhysicalNetwork? = null
+        private set
+
+    fun addListener(listener: () -> Unit) = listeners.add(listener)
+
+    fun removeListener(listener: () -> Unit) = listeners.remove(listener)
 
     private val request = NetworkRequest.Builder().apply {
         addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
@@ -75,7 +88,13 @@ object NetworkObserver {
         }
 
         override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-            networkInfos[network]?.dnsList = linkProperties.dnsServers
+            networkInfos[network]?.apply {
+                dnsList = linkProperties.dnsServers
+                // IPv4 only: IPv6 privacy addresses rotate on a network that has not changed.
+                addresses = linkProperties.linkAddresses
+                    .mapNotNull { it.address as? Inet4Address }
+                    .toSet()
+            }
             scheduleUpdateDns()
         }
     }
@@ -128,6 +147,11 @@ object NetworkObserver {
         if (dnsList != currentDnsList) {
             currentDnsList = dnsList
             Core.updateDns(dnsList)
+        }
+        val next = preferred?.let { PhysicalNetwork(it.key, it.value.addresses) }
+        if (next != physical) {
+            physical = next
+            listeners.forEach { it() }
         }
         val network = preferred?.key ?: return
         // Sockets protected onto the network we left stay bound to it; closing
