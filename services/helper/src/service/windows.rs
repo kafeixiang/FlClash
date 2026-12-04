@@ -451,3 +451,13 @@ fn service_status(
         process_id: None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registers_under_the_name_the_app_looks_for() {
+        assert_eq!(SERVICE_NAME, env!("HELPER_SERVICE_NAME"));
+    }
+}

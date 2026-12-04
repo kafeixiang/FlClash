@@ -349,6 +349,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn installs_and_listens_where_the_app_looks() {
+        assert_eq!(UNIT_PATH, env!("HELPER_UNIT_PATH"));
+        assert_eq!(SOCKET_PATH, env!("HELPER_SOCKET_PATH"));
+    }
+
+    #[test]
     fn a_core_socket_directory_is_the_owners_and_closed_to_others() {
         assert!(is_private_directory(true, 1000, 0o040_700, 1000));
         assert!(!is_private_directory(true, 1000, 0o040_755, 1000));
