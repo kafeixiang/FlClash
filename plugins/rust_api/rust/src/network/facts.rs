@@ -3,9 +3,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv6Addr};
 
-/// The address and prefix length a dial can leave by. A privacy address
-/// rotates inside a prefix that stays, so IPv6 counts by its prefix.
-pub fn routable(address: IpAddr, prefix: u8) -> Option<(IpAddr, u8)> {
+use crate::api::network::NetworkState;
+
+const IF_TYPE_PPP: u32 = 23;
+const IF_TYPE_IEEE80211: u32 = 71;
+const IF_TYPE_TUNNEL: u32 = 131;
+
+/// Only a temporary IPv6 address rotates, so only it counts by its prefix.
+pub fn routable(address: IpAddr, prefix: u8, temporary: bool) -> Option<(IpAddr, u8)> {
     match address {
         IpAddr::V4(v4) => (!v4.is_loopback() && !v4.is_link_local() && !v4.is_unspecified())
             .then_some((address, prefix)),
@@ -13,6 +18,9 @@ pub fn routable(address: IpAddr, prefix: u8) -> Option<(IpAddr, u8)> {
             let link_local = v6.segments()[0] & 0xffc0 == 0xfe80;
             if v6.is_loopback() || v6.is_unspecified() || link_local {
                 return None;
+            }
+            if !temporary {
+                return Some((address, prefix));
             }
             let host_bits = 128 - u32::from(prefix.min(128));
             let mask = u128::MAX.checked_shl(host_bits).unwrap_or(0);
@@ -26,12 +34,14 @@ pub struct DefaultRoute {
     pub interface: u64,
     pub next_hop: IpAddr,
     pub metric: u64,
+    pub connected: bool,
 }
 
-/// The interfaces and next hops traffic takes: the lowest metric of each family.
-pub fn effective(routes: impl IntoIterator<Item = DefaultRoute>) -> BTreeSet<(u64, IpAddr)> {
+pub fn effective<'a>(
+    routes: impl IntoIterator<Item = &'a DefaultRoute>,
+) -> BTreeSet<(u64, IpAddr)> {
     let mut best: BTreeMap<bool, (u64, BTreeSet<(u64, IpAddr)>)> = BTreeMap::new();
-    for route in routes {
+    for route in routes.into_iter().filter(|route| route.connected) {
         let (metric, taken) = best
             .entry(route.next_hop.is_ipv4())
             .or_insert_with(|| (route.metric, BTreeSet::new()));
@@ -44,6 +54,44 @@ pub fn effective(routes: impl IntoIterator<Item = DefaultRoute>) -> BTreeSet<(u6
         }
     }
     best.into_values().flat_map(|(_, taken)| taken).collect()
+}
+
+/// connectivity_plus's wifi and vpn: an up adapter holding a default route,
+/// as NLM connects it. wintun, the Core's TUN, is a virtual adapter: neither.
+pub fn transports(up: &[(u32, u64)], routes: &[DefaultRoute]) -> NetworkState {
+    let mut state = NetworkState {
+        wifi: false,
+        vpn: false,
+    };
+    for &(if_type, interface) in up {
+        if !routes.iter().any(|route| route.interface == interface) {
+            continue;
+        }
+        state.wifi |= if_type == IF_TYPE_IEEE80211;
+        state.vpn |= matches!(if_type, IF_TYPE_PPP | IF_TYPE_TUNNEL);
+    }
+    state
+}
+
+#[derive(PartialEq)]
+pub struct Reading {
+    pub state: NetworkState,
+    routes: BTreeSet<(u64, IpAddr)>,
+    addresses: BTreeSet<(u64, IpAddr, u8)>,
+}
+
+impl Reading {
+    pub fn new(
+        up: &[(u32, u64)],
+        routes: &[DefaultRoute],
+        addresses: BTreeSet<(u64, IpAddr, u8)>,
+    ) -> Self {
+        Self {
+            state: transports(up, routes),
+            routes: effective(routes),
+            addresses,
+        }
+    }
 }
 
 /// Keeps the last successful reading, and says whether this one differs from it.
@@ -61,7 +109,11 @@ mod tests {
     use super::*;
 
     fn reading(address: &str, prefix: u8) -> Option<(IpAddr, u8)> {
-        routable(address.parse().unwrap(), prefix)
+        routable(address.parse().unwrap(), prefix, false)
+    }
+
+    fn temporary(address: &str) -> Option<(IpAddr, u8)> {
+        routable(address.parse().unwrap(), 64, true)
     }
 
     fn route(interface: u64, next_hop: &str, metric: u64) -> DefaultRoute {
@@ -69,6 +121,7 @@ mod tests {
             interface,
             next_hop: next_hop.parse().unwrap(),
             metric,
+            connected: true,
         }
     }
 
@@ -80,44 +133,65 @@ mod tests {
     }
 
     #[test]
-    fn an_address_or_mask_change_differs_and_a_rotated_ipv6_host_does_not() {
+    fn an_address_or_mask_change_differs() {
         assert_ne!(reading("10.1.2.3", 24), reading("10.1.2.3", 16));
         assert_ne!(reading("10.1.2.3", 24), reading("10.1.2.4", 24));
-        assert_eq!(
-            reading("2001:db8:1::aaaa", 64),
-            reading("2001:db8:1::bbbb", 64)
-        );
-        assert_ne!(
-            reading("2001:db8:1::aaaa", 64),
-            reading("2001:db8:2::aaaa", 64)
-        );
+        assert_ne!(reading("2001:db8:1::10", 64), reading("2001:db8:1::20", 64));
+    }
+
+    #[test]
+    fn a_temporary_ipv6_address_counts_by_its_prefix() {
+        assert_eq!(temporary("2001:db8:1::aaaa"), temporary("2001:db8:1::bbbb"));
+        assert_ne!(temporary("2001:db8:1::aaaa"), temporary("2001:db8:2::aaaa"));
     }
 
     #[test]
     fn a_standby_route_does_not_count_until_it_takes_over() {
-        let before = effective([route(1, "10.0.0.1", 25), route(2, "10.1.0.1", 50)]);
+        let before = effective(&[route(1, "10.0.0.1", 25), route(2, "10.1.0.1", 50)]);
 
         assert_eq!(
-            effective([route(1, "10.0.0.1", 30), route(2, "10.1.0.1", 40)]),
+            effective(&[route(1, "10.0.0.1", 30), route(2, "10.1.0.1", 40)]),
             before
         );
-        assert_eq!(effective([route(1, "10.0.0.1", 25)]), before);
+        assert_eq!(effective(&[route(1, "10.0.0.1", 25)]), before);
         assert_ne!(
-            effective([route(1, "10.0.0.1", 60), route(2, "10.1.0.1", 50)]),
+            effective(&[route(1, "10.0.0.1", 60), route(2, "10.1.0.1", 50)]),
             before
         );
         assert_ne!(
-            effective([route(1, "10.0.0.254", 25), route(2, "10.1.0.1", 50)]),
+            effective(&[route(1, "10.0.0.254", 25), route(2, "10.1.0.1", 50)]),
             before
         );
-        assert_ne!(effective([route(2, "10.1.0.1", 50)]), before);
+        assert_ne!(effective(&[route(2, "10.1.0.1", 50)]), before);
     }
 
     #[test]
     fn each_address_family_has_its_own_effective_route() {
-        let routes = effective([route(1, "10.0.0.1", 25), route(2, "fe80::1", 500)]);
+        let routes = effective(&[route(1, "10.0.0.1", 25), route(2, "fe80::1", 500)]);
 
         assert_eq!(routes.len(), 2);
+    }
+
+    #[test]
+    fn a_standby_default_route_on_wifi_changes_what_is_published() {
+        let up = [(6, 1), (IF_TYPE_IEEE80211, 2)];
+        let read = |routes: &[DefaultRoute]| Reading::new(&up, routes, BTreeSet::new());
+        let wired = read(&[route(1, "10.0.0.1", 25)]);
+        let both = read(&[route(1, "10.0.0.1", 25), route(2, "10.1.0.1", 50)]);
+
+        assert!(wired != both);
+        assert!(!wired.state.wifi && both.state.wifi);
+    }
+
+    #[test]
+    fn a_disconnected_interface_keeps_its_transport_but_carries_nothing() {
+        let unplugged = DefaultRoute {
+            connected: false,
+            ..route(1, "10.0.0.1", 25)
+        };
+
+        assert!(transports(&[(IF_TYPE_IEEE80211, 1)], std::slice::from_ref(&unplugged)).wifi);
+        assert!(effective(&[unplugged]).is_empty());
     }
 
     #[test]

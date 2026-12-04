@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::c_void;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::ptr::{null, null_mut};
@@ -15,53 +15,17 @@ use windows_sys::Win32::NetworkManagement::IpHelper::{
     MIB_UNICASTIPADDRESS_TABLE,
 };
 use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
-use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR_INET};
+use windows_sys::Win32::Networking::WinSock::{
+    IpSuffixOriginRandom, AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR_INET,
+};
 
-use super::facts::{effective, moved, routable, DefaultRoute};
+use super::facts::{moved, routable, transports, DefaultRoute, Reading};
 use super::Notifier;
 use crate::api::network::NetworkState;
 
-const IF_TYPE_PPP: u32 = 23;
-const IF_TYPE_IEEE80211: u32 = 71;
-const IF_TYPE_TUNNEL: u32 = 131;
-
-/// An adapter counts once it is up and holds a default route, which is what
-/// puts it in a connected network for NLM. Wi-Fi and the tunnel and PPP
-/// types are the ones connectivity_plus reported as wifi and vpn; wintun,
-/// the Core's TUN, is a virtual adapter and neither.
 pub fn state() -> Option<NetworkState> {
-    let routed = default_route_interfaces()?;
-    let mut state = NetworkState {
-        wifi: false,
-        vpn: false,
-    };
-    for (if_type, luid) in up_adapters()? {
-        if !routed.contains(&luid) {
-            continue;
-        }
-        state.wifi |= if_type == IF_TYPE_IEEE80211;
-        state.vpn |= matches!(if_type, IF_TYPE_PPP | IF_TYPE_TUNNEL);
-    }
-    Some(state)
-}
-
-fn default_route_interfaces() -> Option<HashSet<u64>> {
-    let mut table: *mut MIB_IPFORWARD_TABLE2 = null_mut();
-    // SAFETY: the table is read within its entry count and freed once.
-    unsafe {
-        if GetIpForwardTable2(AF_UNSPEC, &mut table) != ERROR_SUCCESS {
-            return None;
-        }
-        let rows =
-            std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize);
-        let interfaces = rows
-            .iter()
-            .filter(|row| row.DestinationPrefix.PrefixLength == 0)
-            .map(|row| row.InterfaceLuid.Value)
-            .collect();
-        FreeMibTable(table.cast());
-        Some(interfaces)
-    }
+    let routes = default_routes(&connected_interfaces()?)?;
+    Some(transports(&up_adapters()?, &routes))
 }
 
 fn up_adapters() -> Option<Vec<(u32, u64)>> {
@@ -98,14 +62,7 @@ fn up_adapters() -> Option<Vec<(u32, u64)>> {
     None
 }
 
-/// A pulled cable leaves the adapter's address and route in place and only clears `Connected`.
-#[derive(PartialEq)]
-struct Snapshot {
-    routes: BTreeSet<(u64, IpAddr)>,
-    addresses: BTreeSet<(u64, IpAddr, u8)>,
-}
-
-static KNOWN: Mutex<Option<Snapshot>> = Mutex::new(None);
+static KNOWN: Mutex<Option<Reading>> = Mutex::new(None);
 
 fn ip_of(address: &SOCKADDR_INET) -> Option<IpAddr> {
     unsafe {
@@ -120,6 +77,7 @@ fn ip_of(address: &SOCKADDR_INET) -> Option<IpAddr> {
     }
 }
 
+/// A pulled cable leaves the adapter's address and route in place and only clears `Connected`.
 fn connected_interfaces() -> Option<HashMap<(u64, u16), u32>> {
     let mut table: *mut MIB_IPINTERFACE_TABLE = null_mut();
     unsafe {
@@ -151,11 +109,12 @@ fn default_routes(connected: &HashMap<(u64, u16), u32>) -> Option<Vec<DefaultRou
             .filter(|row| row.DestinationPrefix.PrefixLength == 0)
             .filter_map(|row| {
                 let interface = row.InterfaceLuid.Value;
-                let metric = connected.get(&(interface, row.NextHop.si_family))?;
+                let metric = connected.get(&(interface, row.NextHop.si_family));
                 Some(DefaultRoute {
                     interface,
                     next_hop: ip_of(&row.NextHop)?,
-                    metric: u64::from(row.Metric) + u64::from(*metric),
+                    metric: u64::from(row.Metric) + u64::from(metric.copied().unwrap_or(0)),
+                    connected: metric.is_some(),
                 })
             })
             .collect();
@@ -177,7 +136,9 @@ fn addresses(connected: &HashMap<(u64, u16), u32>) -> Option<BTreeSet<(u64, IpAd
             .filter_map(|row| {
                 let interface = row.InterfaceLuid.Value;
                 connected.get(&(interface, row.Address.si_family))?;
-                let (address, prefix) = routable(ip_of(&row.Address)?, row.OnLinkPrefixLength)?;
+                let temporary = row.SuffixOrigin == IpSuffixOriginRandom;
+                let (address, prefix) =
+                    routable(ip_of(&row.Address)?, row.OnLinkPrefixLength, temporary)?;
                 Some((interface, address, prefix))
             })
             .collect();
@@ -186,19 +147,20 @@ fn addresses(connected: &HashMap<(u64, u16), u32>) -> Option<BTreeSet<(u64, IpAd
     }
 }
 
-fn snapshot() -> Option<Snapshot> {
+fn read() -> Option<Reading> {
     let connected = connected_interfaces()?;
-    Some(Snapshot {
-        routes: effective(default_routes(&connected)?),
-        addresses: addresses(&connected)?,
-    })
+    Some(Reading::new(
+        &up_adapters()?,
+        &default_routes(&connected)?,
+        addresses(&connected)?,
+    ))
 }
 
 /// Read under the lock, so callbacks on different threads cannot store an older reading last.
 fn refresh() -> bool {
     KNOWN
         .lock()
-        .is_ok_and(|mut known| moved(&mut known, snapshot()))
+        .is_ok_and(|mut known| moved(&mut known, read()))
 }
 
 unsafe fn notify_if_moved(context: *const c_void) {

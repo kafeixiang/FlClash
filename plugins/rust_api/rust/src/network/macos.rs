@@ -122,7 +122,9 @@ fn dialable(entries: impl IntoIterator<Item = (String, u32, IpAddr, u8)>) -> Add
         .into_iter()
         .filter(|(_, flags, _, _)| flags & libc::IFF_UP as u32 != 0)
         .filter_map(|(name, _, address, prefix)| {
-            routable(address, prefix).map(|(address, prefix)| (name, address, prefix))
+            // getifaddrs does not say which addresses are temporary, so each
+            // counts in full and a privacy rotation is reported.
+            routable(address, prefix, false).map(|(address, prefix)| (name, address, prefix))
         })
         .collect()
 }
