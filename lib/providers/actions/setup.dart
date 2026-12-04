@@ -158,7 +158,10 @@ class SetupAction extends _$SetupAction with _SetupTunAuthorization {
     _runtime.restoreStartTime(startTime);
     _confirmedStart = running ? startTime : null;
     if (running) {
-      globalState.lastConfigMd5 = mark?.md5;
+      globalState.appliedConfig = switch (mark?.md5) {
+        final md5? => AppliedRunning(md5),
+        null => const AppliedUnknown(),
+      };
       await _run(_RunKind.resume);
     } else if (ref.read(appSettingProvider).autoRun) {
       await setRunning(true, initialize: true);

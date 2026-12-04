@@ -1686,8 +1686,8 @@ void main() {
 
     test('takes over a run the service already has without pushing the config '
         'it runs again, which would make url-test groups re-pick', () async {
-      final lastConfigMd5 = globalState.lastConfigMd5;
-      addTearDown(() => globalState.lastConfigMd5 = lastConfigMd5);
+      final appliedConfig = globalState.appliedConfig;
+      addTearDown(() => globalState.appliedConfig = appliedConfig);
       await mockPreferences({appliedConfigMd5Key: 'running'});
       action.serviceStart = DateTime.now().subtract(const Duration(minutes: 1));
 
@@ -2233,13 +2233,13 @@ void main() {
 
   group('_setupConfig via the real SetupAction', () {
     late Directory tempDir;
-    late String? originalLastConfigMd5;
+    late AppliedConfig originalAppliedConfig;
 
     setUpAll(() async {
       tempDir = Directory.systemTemp.createTempSync('setup_action_test');
       await useAppPaths(tempDir);
       loadAppLocalizations(const Locale('en'));
-      originalLastConfigMd5 = globalState.lastConfigMd5;
+      originalAppliedConfig = globalState.appliedConfig;
       globalState.packageInfo = PackageInfo(
         appName: 'FlClash',
         packageName: 'com.follow.clash',
@@ -2255,7 +2255,7 @@ void main() {
     });
 
     tearDown(() {
-      globalState.lastConfigMd5 = originalLastConfigMd5;
+      globalState.appliedConfig = originalAppliedConfig;
     });
 
     // profileId: null routes getProfile/setupState around the database and
@@ -2677,6 +2677,48 @@ void main() {
       expect(sync.rejected, isTrue);
       expect(sync.profileId, isNull);
       expect(sync.resync(), isNull);
+      expect(
+        await preferences.getAppliedConfigMark(),
+        const AppliedConfigMark.emptyFallback(),
+      );
+    });
+
+    test('an empty config the Core took while preloadInvoke fails marks the '
+        'fallback but records nothing as applied', () async {
+      await mockPreferences();
+      addTearDown(() => mockPreferences());
+      final profile = Profile.normal(label: 'broken');
+      final mocks = coreMocks();
+      when(
+        () => mocks.api.inspectProfile(any()),
+      ).thenThrow(Exception('broken yaml'));
+      when(() => _applied(mocks.api)).thenAnswer((_) async => const []);
+      final scoped = ProviderContainer(
+        overrides: [
+          profilesProvider.overrideWith(() => TestProfiles([profile])),
+          currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+          setupStateProvider.overrideWith(
+            (_, profileId) =>
+                nullProfileSetupState.copyWith(profileId: profileId),
+          ),
+          coreHandlerProvider.overrideWithValue(mocks.controller),
+          setupActionProvider.overrideWith(SetupAction.new),
+        ],
+      );
+      addTearDown(scoped.dispose);
+
+      await expectLater(
+        scoped
+            .read(setupActionProvider.notifier)
+            .applyProfile(
+              force: true,
+              preloadInvoke: () async => throw StateError('vpn refused'),
+            ),
+        throwsStateError,
+      );
+
+      expect(globalState.lastConfigCounts, isNull);
+      expect(globalState.lastConfigMd5, isNull);
       expect(
         await preferences.getAppliedConfigMark(),
         const AppliedConfigMark.emptyFallback(),
@@ -3191,7 +3233,7 @@ void main() {
       await setupAction.applyProfile(force: true);
       final counts = globalState.lastConfigCounts;
       expect(counts, isNotNull);
-      globalState.lastConfigCounts = null;
+      globalState.appliedConfig = AppliedRunning(globalState.lastConfigMd5!);
 
       var listenersOpened = false;
       final applied = await setupAction.applyProfile(
@@ -3337,7 +3379,7 @@ void main() {
       );
       addTearDown(scoped.dispose);
       final setupAction = scoped.read(setupActionProvider.notifier);
-      addTearDown(() => globalState.lastConfigCounts = null);
+      addTearDown(() => globalState.appliedConfig = const AppliedUnknown());
 
       expect(await setupAction.applyProfile(force: true), isTrue);
 

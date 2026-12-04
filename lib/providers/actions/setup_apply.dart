@@ -42,13 +42,6 @@ final class _Refused extends _Admission {
   const _Refused(this.result);
 }
 
-typedef _SetupInputs = (
-  SetupState,
-  PatchClashConfig,
-  NetworkProps,
-  SetupParams,
-);
-
 typedef _BuildProfileFn =
     Future<BuiltProfile> Function({
       required SetupState setupState,
@@ -77,7 +70,6 @@ class _SetupConfigApplier {
   final _BuildProfileFn _buildProfile;
   final Profile? Function() _recoverMissing;
 
-  _SetupInputs? _appliedInputs;
   var lastPushDuration = Duration.zero;
 
   Ref get _ref => _readRef();
@@ -117,7 +109,10 @@ class _SetupConfigApplier {
   }
 
   Future<bool> inputsApplied() async {
-    final applied = _appliedInputs;
+    final applied = switch (globalState.appliedConfig) {
+      AppliedRunning(:final built?) => built.inputs,
+      _ => null,
+    };
     if (applied == null) {
       return false;
     }
@@ -243,7 +238,7 @@ class _SetupConfigApplier {
       outcome = ApplyOutcome.rejected;
       await _loadConfigWarnings();
       _ref.invalidate(activeRulesProvider);
-      globalState.lastConfigCounts = configCountsOf(const {});
+      globalState.appliedConfig = const AppliedFallback();
       await globalState.safeRun(() => onUpdated?.call());
       throw MessageException(error.message);
     } finally {
@@ -263,21 +258,15 @@ class _SetupConfigApplier {
     }
   }
 
-  Future<void> _recordApplied({
-    required BuiltProfile? realProfile,
-    required _SetupInputs? inputs,
+  Future<void> _recordApplied(
+    AppliedConfig applied, {
     required FutureOr Function()? onUpdated,
   }) async {
     await _loadConfigWarnings();
-    globalState.lastConfigMd5 = realProfile?.md5;
+    globalState.appliedConfig = applied;
     _ref.invalidate(activeRulesProvider);
-    globalState.lastConfigCounts =
-        realProfile?.counts ?? configCountsOf(const {});
-    _appliedInputs = inputs;
-    if (realProfile != null) {
-      await preferences.saveAppliedConfigMark(
-        AppliedConfigMark.valid(realProfile.md5),
-      );
+    if (applied case AppliedRunning(:final md5)) {
+      await preferences.saveAppliedConfigMark(AppliedConfigMark.valid(md5));
     }
     await onUpdated?.call();
   }
@@ -312,20 +301,17 @@ class _SetupConfigApplier {
     }, title: 'build profile');
     final profileFailed = realProfile == null;
     final setupParams = _setupParams.copyWith(base: realProfile?.base);
-    final inputs = switch (setupState) {
-      final state? when !profileFailed => (
-        state,
-        realPatchConfig,
-        networkSetting,
-        _appliedParams,
-      ),
-      _ => null,
+    final AppliedConfig onceApplied = switch ((setupState, realProfile)) {
+      (final state?, final built?) => AppliedRunning(built.md5, (
+        counts: built.counts,
+        inputs: (state, realPatchConfig, networkSetting, _appliedParams),
+      )),
+      _ => const AppliedFallback(),
     };
-    if (realProfile != null &&
-        realProfile.md5 == globalState.lastConfigMd5 &&
-        !force) {
-      _appliedInputs = inputs;
-      globalState.lastConfigCounts = realProfile.counts;
+    if (onceApplied case AppliedRunning(
+      :final md5,
+    ) when md5 == globalState.lastConfigMd5 && !force) {
+      globalState.appliedConfig = onceApplied;
       await preloadInvoke?.call();
       await _loadConfigWarnings();
       await _patchHostSettings(realPatchConfig, session);
@@ -333,9 +319,7 @@ class _SetupConfigApplier {
     }
     // Go answers a config it rejects by running its built-in default, which
     // has no proxies, so until this push succeeds no applied config is known.
-    _appliedInputs = null;
-    globalState.lastConfigMd5 = null;
-    globalState.lastConfigCounts = null;
+    globalState.appliedConfig = const AppliedUnknown();
     await preferences.saveAppliedConfigMark(const AppliedConfigMark.none());
     if (system.isAndroid) {
       await _ref.read(vpnOptionsProvider.future);
@@ -362,11 +346,7 @@ class _SetupConfigApplier {
           }
           rethrow;
         }
-        await _recordApplied(
-          realProfile: realProfile,
-          inputs: inputs,
-          onUpdated: onUpdated,
-        );
+        await _recordApplied(onceApplied, onUpdated: onUpdated);
       },
       silence: true,
       tag: !silence ? LoadingTag.proxies : null,
