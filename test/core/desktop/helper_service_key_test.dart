@@ -28,17 +28,27 @@ void main() {
   });
 
   test('every delivery step names the Helper executable the app starts', () {
+    const exe = '$appHelperService.exe';
+    const artifacts = r'${CORE_ARTIFACTS_DIR}';
     expect(_yaml('build_config.yaml')['helper_name'], appHelperService);
-    for (final MapEntry(key: path, value: mentions) in const {
-      'windows/CMakeLists.txt': 4,
-      'linux/CMakeLists.txt': 1,
-      'windows/packaging/exe/inno_setup.iss': 2,
+    // Each fragment ends where the name does, so a longer file name fails too.
+    for (final MapEntry(key: path, value: arguments) in const {
+      'windows/CMakeLists.txt': [
+        'set(helper_src \\"$artifacts/$exe\\")',
+        'set(helper_dst \\"\${INSTALL_BUNDLE_LIB_DIR}/$exe\\")',
+        'Get-Process -Name $appHelperService -ErrorAction',
+        '"$artifacts/$exe"',
+      ],
+      'linux/CMakeLists.txt': ['"$artifacts/$appHelperService"'],
+      'windows/packaging/exe/inno_setup.iss': [
+        '-Name FlClash,FlClashCore,$appHelperService -ErrorAction',
+        "ExpandConstant('{app}\\\\$exe')",
+      ],
     }.entries) {
-      expect(
-        appHelperService.allMatches(File(path).readAsStringSync()).length,
-        mentions,
-        reason: path,
-      );
+      final script = File(path).readAsStringSync();
+      for (final argument in arguments) {
+        expect(script, contains(argument), reason: path);
+      }
     }
   });
 

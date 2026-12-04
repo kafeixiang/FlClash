@@ -284,7 +284,8 @@ cargo test --manifest-path services/helper/Cargo.toml
 cargo test --manifest-path services/helper/Cargo.toml --features windows-service
 ```
 
-The last command requires Windows for meaningful service coverage. Native Android lifecycle edits should at minimum
+The last command requires Windows for meaningful service coverage. CI adds `-- --include-ignored` for the test that
+publishes the Helper's port under `HKLM`; run that only elevated and where no installed Helper matters. Native Android lifecycle edits should at minimum
 compile the modules they touch, with the JDK 17 that CI installs. On macOS the Homebrew `openjdk@17` keg is not
 registered with `java_home`, so export it by prefix:
 

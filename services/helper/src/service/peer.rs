@@ -288,6 +288,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows_sys::Win32::System::Registry::{RegGetValueW, RRF_RT_REG_DWORD};
 
     fn v4(address: SocketAddr) -> SocketAddrV4 {
         match address {
@@ -310,6 +311,38 @@ mod tests {
             client_pid(&connections, client, server),
             Some(std::process::id())
         );
+    }
+
+    fn port_the_app_reads() -> Option<u32> {
+        let key = wide(env!("HELPER_PORT_KEY"));
+        let value = wide(env!("HELPER_PORT_VALUE"));
+        let mut port = 0u32;
+        let mut size = size_of::<u32>() as u32;
+        // SAFETY: the names are NUL-terminated and the out pointers outlive the call.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                key.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_DWORD,
+                null_mut(),
+                (&mut port as *mut u32).cast(),
+                &mut size,
+            )
+        };
+        (status == ERROR_SUCCESS).then_some(port)
+    }
+
+    #[test]
+    #[ignore = "writes HKLM, where an installed Helper publishes: needs an elevated, disposable machine"]
+    fn publishes_the_port_under_the_names_the_app_reads() {
+        assert_eq!(port_the_app_reads(), None, "a Helper is already publishing");
+
+        let published = PublishedPort::publish(40000).unwrap();
+        assert_eq!(port_the_app_reads(), Some(40000));
+
+        drop(published);
+        assert_eq!(port_the_app_reads(), None);
     }
 
     #[test]
