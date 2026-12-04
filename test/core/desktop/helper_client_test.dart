@@ -124,7 +124,7 @@ void main() {
     expect(receiveTimeout, greaterThan(const Duration(milliseconds: 4500)));
   });
 
-  test('matching stop parses a confirmed response', () async {
+  test('stop accepts a matching confirmed response', () async {
     final adapter = _ResponseAdapter((options) {
       expect(options.path, endsWith('/stop'));
       expect(options.data, {'sessionId': _sessionId});
@@ -132,11 +132,7 @@ void main() {
     });
     final client = _client(adapter);
 
-    final response = await client.stop(_sessionId);
-
-    expect(response.sessionId, _sessionId);
-    expect(response.stopped, isTrue);
-    expect(response.reason, isNull);
+    await expectLater(client.stop(_sessionId), completes);
   });
 
   test('stop rejects an unknown unconfirmed reason', () async {

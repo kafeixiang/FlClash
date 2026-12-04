@@ -21,18 +21,6 @@ final class HelperStartResponse {
   const HelperStartResponse({required this.sessionId, required this.pid});
 }
 
-final class HelperStopResponse {
-  final String sessionId;
-  final bool stopped;
-  final String? reason;
-
-  const HelperStopResponse({
-    required this.sessionId,
-    required this.stopped,
-    this.reason,
-  });
-}
-
 enum HelperTransportOutcome { uncertain, notSent, refused }
 
 final class HelperException implements Exception {
@@ -325,7 +313,7 @@ final class HelperClient {
     }
   }
 
-  Future<HelperStopResponse> stop(String sessionId) async {
+  Future<void> stop(String sessionId) async {
     _validateSessionId(sessionId);
     try {
       final response = await _dio.post<Object?>(
@@ -337,7 +325,7 @@ final class HelperClient {
           receiveTimeout: stopTimeout,
         ),
       );
-      return _parseStopResponse(response, sessionId);
+      _validateStopResponse(response, sessionId);
     } on HelperException {
       rethrow;
     } on DioException catch (error) {
@@ -362,10 +350,7 @@ final class HelperClient {
     }
   }
 
-  HelperStopResponse _parseStopResponse(
-    Response<Object?> response,
-    String sessionId,
-  ) {
+  void _validateStopResponse(Response<Object?> response, String sessionId) {
     final data = _responseMap(response, operation: 'stop');
     final returnedSession = data['sessionId'];
     final stopped = data['stopped'];
@@ -379,11 +364,6 @@ final class HelperClient {
         message: 'Helper returned an invalid stop response',
       );
     }
-    return HelperStopResponse(
-      sessionId: returnedSession as String,
-      stopped: stopped,
-      reason: reason as String?,
-    );
   }
 
   Map<String, Object?> _responseMap(

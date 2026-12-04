@@ -189,15 +189,12 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
         _settle(latest);
       }
     } catch (error, stackTrace) {
+      // A start wraps its own errors, so anything else comes from teardown.
       final failure = error is DesktopCoreFailure
           ? error
           : _failure(
               code: 'lifecycle_error',
-              phase: switch (_core) {
-                _Absent() => DesktopCorePhase.idle,
-                _Live() => DesktopCorePhase.running,
-                _Leftover() => DesktopCorePhase.stopping,
-              },
+              phase: DesktopCorePhase.stopping,
               revision: intent.revision,
               cause: error,
               stackTrace: stackTrace,
@@ -241,9 +238,9 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
   }
 
   Future<void> _start(int revision) async {
-    final sessionId = sessionIdFactory();
     CoreProcessLease? lease;
     try {
+      final sessionId = sessionIdFactory();
       final launchEpoch = _revision;
       final demand = helperDemand();
       final launcher = await launcherResolver.resolve(helperDemand: demand);

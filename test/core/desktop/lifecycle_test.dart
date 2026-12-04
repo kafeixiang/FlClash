@@ -137,6 +137,59 @@ void main() {
     await _closeRunning(lifecycle, transport, helper.lease, 2);
   });
 
+  test('a restarted start whose Core will not exit fails each command at its '
+      'own revision', () async {
+    final transport = FakeDesktopCoreTransport();
+    final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+    launcher.lease.stopResult = const CoreProcessStopResult(
+      exitConfirmed: false,
+    );
+    final lifecycle = _createLifecycle(
+      transport: transport,
+      resolver: MutableLauncherResolver(launcher),
+    );
+
+    final start = lifecycle.start();
+    transport.ready();
+    await launcher.started;
+    final restart = lifecycle.restart();
+    final startFailed = expectLater(start, throwsA(_failedAt(1)));
+    final restartFailed = expectLater(restart, throwsA(_failedAt(2)));
+    transport.connect(pid: 42, generation: 1);
+
+    await startFailed;
+    await restartFailed;
+    expect(launcher.lease.stopCount, 2);
+    await lifecycle.close();
+  });
+
+  test('a listener that cannot be rebuilt after a stop fails while '
+      'stopping', () async {
+    final transport = FakeDesktopCoreTransport();
+    final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+    final lifecycle = _createLifecycle(
+      transport: transport,
+      resolver: MutableLauncherResolver(launcher),
+    );
+    await _startConnected(lifecycle, transport, launcher, pid: 42);
+    transport.resetError = StateError('reset failed');
+
+    await expectLater(
+      lifecycle.restart(),
+      throwsA(
+        isA<DesktopCoreFailure>()
+            .having((failure) => failure.code, 'code', 'lifecycle_error')
+            .having(
+              (failure) => failure.phase,
+              'phase',
+              DesktopCorePhase.stopping,
+            ),
+      ),
+    );
+    expect(launcher.startCount, 1);
+    await lifecycle.close();
+  });
+
   test('a start after a bind that never returned binds again', () async {
     final transport = FakeDesktopCoreTransport()..hangOpen = true;
     final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
@@ -1503,6 +1556,12 @@ final class _CallbackAdapter implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+Matcher _failedAt(int revision) {
+  return isA<DesktopCoreFailure>()
+      .having((error) => error.code, 'code', 'process_exit_unconfirmed')
+      .having((error) => error.revision, 'revision', revision);
 }
 
 Matcher _hasCode(String code) {
