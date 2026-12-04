@@ -707,7 +707,11 @@ class _LiveStatusDeckState extends ConsumerState<LiveStatusDeck>
         delegate: _CardSlot(widget.placement),
         child: LandOnArrival(
           front: front,
-          content: status,
+          content: (
+            status,
+            status.key == _askKey,
+            _asking.status.isForwardOrCompleted,
+          ),
           onArrival: _scheduleLanding,
           child: ExcludeFocus(
             excluding: _remote && !front,

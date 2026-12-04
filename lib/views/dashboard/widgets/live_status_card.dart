@@ -131,7 +131,8 @@ class LiveStatusDeckCard extends ConsumerWidget {
     Widget? question, {
     required bool remote,
   }) {
-    if (question == null || asked == 0) return rest;
+    // A remote lands on the question in the frame it is asked, before any fade.
+    if (question == null || asked == 0 && !(remote && confirming)) return rest;
     return Stack(
       children: [
         ExcludeFocus(

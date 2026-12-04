@@ -330,6 +330,28 @@ void main() {
       expect(focused(tester, find.text('Open')), isTrue);
     });
 
+    testWidgets('lands on the question past a card with no control', (
+      tester,
+    ) async {
+      await openDeck(tester, const [
+        CoreLiveStatus(CoreStatus.connecting),
+        UpdateStatus(UpdateDownloading('v0.9.4', received: 25, total: 100)),
+      ]);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+
+      await press(tester, LogicalKeyboardKey.select);
+      expect(focused(tester, front('Cancel')), isTrue);
+      expect(find.text('Stop').hitTestable(), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(focused(tester, front('Cancel')), isTrue);
+      await settle(tester);
+      expect(find.text('Stop').hitTestable(), findsNothing);
+      expect(focused(tester, front('Cancel')), isTrue);
+    });
+
     testWidgets('keeps the arrows when the control leaves', (tester) async {
       container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
       container.read(updateDownloadStateProvider.notifier).value =
