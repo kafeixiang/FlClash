@@ -2387,12 +2387,13 @@ older Helper must be reinstalled) uses 32-character lowercase-hex session owners
   requested SHA matches.
 - `POST /start` rejects unknown JSON fields and validates `{address, sessionId}` and, on Linux, the socket owner, which
   leaves a running Core alone. Each independent launch attempt uses a fresh `sessionId`. Under the one manager lock it
-  releases any previously managed Core, verifies the Core binary and spawns it. A Core whose exit cannot be confirmed —
-  the old one, or a new one the Helper could not confine or hand its session — stays the managed Core, and `/start`
-  returns `coreStopFailed` rather than spawn a second one. Once the Core is confined, the Helper passes `sessionId` to
-  it as one line on its standard input, then closes it; it is the Core's IPC token and appears in no argument list,
-  environment, or log. On Windows, `/start` also sets `CONCORD_HOME_OWNER_SID` in the Core's environment to the
-  service's registered owner SID so the elevated Core can verify home-directory ownership.
+  releases any previously managed Core, verifies the Core binary and spawns it. If the Helper cannot confine the new
+  Core or hand it its session, that `/start` answers HTTP 500 `internalError`, even when retiring the child fails too. A
+  Core whose exit cannot be confirmed stays the managed Core: a later `/start` releases it first and, while its exit
+  stays unconfirmed, answers HTTP 500 `coreStopFailed` without verifying or spawning. Once the Core is confined, the
+  Helper passes `sessionId` to it as one line on its standard input, then closes it; it is the Core's IPC token and
+  appears in no argument list, environment, or log. On Windows, `/start` also sets `CONCORD_HOME_OWNER_SID` in the
+  Core's environment to the service's registered owner SID so the elevated Core can verify home-directory ownership.
 - `POST /stop` validates `{sessionId}` and only acts on the matching session; another one is HTTP 409
   `sessionMismatch`, and an empty slot is `notRunning`. When `/start` fails for any reason, `HelperLauncher` sends one
   best-effort `/stop` and rethrows the failure. The app keeps no record of that session, so only the Helper's slot keeps
