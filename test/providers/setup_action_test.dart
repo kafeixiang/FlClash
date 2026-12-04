@@ -4720,6 +4720,10 @@ void main() {
           when(() => _applied(api)).thenAnswer((_) async => const []);
           when(() => api.resetTraffic()).thenAnswer((_) async {});
           scoped.read(initProvider.notifier).value = true;
+          // A start reads these before sending, and has to be sent while the
+          // Core still refuses.
+          scoped.listen(vpnOptionsProvider, (_, _) {});
+          await scoped.read(vpnOptionsProvider.future);
           if (!running) {
             expect(await setupAction.setRunning(true), isTrue);
           }
@@ -4742,6 +4746,7 @@ void main() {
               .setRunning(running)
               .then<Object>((done) => done, onError: (Object error) => error);
           await pumpEventQueue();
+          expect(setupAction.coreRunningCalls, [true, if (!running) false]);
           setupAction.refusal = null;
           gate.complete();
           await restart;
