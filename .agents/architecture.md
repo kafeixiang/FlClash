@@ -270,10 +270,11 @@ callers must not try to reuse a closed platform implementation.
 - `SetupAction.restartCore()`, which `CoreAction.restartCore()` forwards to, coalesces overlapping callers behind one
   worker and one `CoreRestart`; every caller waits for its final result. `CoreAction` takes part only to replace the
   Core (`_relaunch`) and to show a restart that threw as stopped (`_markStopped`). What is pending is one step:
-  nothing, a reapply, or a fresh session asked for at a lifecycle revision; a fresh session outranks a reapply, and of
-  two the later ask stands, so a stop or close issued since supersedes it. After the lifecycle restart, the worker
-  reapplies running state or the profile, rereading `isStartProvider` on every pass, until nothing is pending, so the
-  newest start intent wins.
+  nothing, a reapply, or a fresh session; a fresh session outranks a reapply. The lifecycle revision a grant's session
+  must have been launched after is kept in `TunGrant.freshAfter`, not in the step. A stop or close issued while the
+  lifecycle restart runs supersedes it, which ends the worker. Otherwise it reapplies running state or the profile,
+  rereading `wantsRunning` on every pass (the start state, or a run lost with its Core and due to resume) until nothing
+  is pending, so the newest start intent wins.
 - A grant is claimed in the step that publishes it (`requestAdmin`'s `onGrant`). One the committed session cannot use
   asks the running restart, or a new one, for a fresh session there and then, and the apply or patch returns
   `_FreshSessionNeeded`, which a caller out of the setup queue waits on and the restart's own apply leaves to the
