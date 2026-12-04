@@ -280,13 +280,30 @@ class _SetupConfigApplier {
   }) async {
     final profile = await _refreshCurrentProfile();
     commonPrint.log('setup ===> ${profile?.realLabel}');
-    final DesktopCoreSession? session;
     switch (await _admit(restart)) {
       case _Refused(:final result):
         return result;
-      case _Admitted(session: final admitted):
-        session = admitted;
+      case _Admitted(:final session):
+        return _applyAdmitted(
+          session,
+          profile: profile,
+          force: force,
+          silence: silence,
+          preloadInvoke: preloadInvoke,
+          onUpdated: onUpdated,
+        );
     }
+  }
+
+  // `session` stays a parameter for the AOT compiler: .agents/flutter-upgrade.md.
+  Future<SetupResult> _applyAdmitted(
+    DesktopCoreSession? session, {
+    required Profile? profile,
+    required bool force,
+    required bool silence,
+    required Future<void> Function()? preloadInvoke,
+    required FutureOr Function()? onUpdated,
+  }) async {
     final pushWatch = Stopwatch()..start();
     final realPatchConfig = effectivePatchConfig(
       _ref.read(patchClashConfigProvider),
