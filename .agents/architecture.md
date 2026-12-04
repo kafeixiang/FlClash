@@ -466,8 +466,9 @@ Quick Settings, notification, revoke, and Always-on VPN paths converge on the sa
   a later start never waits on an earlier dialog and an older request never takes a newer one's wait. A start
   registers its wait only while its request is current.
   The main thread shows nothing for a request already withdrawn, and asks `VpnService.prepare` once: granted, shown,
-  or no activity to show it. `VpnConsent` keeps one system dialog at a time: a request while it shows waits on it, and
-  its answer goes to the newest request. A proxy run asks for no consent.
+  or no activity to show it. `VpnConsent` keeps one system dialog at a time, and its answer is only for the request
+  that opened it: a request made while it shows waits for it to close and then asks `VpnService.prepare` itself. A
+  proxy run asks for no consent.
 - `ServiceBroadcastReceiver` uses `goAsync()` and an atomic one-shot completion. Normal completion or a nine-second
   watchdog calls `PendingResult.finish()` exactly once; the watchdog releases Android's broadcast lease and does not
   cancel or redefine the underlying lifecycle intent.

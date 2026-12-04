@@ -8,15 +8,19 @@ internal enum class VpnPreparation {
     UNAVAILABLE,
 }
 
-/** One system VPN consent dialog at a time, answered to the newest live request; main thread only. */
+/**
+ * One system VPN consent dialog at a time; its answer is for the request that opened it, and the
+ * newest request that arrived meanwhile then asks the system itself. Main thread only.
+ */
 internal class VpnConsent(private val prepare: () -> VpnPreparation) {
     /** The request the dialog on screen answers; a withdrawn one still stands for that dialog. */
     private var asked: VpnConsentRequest? = null
+    private var waiting: VpnConsentRequest? = null
 
     fun request(request: VpnConsentRequest) {
         if (!request.isLive) return
         if (asked != null) {
-            asked = request
+            waiting = request
             return
         }
         when (prepare()) {
@@ -26,13 +30,18 @@ internal class VpnConsent(private val prepare: () -> VpnPreparation) {
         }
     }
 
-    fun onResult(granted: Boolean) = answer(granted)
-
-    fun cancelAll() = answer(false)
-
-    private fun answer(granted: Boolean) {
-        val request = asked ?: return
+    fun onResult(granted: Boolean) {
+        val answered = asked ?: return
         asked = null
-        request.settle(granted)
+        answered.settle(granted)
+        waiting?.also { waiting = null }?.let(::request)
+    }
+
+    // The activity is going away, so nothing can be asked again.
+    fun cancelAll() {
+        val abandoned = listOfNotNull(asked, waiting)
+        asked = null
+        waiting = null
+        abandoned.forEach { it.settle(false) }
     }
 }

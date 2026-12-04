@@ -30,18 +30,52 @@ class VpnConsentTest {
     }
 
     @Test
-    fun `a request after a withdrawn one waits on the dialog already shown`() {
+    fun `a denial of the dialog is not the answer of the request that waited for it`() {
         val first = Answers()
         val second = Answers()
 
         consent.request(first.request)
         first.request.settle(false)
         consent.request(second.request)
+        assertEquals(1, prepares)
+        consent.onResult(false)
+
+        assertEquals(2, prepares)
+        assertEquals(emptyList<Boolean>(), second.list)
+
         consent.onResult(true)
 
-        assertEquals(1, prepares)
         assertEquals(listOf(false), first.list)
         assertEquals(listOf(true), second.list)
+    }
+
+    @Test
+    fun `a request that waited is granted by its own prepare once consent was given`() {
+        val first = Answers()
+        val second = Answers()
+
+        consent.request(first.request)
+        first.request.settle(false)
+        consent.request(second.request)
+        preparation = VpnPreparation.GRANTED
+        consent.onResult(true)
+
+        assertEquals(2, prepares)
+        assertEquals(listOf(true), second.list)
+    }
+
+    @Test
+    fun `a dialog abandoned with its activity refuses the request waiting for it`() {
+        val first = Answers()
+        val second = Answers()
+        consent.request(first.request)
+        first.request.settle(false)
+        consent.request(second.request)
+
+        consent.cancelAll()
+
+        assertEquals(1, prepares)
+        assertEquals(listOf(false), second.list)
     }
 
     @Test
