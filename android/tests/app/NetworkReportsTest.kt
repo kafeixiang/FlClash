@@ -1,54 +1,105 @@
 package com.follow.clash.plugins
 
+import com.follow.clash.service.stableAddresses
+import java.net.InetAddress
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
-private val wifi = NetworkPath(default = "wifi a", physical = "wifi a", wifi = true, vpn = false)
-private val tunnel = NetworkPath(default = "vpn", physical = "wifi a", wifi = true, vpn = true)
-private val nothing = NetworkPath(default = null, physical = null, wifi = false, vpn = false)
-
 class NetworkReportsTest {
-    private val sent = mutableListOf<Map<String, Boolean>>()
-    private val reports = NetworkReports { sent.add(it) }
+    private val wifiLink = NetworkLink(1, setOf("192.168.1.2/24"))
+    private val wifi = NetworkPath(default = 1, link = wifiLink, wifi = true, vpn = false)
+    private val reported = mutableListOf<Map<String, Boolean>>()
+    private val reports = NetworkReports(reported::add)
 
-    private fun sentFor(vararg paths: NetworkPath): Int {
-        sent.clear()
-        paths.forEach(reports::offer)
-        return sent.size
-    }
+    private fun offer(path: NetworkPath, validated: Boolean = true) = reports.offer(path, validated)
+
+    private fun addresses(vararg addresses: Pair<String, Int>) =
+        stableAddresses(addresses.map { InetAddress.getByName(it.first) to it.second })
 
     @Test
     fun `reports the first snapshot once however often the network repeats it`() {
-        assertEquals(1, sentFor(wifi, wifi.copy(), wifi.copy()))
-        assertEquals(listOf(mapOf("wifi" to true, "vpn" to false)), sent)
+        repeat(3) { offer(wifi) }
+
+        assertEquals(listOf(mapOf("wifi" to true, "vpn" to false)), reported)
     }
 
     @Test
     fun `reports another Wi-Fi network`() {
-        reports.offer(wifi)
+        offer(wifi)
+        offer(wifi.copy(default = 2, link = NetworkLink(2, wifiLink.addresses)))
 
-        assertEquals(1, sentFor(wifi.copy(default = "wifi b", physical = "wifi b")))
+        assertEquals(2, reported.size)
     }
 
     @Test
     fun `reports a switch underneath a VPN that stays up`() {
-        reports.offer(tunnel)
+        val tunnel = wifi.copy(default = 9, vpn = true)
 
-        assertEquals(1, sentFor(tunnel.copy(), tunnel.copy(physical = "wifi b")))
+        offer(tunnel)
+        offer(tunnel.copy(link = NetworkLink(2, setOf("10.0.0.7/24"))))
+
+        assertEquals(2, reported.size)
     }
 
     @Test
     fun `reports the loss of the network once`() {
-        reports.offer(wifi)
+        val none = NetworkPath(default = null, link = null, wifi = false, vpn = false)
 
-        assertEquals(1, sentFor(nothing, nothing.copy()))
+        offer(wifi)
+        repeat(2) { offer(none, validated = false) }
+
+        assertEquals(2, reported.size)
+        assertEquals(mapOf("wifi" to false, "vpn" to false), reported.last())
     }
 
     @Test
-    fun `sends the snapshot again to a watch that starts over`() {
-        reports.offer(wifi)
+    fun `reports the same network again after a reset`() {
+        offer(wifi)
         reports.reset()
+        offer(wifi)
 
-        assertEquals(1, sentFor(wifi))
+        assertEquals(2, reported.size)
+    }
+
+    @Test
+    fun `reports each time a network passes validation, not when it fails it`() {
+        offer(wifi, validated = false)
+        offer(wifi)
+        assertEquals(2, reported.size)
+
+        offer(wifi, validated = false)
+        assertEquals(2, reported.size)
+
+        offer(wifi)
+        offer(wifi)
+        assertEquals(3, reported.size)
+    }
+
+    @Test
+    fun `takes the link under a VPN and the default network's own without one`() {
+        val own = NetworkLink(9, setOf("172.19.0.1/30"))
+        val underlying = NetworkLink(2, setOf("10.0.0.7/24"))
+
+        assertEquals(wifiLink, linkOf(vpn = false, own = wifiLink, underlying, observed = own))
+        assertEquals(underlying, linkOf(vpn = true, own, underlying, observed = wifiLink))
+        assertEquals(wifiLink, linkOf(vpn = true, own, underlying = null, observed = wifiLink))
+    }
+
+    @Test
+    fun `keeps an IPv6 prefix through privacy address rotation and sees it move`() {
+        val before = addresses("2001:db8:1::aaaa" to 64, "fe80::1" to 64)
+
+        assertEquals(before, addresses("2001:db8:1::bbbb" to 64))
+        assertNotEquals(before, addresses("2001:db8:2::aaaa" to 64))
+    }
+
+    @Test
+    fun `sees an IPv4 address or mask change`() {
+        val before = addresses("10.1.2.3" to 24, "127.0.0.1" to 8, "169.254.3.4" to 16)
+
+        assertEquals(addresses("10.1.2.3" to 24), before)
+        assertNotEquals(before, addresses("10.1.2.4" to 24))
+        assertNotEquals(before, addresses("10.1.2.3" to 16))
     }
 }

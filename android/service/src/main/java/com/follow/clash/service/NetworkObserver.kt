@@ -22,13 +22,26 @@ import java.util.concurrent.CopyOnWriteArraySet
 private data class NetworkInfo(
     @Volatile var losingUntilMillis: Long = 0,
     @Volatile var dnsList: List<InetAddress> = emptyList(),
-    @Volatile var addresses: Set<InetAddress> = emptySet(),
+    @Volatile var addresses: Set<String> = emptySet(),
 ) {
     val priorityPenalty: Int
         get() = if (losingUntilMillis > System.currentTimeMillis()) 10 else 0
 }
 
-data class PhysicalNetwork(val network: Network, val addresses: Set<InetAddress>)
+data class PhysicalNetwork(val network: Network, val addresses: Set<String>)
+
+// A privacy address rotates inside a prefix that stays, so IPv6 counts by its prefix.
+fun stableAddresses(addresses: List<Pair<InetAddress, Int>>): Set<String> = addresses
+    .filterNot { (address, _) -> address.isLoopbackAddress || address.isLinkLocalAddress }
+    .mapTo(mutableSetOf()) { (address, prefix) ->
+        val bytes = address.address
+        if (address is Inet6Address) {
+            for (bit in prefix until bytes.size * 8) {
+                bytes[bit / 8] = (bytes[bit / 8].toInt() and (0x80 shr bit % 8).inv()).toByte()
+            }
+        }
+        "${InetAddress.getByAddress(bytes).hostAddress}/$prefix"
+    }
 
 // Outlives every service run: the Core also tests delays and updates providers
 // while stopped, and a `system` nameserver has no upstream until DNS arrives here.
@@ -90,10 +103,9 @@ object NetworkObserver {
         override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
             networkInfos[network]?.apply {
                 dnsList = linkProperties.dnsServers
-                // IPv4 only: IPv6 privacy addresses rotate on a network that has not changed.
-                addresses = linkProperties.linkAddresses
-                    .mapNotNull { it.address as? Inet4Address }
-                    .toSet()
+                addresses = stableAddresses(
+                    linkProperties.linkAddresses.map { it.address to it.prefixLength },
+                )
             }
             scheduleUpdateDns()
         }
