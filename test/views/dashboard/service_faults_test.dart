@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -78,6 +82,45 @@ void main() {
   void report(List<ServiceFault> faults) {
     container.read(serviceFaultsProvider.notifier).value = faults;
   }
+
+  test('names every service, with the address it failed on', () {
+    loadAppLocalizations(const Locale('en'));
+    String label(FaultService service, [String address = '']) => ServiceFault(
+      service: service,
+      address: address,
+      reason: FaultReason.other,
+      message: '',
+    ).serviceLabel;
+
+    expect(
+      {for (final service in FaultService.values) service: label(service)},
+      {
+        FaultService.mixed: 'Mixed port',
+        FaultService.http: 'HTTP port',
+        FaultService.socks: 'SOCKS port',
+        FaultService.redir: 'Redir port',
+        FaultService.tproxy: 'TProxy port',
+        FaultService.tun: 'TUN',
+        FaultService.dns: 'DNS server',
+        FaultService.mesh: 'Tailscale',
+        FaultService.unknown: 'Other',
+      },
+    );
+    expect(label(FaultService.dns, '0.0.0.0:53'), 'DNS server 0.0.0.0:53');
+    expect(label(FaultService.parse('mesh')), 'Tailscale');
+  });
+
+  test('Tailscale is the one network a mesh fault can mean', () {
+    final schema = json.decode(
+      File('concord/schema/api.json').readAsStringSync(),
+    );
+
+    expect(
+      schema[r'$defs']['MeshNetwork']['enum'],
+      ['tailscale'],
+      reason: 'a fault names no network, so a second one needs its name there',
+    );
+  });
 
   testWidgets('counts the faults and explains them on a tap', (tester) async {
     await pumpBadge(tester);
