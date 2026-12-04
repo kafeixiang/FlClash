@@ -237,7 +237,7 @@ which is a subscription.
   the revision-stamped `stopped` report, which only `SetupAction.adoptServiceStop` takes, booking the stop locally,
   and never answers with a command of its own. Send every listener command through `SetupAction._send`.
 - Android `RunState` is derived in `ServiceStateMachine.publish`; do not assign it from a transition step, and do not
-  add a second "is it running" field beside `ServiceController.runtime`. Every divergence between the tile and the
+  add a second "is it running" field beside `ServiceStateMachine.runtime`. Every divergence between the tile and the
   service so far came from a copy that one path forgot to update.
 - Android service callbacks are not automatically user intent. Route explicit Quick Settings, Always-on VPN, and revoke
   actions through `ServiceState` and keep `ServiceController` as the sole binding/run-time owner.

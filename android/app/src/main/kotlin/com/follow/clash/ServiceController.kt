@@ -26,9 +26,8 @@ import kotlin.coroutines.resume
 object ServiceController {
     internal val runner = ServiceRunner(
         system = createAndroidServiceSystem(),
-        scope = GlobalState,
         log = GlobalState::log,
-        onLost = { request -> ServiceState.handleServiceLost(request) },
+        onLost = { release -> ServiceState.machine.handleBindingLost(release) },
     )
 
     fun sendFrame(data: ByteArray): Result<Unit> = runCatching {

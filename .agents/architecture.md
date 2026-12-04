@@ -358,32 +358,29 @@ Android deliberately keeps Flutter requests optimistic and the native layer auth
   `startPreparationLock` serializes permission/setup preparation and `transitionLock` serializes actual service
   transitions.
 - `RunState` is derived, never assigned by a step: `ServiceStateMachine.publish` computes it from the transition in
-  flight, the latest intent, and `ServiceController.runtime`. A service that is up under a stop intent reads `STOPPING`, a
-  start still waiting on a permission reads `STOPPED`, and `STARTED` needs both a running intent and a runtime. The tile
-  and `getRunTime` both read this one value, so they cannot disagree with the service.
+  flight, the latest intent, and `runtime`. A service that is up under a stop intent reads `STOPPING`, a start still
+  waiting on a permission reads `STOPPED`, and `STARTED` needs both a running intent and a runtime. The tile reads this
+  value and `getRunTime` reads the same `runtime`, so they cannot disagree with the service.
+- Each fact about a run has one owner. `ServiceStateMachine` holds the newest intent, the committed `runtime` (which
+  run, the options it runs on, since when, and the request it `satisfiedBy`) and the published state; `ManagedRuns`
+  holds what a service took for a run and whether it has ended it; `ServiceRunner`'s binding holds whether it was ever
+  lost, which a reconnection does not undo.
 - `ServiceRunner` (plain Kotlin; `ServiceController` only supplies the Android binding, `stopService` and the Core's
   listener through `ServiceSystem`) owns exactly one binding, selects `VpnService` or `ProxyService` from the run's
   `ServiceMode`, binds with a five-second connection timeout, and starts each run as a `RunId`: a per-process random
-  generation and a serial. The binding and `runtime` (which run, the options it runs on, since when, and the request it
-  `satisfiedBy`) are set and cleared together, by a stop, a failed start, or a lost connection and by nothing else.
-- One short lock, the runner's `RunLedger`, decides which run is valid. A start takes its `RunTicket` the moment it
-  begins, before it waits for a binding, and only while its request is still the newest; the ticket stays open until
-  a stop request, a revoke, a lost binding or a newer run closes it, and nothing reopens it. Minting an intent,
-  closing a ticket, handing the run its tunnel, committing `runtime`, adopting it (only for a request that is still
-  the newest) and writing the published state all happen under that lock, and nothing long runs inside it, so none
-  of them can land between another's check and write. Every new request closes the ticket of a run still being
-  established, without waiting for the transition that establishes it, so a newer start brings up its own run and
-  only adopts one already committed. A binding being replaced loses its say over the new start's ticket before it is
-  torn down, so its loss during the teardown cannot refuse that start. The tile collects the state on `Dispatchers.Main`, never inline, so its
-  `updateTile` call runs after the lock is left.
-- The ledger guards fields of both classes: in `ServiceStateMachine`, the intent `RunIntentArbiter` holds,
-  `pendingConsent` and the published `runState`; in `ServiceRunner`, `bound` with its `lost` flag, the `RunId` serial,
-  `admitted` and `runtime`; and each `RunTicket`'s open flag. They are written under it, though the intent, `bound`
-  and `runtime` are also read without it. `transition`, and the `current` and `opened` runs of `ManagedRuns`, are not
-  its fields.
-- Both services keep their run in `ManagedRuns`. `end()` (a stop, a revoke, `onDestroy`) closes the run's ticket at
-  once, without waiting for a start in flight, and then releases only what that run took: its modules and the tunnel
-  the Core holds. A tunnel opened for a run whose ticket closed meanwhile is discarded, never handed to the Core.
+  generation and a serial. Everything that changes the binding runs inside the machine's transition lock. A binding
+  being replaced loses its say before it is torn down, so its loss during the teardown cannot refuse the new start.
+- The machine's one short lock covers taking an intent, committing a run, adopting it, dropping it and publishing, so
+  none of them can land between another's check and write; nothing long runs inside it. A start asks whether it is
+  still wanted before it starts the service, again before the Core is handed the tunnel, and a last time when it is
+  committed, so a start superseded on the way hands over nothing and commits nothing: a newer start brings up its own
+  run and only adopts one already committed. A run counts only while the service still holds it on a binding never
+  lost, and replies, `getRunTime` and the published state all read it that way. A revoke or a lost binding drops
+  `runtime` at once; releasing what it held waits for the transition in flight. The tile collects the state on
+  `Dispatchers.Main`, never inline, so its `updateTile` call runs after the lock is left.
+- Both services keep their run in `ManagedRuns`. `end()` (a stop, a revoke, `onDestroy`) ends the run at once,
+  without waiting for a start in flight, and then releases only what that run took: its modules and the tunnel the
+  Core holds. A tunnel opened for a run ended or no longer wanted meanwhile is discarded, never handed to the Core.
   Flutter's `shutdown` only clears the Core event listener: Android keeps an
   established `VpnService` alive through its own connection, so a binding dropped on exit left a tunnel that was
   reported as running but that neither a stop nor a revoke could reach.
@@ -395,7 +392,7 @@ Android deliberately keeps Flutter requests optimistic and the native layer auth
   service exists, so a start that ends without a `runtime`, refused or cancelled, stops
   the empty service once more, without passing through `STOPPING`. Flutter may be gone by then and never see the
   `stopped` report.
-- `publish` reports `STARTED` only while the run's ticket is open and `runtime.satisfiedBy` is the newest request,
+- `publish` reports `STARTED` only while the run still counts and `runtime.satisfiedBy` is the newest request,
   so a run the service has already ended is never announced; a run that an older request
   brought up reads as `STARTING` until the newest one adopts or replaces it. A run request reads as `STARTING` until it
   is settled, even with nothing running, so the tile never offers a stopped toggle while a start is on its way. A
@@ -451,7 +448,7 @@ Quick Settings, notification, revoke, and Always-on VPN paths converge on the sa
   wanted, so a request superseded or a stop adopted meanwhile sends nothing. The listener queue covers only that
   send: an Android command settles outside it, so a stop reaches the service while a start still waits on a consent
   dialog, and withdraws that dialog. A desktop Core does not order listener commands, so there a command settles
-  before the next one is sent. The report's revision and failure are captured under the ledger when the stop settles,
+  before the next one is sent. The report's revision and failure are captured under the run lock when the stop settles,
   and posted to the main thread as fixed values rather than re-read when the task runs.
 - Android may create an Always-on `VpnService` through `onStartCommand()` without FlClash's bound-service path. The service
   sends the explicit, permission-protected `VPN_START_REQUESTED` broadcast to `ServiceBroadcastReceiver`, which routes it
@@ -461,8 +458,8 @@ Quick Settings, notification, revoke, and Always-on VPN paths converge on the sa
   `RunId.extras()` and read back by `runIdOf`. `handleRevoke` takes back only the committed run it names: it clears
   `runtime` and drops the intent only when that run's own request is still the newest, so a late broadcast, one
   queued by an earlier process, or one that lands while a newer request waits for consent never cancels the newer
-  request. A revoke during establishment closes the ticket and the commit is refused.
-- Every new request withdraws the VPN consent an older start waits for in the same ledger section that mints it, so
+  request. A revoke during establishment ends the run in the service, so nothing is handed over or committed.
+- Every new request withdraws the VPN consent an older start waits for in the same locked section that mints it, so
   a later start never waits on an earlier dialog and an older request never takes a newer one's wait. A start
   registers its wait only while its request is current.
   The main thread shows nothing for a request already withdrawn, and asks `VpnService.prepare` once: granted, shown,

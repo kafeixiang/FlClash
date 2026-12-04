@@ -1,15 +1,8 @@
 package com.follow.clash
 
 import com.follow.clash.common.RunId
-import com.follow.clash.common.RunLedger
-import com.follow.clash.common.RunTicket
-import com.follow.clash.models.RunObservation
 import com.follow.clash.service.ManagedService
 import com.follow.clash.service.models.VpnOptions
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlin.random.Random
 
 internal enum class ServiceMode {
@@ -20,22 +13,6 @@ internal enum class ServiceMode {
     companion object {
         fun of(options: VpnOptions): ServiceMode = if (options.enable) VPN else PROXY
     }
-}
-
-internal data class ServiceRuntime(
-    val ticket: RunTicket,
-    val options: VpnOptions,
-    val startedAtMillis: Long,
-    val satisfiedBy: RunRequest,
-) {
-    val run: RunId
-        get() = ticket.id
-
-    val observation: RunObservation
-        get() = RunObservation(options, startedAtMillis)
-
-    fun serves(options: VpnOptions): Boolean =
-        ticket.isOpen && ServiceMode.of(this.options) == ServiceMode.of(options)
 }
 
 internal interface ServiceSystem {
@@ -60,53 +37,41 @@ internal interface ServiceBinding {
 
 internal class ServiceRunner(
     private val system: ServiceSystem,
-    private val scope: CoroutineScope,
     private val log: (String) -> Unit,
-    private val onLost: suspend (RunRequest) -> Unit,
+    private val onLost: (release: () -> Unit) -> Unit,
 ) {
-    val ledger = RunLedger()
     private val generation = Random.nextLong()
 
     private class Bound(val mode: ServiceMode) {
+        @Volatile
         var binding: ServiceBinding? = null
 
+        // Stays set: Android may reconnect the same connection with a service that has no run.
         @Volatile
         var lost = false
     }
 
-    private val lock = Mutex()
+    @Volatile
     private var bound: Bound? = null
     private var serial = 0L
-    private var admitted: RunTicket? = null
-
-    @Volatile
-    var runtime: ServiceRuntime? = null
-        private set
 
     suspend fun start(
         options: VpnOptions,
-        request: RunRequest,
-        admits: () -> Boolean,
-    ): Boolean = lock.withLock {
+        admitted: () -> Boolean,
+        commit: (RunId) -> Boolean,
+    ): Boolean {
         val mode = ServiceMode.of(options)
         val reusable = bound?.takeUnless { it.lost || it.mode != mode }
-        // A binding being replaced loses its say over the new ticket before it is torn down.
-        val (ticket, retired) = ledger.settle {
-            val ticket = ledger.ticket(RunId(generation, ++serial)).takeIf { admits() }
-                ?: return@withLock false
-            val retired = bound.takeIf { reusable == null }?.also { bound = null }
-            admitted = ticket
-            ticket to retired
-        }
-        val owner = reusable ?: bindFor(mode, retired) ?: return@withLock false
-        val startedAt = runtime?.startedAtMillis ?: System.currentTimeMillis()
-        runCatching {
+        val retired = bound.takeIf { reusable == null }?.also { bound = null }
+        val owner = reusable ?: bindFor(mode, retired) ?: return false
+        val run = RunId(generation, ++serial)
+        return runCatching {
             val service = requireNotNull(owner.binding).service()
-            check(ticket.isOpen) { "A newer request no longer wants this service" }
-            service.start(ticket, options)
+            val wanted = { !owner.lost && admitted() }
+            check(wanted()) { "A newer request no longer wants this service" }
+            service.start(run, options, wanted)
             system.startListener().getOrThrow()
-            ticket.whileOpen { runtime = ServiceRuntime(ticket, options, startedAt, request) }
-                ?: error("The run ended before its commit")
+            check(commit(run)) { "The run ended before its commit" }
         }.onFailure { error ->
             log("Unable to start background service: $error")
             owner.binding?.connectedService()?.let { service ->
@@ -118,23 +83,11 @@ internal class ServiceRunner(
         }.isSuccess
     }
 
-    fun adopt(request: RunRequest, options: VpnOptions): RunObservation? = ledger.settle {
-        runtime?.takeIf { it.serves(options) }?.also { runtime = it.copy(satisfiedBy = request) }?.observation
-    }
+    fun holds(run: RunId): Boolean =
+        bound?.takeUnless { it.lost }?.binding?.connectedService()?.holds(run) == true
 
-    fun closeAdmission() = ledger.settle {
-        admitted?.takeIf { it !== runtime?.ticket }?.close()
-    }
-
-    fun revoke(run: RunId): RunRequest? = ledger.settle {
-        runtime?.takeIf { it.run == run }?.also { revoked ->
-            revoked.ticket.close()
-            runtime = null
-        }?.satisfiedBy
-    }
-
-    suspend fun stop() = lock.withLock {
-        tearDown(ledger.settle { bound.also { bound = null } })
+    suspend fun stop() {
+        tearDown(bound.also { bound = null })
         release()
     }
 
@@ -143,7 +96,7 @@ internal class ServiceRunner(
             tearDown(retired)
         }
         val next = Bound(mode)
-        ledger.settle { bound = next }
+        bound = next
         return runCatching {
             next.binding = system.bind(mode) { message -> lose(next, message) }
             next
@@ -155,20 +108,13 @@ internal class ServiceRunner(
     }
 
     private fun lose(lost: Bound, message: String) {
-        val owner = ledger.settle {
-            lost.lost = true
-            if (bound !== lost) return
-            admitted?.close()
-            runtime?.satisfiedBy.also { runtime = null }
-        }
-        scope.launch {
-            lock.withLock {
-                if (bound === lost) {
-                    log("Background service disconnected: $message")
-                    release()
-                }
+        lost.lost = true
+        if (bound !== lost) return
+        onLost {
+            if (bound === lost) {
+                log("Background service disconnected: $message")
+                release()
             }
-            owner?.let { onLost(it) }
         }
     }
 
@@ -186,16 +132,7 @@ internal class ServiceRunner(
 
     // The Core listens exactly while a run exists, so every path that ends one closes it.
     private fun release() {
-        clearBinding()
-        ledger.settle {
-            admitted?.close()
-            runtime = null
-        }
+        bound.also { bound = null }?.binding?.unbind()
         system.stopListener()
-    }
-
-    private fun clearBinding() {
-        val held = ledger.settle { bound.also { bound = null } }
-        held?.binding?.unbind()
     }
 }

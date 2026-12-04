@@ -5,7 +5,6 @@ import android.content.ComponentCallbacks2
 import com.follow.clash.common.BroadcastAction
 import com.follow.clash.common.GlobalState
 import com.follow.clash.common.RunId
-import com.follow.clash.common.RunTicket
 import com.follow.clash.common.putRunId
 import com.follow.clash.common.sendBroadcast
 import com.follow.clash.core.Core
@@ -14,7 +13,11 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
 interface ManagedService {
-    fun start(ticket: RunTicket, options: VpnOptions)
+    /** The Core is handed the run's tunnel only if [admitted] still says so at that moment. */
+    fun start(run: RunId, options: VpnOptions, admitted: () -> Boolean)
+
+    /** False once the service has ended [run], whether or not anyone has heard of it. */
+    fun holds(run: RunId): Boolean
 
     fun stop()
 }

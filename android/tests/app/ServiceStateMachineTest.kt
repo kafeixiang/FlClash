@@ -3,7 +3,6 @@ package com.follow.clash
 import com.follow.clash.common.AccessControlMode
 import com.follow.clash.common.BroadcastAction
 import com.follow.clash.common.RunId
-import com.follow.clash.common.RunTicket
 import com.follow.clash.common.extras
 import com.follow.clash.models.RunObservation
 import com.follow.clash.models.SharedState
@@ -145,13 +144,15 @@ private class FakeService : ManagedService, RunResources {
     val tunnelsHeld: Int
         get() = attached - detached
 
-    override fun start(ticket: RunTicket, options: VpnOptions) {
+    override fun start(run: RunId, options: VpnOptions, admitted: () -> Boolean) {
         starts++
         lastOptions = options
         beforeStart?.invoke()
         check(!failStart) { "The service refused to start" }
-        runs.start(ticket, options)
+        runs.start(run, options, admitted)
     }
+
+    override fun holds(run: RunId): Boolean = runs.holds(run)
 
     override fun stop() {
         stops++
@@ -198,14 +199,17 @@ private class FakeSystem(private val service: FakeService) : ServiceSystem {
     var beforeConnect: (() -> Unit)? = null
     var beforeCommit: (() -> Unit)? = null
     var beforeStopServices: (() -> Unit)? = null
-    private var current: FakeBinding? = null
+    private val bindings = mutableListOf<FakeBinding>()
 
     override suspend fun bind(mode: ServiceMode, onLost: (String) -> Unit): ServiceBinding {
         binds++
-        return FakeBinding(onLost).also { current = it }
+        return FakeBinding(onLost).also { bindings += it }
     }
 
-    fun lose() = requireNotNull(current).lose()
+    fun lose(binding: Int = bindings.lastIndex) = bindings[binding].lose()
+
+    /** Android connects the same connection again after a disconnect. */
+    fun reconnect() = bindings.last().reconnect()
 
     override fun stopServices() {
         stopServicesCalls++
@@ -239,6 +243,10 @@ private class FakeSystem(private val service: FakeService) : ServiceSystem {
         fun lose() {
             lost = true
             onLost("Service disconnected")
+        }
+
+        fun reconnect() {
+            lost = false
         }
     }
 }
@@ -319,15 +327,14 @@ private class FakeHost(
 
     override val runner = ServiceRunner(
         system = system,
-        scope = scope,
         log = { logs += it },
-        onLost = { machine.handleServiceLost(it) },
+        onLost = { machine.handleBindingLost(it) },
     )
     override val homeDirPath = "/data/user/0/com.follow.clash/files"
     override val sdkInt = 34
 
     val runtime: ServiceRuntime?
-        get() = runner.runtime
+        get() = machine.runtime
 
     val satisfiedBy: RunRequest
         get() = requireNotNull(runtime).satisfiedBy
@@ -1086,7 +1093,7 @@ class ServiceStateMachineTest {
         assertEquals(RunState.STARTED, machine.runState.value)
     }
 
-    /** Barrier: the first start has its ticket and waits for its binding when the second lands. */
+    /** Barrier: the first start waits for its binding when the second lands. */
     @Test
     fun `a start that lands while another waits for its binding takes over from it`() = runTest {
         val host = FakeHost(backgroundScope)
@@ -1110,7 +1117,7 @@ class ServiceStateMachineTest {
 
     /** Barrier: the proxy run's binding is lost while a VPN start tears it down. */
     @Test
-    fun `a binding lost while a start replaces it leaves that start its ticket`() = runTest {
+    fun `a binding lost while a start replaces it leaves that start alone`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = host.machine
         machine.sync(configuredState())
@@ -1235,6 +1242,7 @@ class ServiceStateMachineTest {
         testScheduler.runCurrent()
 
         assertEquals(1, host.startCalls)
+        assertEquals(1, host.system.binds)
         assertEquals(RunState.STOPPED, machine.runState.value)
         assertEquals(1, host.stoppedNotifications)
     }
@@ -1586,6 +1594,23 @@ class ServiceStateMachineTest {
     }
 
     @Test
+    fun `a binding that reconnects after a loss before the commit still refuses it`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = host.machine
+        machine.sync(configuredState())
+        host.system.beforeCommit = {
+            host.system.lose()
+            host.system.reconnect()
+        }
+
+        assertFalse(machine.startAsFlutter().await())
+        testScheduler.runCurrent()
+
+        assertEquals(RunState.STOPPED, machine.runState.value)
+        assertEquals(listOf(StartFailure.SERVICE), host.stopFailures)
+    }
+
+    @Test
     fun `a lost running service settles to STOPPED and reports one stop`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = host.machine
@@ -1598,6 +1623,35 @@ class ServiceStateMachineTest {
         assertEquals(RunState.STOPPED, machine.runState.value)
         assertEquals(1, host.stoppedNotifications)
         assertEquals(host.system.binds, host.system.unbinds)
+        assertEquals(1, host.system.listenerStops)
+    }
+
+    @Test
+    fun `a replaced binding lost again leaves the new run up`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = host.machine
+        machine.sync(configuredState())
+        assertTrue(machine.requestStart(vpnOptions(enable = false)).started().await())
+        assertTrue(machine.requestStart(vpnOptions(enable = true)).started().await())
+
+        host.system.lose(binding = 0)
+        testScheduler.runCurrent()
+
+        assertEquals(RunState.STARTED, machine.runState.value)
+        assertEquals(1, host.service.tunnelsHeld)
+        assertEquals(0, host.stoppedNotifications)
+    }
+
+    @Test
+    fun `a run the service ended reports no run time before anyone hears of it`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = host.machine
+        machine.sync(configuredState())
+        assertTrue(machine.startAsFlutter().await())
+
+        host.service.revoke()
+
+        assertEquals(0L, machine.awaitRunTime())
     }
 
     /** Barrier: the prepare post is still queued for the main thread when a stop withdraws it. */

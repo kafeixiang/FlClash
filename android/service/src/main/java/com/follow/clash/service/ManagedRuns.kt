@@ -1,7 +1,6 @@
 package com.follow.clash.service
 
 import com.follow.clash.common.RunId
-import com.follow.clash.common.RunTicket
 import com.follow.clash.service.models.VpnOptions
 import java.util.concurrent.atomic.AtomicReference
 
@@ -24,7 +23,7 @@ interface Tunnel {
 
 /** [end] invalidates the run at once, never waiting for a start in flight, and releases only what it took. */
 class ManagedRuns(private val resources: RunResources) {
-    private class Run(val ticket: RunTicket) {
+    private class Run(val id: RunId) {
         var modules = false
         var tunnel: Tunnel? = null
     }
@@ -33,13 +32,13 @@ class ManagedRuns(private val resources: RunResources) {
     private val current = AtomicReference<Run?>()
     private var opened: Run? = null
 
-    fun start(ticket: RunTicket, options: VpnOptions) {
-        val run = Run(ticket)
+    fun start(id: RunId, options: VpnOptions, admitted: () -> Boolean) {
+        val run = Run(id)
         try {
             synchronized(lock) {
                 opened?.let(::release)
                 opened = run
-                current.getAndSet(run)?.ticket?.close()
+                current.set(run)
                 resources.startModules()
                 run.modules = true
             }
@@ -47,10 +46,11 @@ class ManagedRuns(private val resources: RunResources) {
             synchronized(lock) {
                 // Taken before the Core has it: a Core that fails to take the descriptor still
                 // leaves the system routing into it, so the failure has to release it too.
-                if (ticket.whileOpen { run.tunnel = tunnel } == null) {
+                if (current.get() !== run || !admitted()) {
                     tunnel.discard()
                     error("The run ended before its tunnel was handed over")
                 }
+                run.tunnel = tunnel
                 tunnel.attach()
             }
         } catch (error: Exception) {
@@ -60,11 +60,12 @@ class ManagedRuns(private val resources: RunResources) {
         }
     }
 
+    fun holds(id: RunId): Boolean = current.get()?.id == id
+
     fun end(): RunId? {
         val run = current.getAndSet(null) ?: return null
-        run.ticket.close()
         synchronized(lock) { release(run) }
-        return run.ticket.id
+        return run.id
     }
 
     private fun release(run: Run) {

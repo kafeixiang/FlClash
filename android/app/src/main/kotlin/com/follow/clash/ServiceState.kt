@@ -25,6 +25,4 @@ object ServiceState {
 
     suspend fun handleBroadcast(action: BroadcastAction, extra: (String) -> Long?) =
         machine.handleBroadcast(action, extra)
-
-    internal suspend fun handleServiceLost(token: RunRequest) = machine.handleServiceLost(token)
 }

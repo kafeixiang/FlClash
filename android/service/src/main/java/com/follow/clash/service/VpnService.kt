@@ -11,7 +11,7 @@ import android.os.ParcelFileDescriptor
 import androidx.core.content.getSystemService
 import com.follow.clash.common.AccessControlMode
 import com.follow.clash.common.GlobalState
-import com.follow.clash.common.RunTicket
+import com.follow.clash.common.RunId
 import com.follow.clash.common.R as CommonR
 import com.follow.clash.core.Core
 import com.follow.clash.core.TunOptions
@@ -251,7 +251,10 @@ class VpnService : SystemVpnService(), ManagedService, RunResources {
         }
     }
 
-    override fun start(ticket: RunTicket, options: VpnOptions) = runs.start(ticket, options)
+    override fun start(run: RunId, options: VpnOptions, admitted: () -> Boolean) =
+        runs.start(run, options, admitted)
+
+    override fun holds(run: RunId): Boolean = runs.holds(run)
 
     override fun stop() {
         try {
