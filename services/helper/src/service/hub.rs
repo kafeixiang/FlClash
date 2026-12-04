@@ -192,10 +192,6 @@ fn start_with<V>(
 }
 
 fn stop_core(stop_params: StopParams) -> HttpResponse {
-    stop_core_in(&MANAGED_CORE, stop_params)
-}
-
-fn stop_core_in(manager: &std::sync::Mutex<CoreManager>, stop_params: StopParams) -> HttpResponse {
     if !is_valid_session_id(&stop_params.session_id) {
         return error_response(
             "invalidRequest",
@@ -203,7 +199,7 @@ fn stop_core_in(manager: &std::sync::Mutex<CoreManager>, stop_params: StopParams
             StatusCode::BAD_REQUEST,
         );
     }
-    match stop_managed_core(manager, &stop_params.session_id) {
+    match stop_managed_core(&MANAGED_CORE, &stop_params.session_id) {
         Ok(StopDecision::NotRunning) => json_response(
             &StopResponse {
                 session_id: stop_params.session_id,
