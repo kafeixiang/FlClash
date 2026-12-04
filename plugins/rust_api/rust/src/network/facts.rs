@@ -58,7 +58,7 @@ pub fn effective<'a>(
 
 /// connectivity_plus's wifi and vpn: an up adapter holding a default route,
 /// as NLM connects it. wintun, the Core's TUN, is a virtual adapter: neither.
-pub fn transports(up: &[(u32, u64)], routes: &[DefaultRoute]) -> NetworkState {
+fn transports(up: &[(u32, u64)], routes: &[DefaultRoute]) -> NetworkState {
     let mut state = NetworkState {
         wifi: false,
         vpn: false,
@@ -92,6 +92,17 @@ impl Reading {
             addresses,
         }
     }
+}
+
+/// A second read could fail and lose a change the callbacks already took.
+pub fn published(
+    known: &mut Option<Reading>,
+    read: impl FnOnce() -> Option<Reading>,
+) -> Option<NetworkState> {
+    if known.is_none() {
+        *known = read();
+    }
+    known.as_ref().map(|reading| reading.state)
 }
 
 /// Keeps the last successful reading, and says whether this one differs from it.
@@ -192,6 +203,19 @@ mod tests {
 
         assert!(transports(&[(IF_TYPE_IEEE80211, 1)], std::slice::from_ref(&unplugged)).wifi);
         assert!(effective(&[unplugged]).is_empty());
+    }
+
+    #[test]
+    fn what_a_callback_read_is_published_without_reading_again() {
+        let up = [(IF_TYPE_IEEE80211, 2)];
+        let read = |routes: &[DefaultRoute]| Some(Reading::new(&up, routes, BTreeSet::new()));
+        let mut known = None;
+        assert!(published(&mut known, || None).is_none());
+        assert!(published(&mut known, || read(&[])).is_some_and(|state| !state.wifi));
+
+        assert!(moved(&mut known, read(&[route(2, "10.1.0.1", 50)])));
+
+        assert!(published(&mut known, || None).is_some_and(|state| state.wifi));
     }
 
     #[test]

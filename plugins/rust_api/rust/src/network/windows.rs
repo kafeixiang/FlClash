@@ -19,13 +19,12 @@ use windows_sys::Win32::Networking::WinSock::{
     IpSuffixOriginRandom, AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR_INET,
 };
 
-use super::facts::{moved, routable, transports, DefaultRoute, Reading};
+use super::facts::{moved, published, routable, DefaultRoute, Reading};
 use super::Notifier;
 use crate::api::network::NetworkState;
 
 pub fn state() -> Option<NetworkState> {
-    let routes = default_routes(&connected_interfaces()?)?;
-    Some(transports(&up_adapters()?, &routes))
+    published(&mut *KNOWN.lock().ok()?, read)
 }
 
 fn up_adapters() -> Option<Vec<(u32, u64)>> {
@@ -196,7 +195,6 @@ unsafe extern "system" fn route_changed(
 /// The three registrations live for the process and call back on system
 /// threads, which only hand a signal to the watcher.
 pub fn watch(notifier: Notifier) {
-    refresh();
     let context = std::ptr::from_ref::<Notifier>(Box::leak(Box::new(notifier))).cast::<c_void>();
     let mut handle: HANDLE = null_mut();
     // SAFETY: the callbacks match the documented signatures and the context
@@ -218,4 +216,6 @@ pub fn watch(notifier: Notifier) {
         );
         NotifyRouteChange2(AF_UNSPEC, Some(route_changed), context, false, &mut handle);
     }
+    // After registering, so no change falls between the first reading and them.
+    refresh();
 }
