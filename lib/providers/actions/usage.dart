@@ -16,9 +16,12 @@ class UsageAction extends _$UsageAction {
   Future<void> collectLast() =>
       _enqueue(_takeTwice).timeout(usageLastTimeout, onTimeout: () {});
 
-  /// The two takes are for the session ready as the close is accepted, and end with it.
+  /// With a session ready as the close is accepted, the two takes are for it and end with it.
   Future<void> end() {
     final session = ref.read(coreHandlerProvider).api.readySession;
+    if (session == null) {
+      return stop();
+    }
     return _enqueue(() async {
       try {
         await _collect(session: session);

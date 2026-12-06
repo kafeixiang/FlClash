@@ -145,6 +145,7 @@ final class CoreClient {
     }
     if (_helloGeneration != generation || _hello == null) {
       _helloGeneration = generation;
+      _session = null;
       _hello = _sayHello(generation);
     }
     return _hello!;
@@ -199,12 +200,7 @@ final class CoreClient {
         : null;
   }
 
-  Future<T> callReady<T>(
-    String method, {
-    Object? params,
-    required Decoder<T> decode,
-    Duration? timeout,
-  }) {
+  Future<T> callReady<T>(String method, {required Decoder<T> decode}) {
     final generation = readyGeneration;
     if (generation == null) {
       return Future.error(
@@ -213,9 +209,9 @@ final class CoreClient {
     }
     return _begin<T>(
       method,
-      params,
+      null,
       decode,
-      timeout ?? _defaultTimeout,
+      _defaultTimeout,
       write: _targetedWriter(generation),
     ).result;
   }

@@ -838,6 +838,29 @@ void main() {
       },
     );
 
+    test('is not ready on a connection replaced without notice until its own '
+        'hello is answered', () async {
+      await connect();
+      await hello(client);
+      expect(client.readyGeneration, 1);
+      channel.replaceSilently();
+      final second = client.ready();
+      await settle();
+
+      expect(client.readyGeneration, isNull);
+      expect(client.session, isNull);
+      await expectLater(
+        client.callReady<Object?>('usage.take', decode: (result) => result),
+        throwsA(isA<CoreMethodException>()),
+      );
+      expect(channel.calls('usage.take'), isEmpty);
+      channel.answerHello();
+      await second;
+
+      expect(client.readyGeneration, 2);
+      expect(client.session, isNotNull);
+    });
+
     test('is sent to the session that is ready', () async {
       await connect();
       await hello(client);
@@ -862,16 +885,21 @@ void main() {
           addTearDown(plain.close);
           await connect();
           await hello(plain);
-          final large = plain.callReady<Object?>(
-            'usage.take',
+          final large = plain.call<Object?>(
+            'mitm.readModule',
             params: {'text': 'x' * coreOffloadBytes},
+            decode: (result) => result,
+          );
+          await _runMicrotasks();
+          final take = plain.callReady<Object?>(
+            'usage.take',
             decode: (result) => result,
           );
           await _runMicrotasks();
           channel.replaceSilently();
 
           await expectLater(
-            large,
+            take,
             throwsA(
               isA<CoreMethodException>().having(
                 (error) => error.code,
@@ -880,6 +908,7 @@ void main() {
               ),
             ),
           );
+          unawaited(large.then((_) {}, onError: (_) {}));
           expect(channel.calls('usage.take'), isEmpty);
         },
       );
