@@ -6,6 +6,7 @@ const usageLastTimeout = Duration(seconds: 1);
 class UsageAction extends _$UsageAction {
   Future<void> _queue = Future.value();
   bool _closed = false;
+  bool _stopOwed = false;
 
   @override
   void build() {}
@@ -27,12 +28,12 @@ class UsageAction extends _$UsageAction {
         await _collect(session: session);
         await _collect(session: session);
       } finally {
-        await _stop();
+        await _deliverStop();
       }
-    });
+    }, owes: true);
   }
 
-  Future<void> stop() => _enqueue(_stop);
+  Future<void> stop() => _enqueue(_deliverStop, owes: true);
 
   Future<void> close() => _queue = _queue.then((_) => _closed = true);
 
@@ -42,11 +43,13 @@ class UsageAction extends _$UsageAction {
     await _collect();
   }
 
-  Future<void> _enqueue(Future<void> Function() step) {
+  /// A step that [owes] a stop and cannot run leaves it for the next collection.
+  Future<void> _enqueue(Future<void> Function() step, {bool owes = false}) {
     return _queue = _queue.then((_) async {
       if (_closed ||
           !ref.mounted ||
           ref.read(coreStatusProvider) != CoreStatus.connected) {
+        _stopOwed |= owes;
         return;
       }
       try {
@@ -65,6 +68,9 @@ class UsageAction extends _$UsageAction {
   /// but its batch waits until the kept ones are stored: the database tells a batch from
   /// the last stored one only.
   Future<void> _collect({int? session}) async {
+    if (session == null && _stopOwed) {
+      await _deliverStop();
+    }
     final first = await service?.headUsage();
     final api = ref.read(coreHandlerProvider).api;
     final live = session == null
@@ -78,7 +84,15 @@ class UsageAction extends _$UsageAction {
     }
   }
 
-  Future<void> _stop() => ref.read(coreHandlerProvider).api.stopUsage();
+  Future<void> _deliverStop() async {
+    _stopOwed = false;
+    try {
+      await ref.read(coreHandlerProvider).api.stopUsage();
+    } catch (_) {
+      _stopOwed = true;
+      rethrow;
+    }
+  }
 
   Future<void> _storeKept(SpooledUsage? first) async {
     final spool = service;

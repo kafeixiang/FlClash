@@ -178,8 +178,9 @@ Future<ProviderContainer> _pumpCoreManager(
 
 class _CoreLedger {
   _CoreLedger(MockCoreApi api) {
-    when(() => api.readySession).thenReturn(1);
+    when(() => api.readySession).thenAnswer((_) => session);
     when(() => api.takeUsage()).thenAnswer((_) {
+      order.add('take');
       recording = true;
       final held = this.held;
       if (held != null) {
@@ -211,11 +212,14 @@ class _CoreLedger {
       pending = 0;
     });
     when(() => api.stopUsage()).thenAnswer((_) async {
+      order.add('stop');
       recording = false;
       pending = 0;
     });
   }
 
+  int? session = 1;
+  final order = <String>[];
   var recording = false;
   var pending = 0;
   var acks = 0;
@@ -369,12 +373,14 @@ void main() {
     await tester.pump();
 
     container.read(coreStatusProvider.notifier).value = CoreStatus.connecting;
+    ledger.session = null;
     await tester.pump();
     container
         .read(appSettingProvider.notifier)
         .update((state) => state.copyWith(trafficStatistics: false));
     await tester.pump();
     ledger.pending = 40;
+    ledger.session = 1;
     container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
     await tester.pump();
     held.complete(const UsageBatch());
@@ -383,6 +389,43 @@ void main() {
 
     expect(ledger.pending, 0);
     expect(ledger.recording, isFalse);
+    expect(ledger.acks, 0);
+    expect(
+      await tester.runAsync(
+        () => usageDatabase.nameCount(UsageDimension.app, 0, 99999999),
+      ),
+      0,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a close made and undone while disconnected is delivered to the '
+      'Core before it is taken from again', (tester) async {
+    usageDatabase = UsageDatabase(NativeDatabase.memory());
+    addTearDown(() => usageDatabase.close());
+    final harness = _harness();
+    final ledger = _CoreLedger(harness.mocks.api);
+    final container = await _pumpConnected(tester, harness);
+    ledger.order.clear();
+
+    container.read(coreStatusProvider.notifier).value = CoreStatus.connecting;
+    ledger.session = null;
+    await tester.pump();
+    void setSwitch(bool on) => container
+        .read(appSettingProvider.notifier)
+        .update((state) => state.copyWith(trafficStatistics: on));
+    setSwitch(false);
+    await tester.pump();
+    setSwitch(true);
+    await tester.pump();
+    ledger.pending = 40;
+    ledger.session = 1;
+    container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+
+    expect(ledger.order.first, 'stop');
+    expect(ledger.order, contains('take'));
     expect(ledger.acks, 0);
     expect(
       await tester.runAsync(
