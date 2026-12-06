@@ -329,12 +329,14 @@ final class UsageDetailFamily extends $Family
 
 /// Domains are searched in the database, which keeps their many names off the
 /// UI isolate; apps and nodes are few, and are searched by how they are shown.
+/// A failed read stands as an error until the next stored batch reads again.
 
 @ProviderFor(usageNames)
 final usageNamesProvider = UsageNamesFamily._();
 
 /// Domains are searched in the database, which keeps their many names off the
 /// UI isolate; apps and nodes are few, and are searched by how they are shown.
+/// A failed read stands as an error until the next stored batch reads again.
 
 final class UsageNamesProvider
     extends
@@ -346,11 +348,12 @@ final class UsageNamesProvider
     with $FutureModifier<List<UsageRank>>, $StreamProvider<List<UsageRank>> {
   /// Domains are searched in the database, which keeps their many names off the
   /// UI isolate; apps and nodes are few, and are searched by how they are shown.
+  /// A failed read stands as an error until the next stored batch reads again.
   UsageNamesProvider._({
     required UsageNamesFamily super.from,
     required (UsageDimension, int, int, String) super.argument,
   }) : super(
-         retry: null,
+         retry: _noRetry,
          name: r'usageNamesProvider',
          isAutoDispose: true,
          dependencies: null,
@@ -390,10 +393,11 @@ final class UsageNamesProvider
   }
 }
 
-String _$usageNamesHash() => r'578c4579d6c02cb3c6f744c4386d18d592199dd9';
+String _$usageNamesHash() => r'bf36eb758bef205f47ef1722e33dd0d79085d657';
 
 /// Domains are searched in the database, which keeps their many names off the
 /// UI isolate; apps and nodes are few, and are searched by how they are shown.
+/// A failed read stands as an error until the next stored batch reads again.
 
 final class UsageNamesFamily extends $Family
     with
@@ -403,7 +407,7 @@ final class UsageNamesFamily extends $Family
         > {
   UsageNamesFamily._()
     : super(
-        retry: null,
+        retry: _noRetry,
         name: r'usageNamesProvider',
         dependencies: null,
         $allTransitiveDependencies: null,
@@ -412,6 +416,7 @@ final class UsageNamesFamily extends $Family
 
   /// Domains are searched in the database, which keeps their many names off the
   /// UI isolate; apps and nodes are few, and are searched by how they are shown.
+  /// A failed read stands as an error until the next stored batch reads again.
 
   UsageNamesProvider call(
     UsageDimension dimension,

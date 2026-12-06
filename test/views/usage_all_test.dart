@@ -399,7 +399,7 @@ class _UnsearchableNames extends UsageDatabase {
     int? limit,
   }) async {
     if (terms.contains('bad')) {
-      throw StateError('unreadable');
+      throw Exception('unreadable');
     }
     return super.ranking(
       dimension,

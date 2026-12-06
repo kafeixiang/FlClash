@@ -144,11 +144,14 @@ Stream<UsageDetail> usageDetail(
   });
 }
 
+Duration? _noRetry(int retryCount, Object error) => null;
+
 typedef UsageAll = ({List<UsageRank> rows, bool more});
 
 /// Domains are searched in the database, which keeps their many names off the
 /// UI isolate; apps and nodes are few, and are searched by how they are shown.
-@riverpod
+/// A failed read stands as an error until the next stored batch reads again.
+@Riverpod(retry: _noRetry)
 Stream<List<UsageRank>> usageNames(
   Ref ref,
   UsageDimension dimension,
