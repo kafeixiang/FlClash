@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:fl_clash/database/usage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +23,19 @@ UsageSample _sample(
     up: up,
     down: down,
   );
+}
+
+class _CountBatches extends QueryInterceptor {
+  var batches = 0;
+
+  @override
+  Future<void> runBatched(
+    QueryExecutor executor,
+    BatchedStatements statements,
+  ) {
+    batches++;
+    return super.runBatched(executor, statements);
+  }
 }
 
 void main() {
@@ -119,4 +133,26 @@ void main() {
     expect(hosts, hasLength(usageHostsPerDay + 1));
     expect(hosts.last, (name: '', up: 0, down: 2));
   });
+
+  test(
+    'a batch of many entries is stored a slice at a time, and adds up',
+    () async {
+      final counting = _CountBatches();
+      await database.close();
+      database = UsageDatabase(NativeDatabase.memory().interceptWith(counting));
+      final samples = [
+        for (var i = 0; i < usageIngestSlice * 3 + 1; i++)
+          _sample(first, domain: 'site${i % 7}.example.com', up: 1, down: 2),
+      ];
+
+      await database.ingest(1, samples);
+
+      expect(counting.batches, 4);
+      final hours = await database.hours(20260301);
+      expect(
+        hours.values.fold<int>(0, (sum, hour) => sum + hour.up),
+        samples.length,
+      );
+    },
+  );
 }

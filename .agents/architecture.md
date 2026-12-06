@@ -1624,7 +1624,8 @@ last stored one only, so `UsageAction` works the spool one file at a time: `head
 it, and only a drop that succeeded lets it read the next or take from the Core. Only that side deletes, and the spool's
 lock makes a step that is running as the engine attaches end before the head is answered. Clearing app data clears the
 spool after `UsageAction.close` has waited for the step in flight. The service learns the switch from
-`SharedState.trafficStatistics`. Counts of a process the system kills are lost with the Core's memory.
+`SharedState.trafficStatistics`. `ingest` builds its statements `usageIngestSlice` entries at a time, so a batch of tens of thousands never holds the UI
+isolate for a frame. Counts of a process the system kills are lost with the Core's memory.
 
 Tables:
 

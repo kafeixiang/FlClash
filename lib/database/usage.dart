@@ -9,6 +9,10 @@ part 'generated/usage.g.dart';
 
 const usageHostsPerDay = 1000;
 
+/// A slice is about 4 ms of statements built on the UI isolate; a batch of
+/// tens of thousands of entries is stored a slice at a time.
+const usageIngestSlice = 200;
+
 const _openDayMark = 'openDay';
 const _batchMark = 'batch';
 
@@ -151,52 +155,55 @@ class UsageDatabase extends _$UsageDatabase {
         return;
       }
       var latest = 0;
-      await this.batch((writes) {
-        for (final sample in samples) {
-          final time = sample.slot.toLocal();
-          final day = usageDay(time);
-          if (day > latest) {
-            latest = day;
+      for (var from = 0; from < samples.length; from += usageIngestSlice) {
+        final slice = samples.skip(from).take(usageIngestSlice);
+        await this.batch((writes) {
+          for (final sample in slice) {
+            final time = sample.slot.toLocal();
+            final day = usageDay(time);
+            if (day > latest) {
+              latest = day;
+            }
+            final up = Constant(sample.up);
+            final down = Constant(sample.down);
+            writes.insert(
+              usageHours,
+              UsageHoursCompanion.insert(
+                day: day,
+                hour: time.hour,
+                direct: sample.direct,
+                up: sample.up,
+                down: sample.down,
+              ),
+              onConflict: DoUpdate<$UsageHoursTable, UsageHourRow>(
+                (old) => UsageHoursCompanion.custom(
+                  up: old.up + up,
+                  down: old.down + down,
+                ),
+              ),
+            );
+            writes.insert(
+              usageRecords,
+              UsageRecordsCompanion.insert(
+                day: day,
+                app: sample.app,
+                domain: sample.domain,
+                host: sample.host,
+                node: sample.direct ? 'DIRECT' : sample.node,
+                direct: sample.direct,
+                up: sample.up,
+                down: sample.down,
+              ),
+              onConflict: DoUpdate<$UsageRecordsTable, UsageRecordRow>(
+                (old) => UsageRecordsCompanion.custom(
+                  up: old.up + up,
+                  down: old.down + down,
+                ),
+              ),
+            );
           }
-          final up = Constant(sample.up);
-          final down = Constant(sample.down);
-          writes.insert(
-            usageHours,
-            UsageHoursCompanion.insert(
-              day: day,
-              hour: time.hour,
-              direct: sample.direct,
-              up: sample.up,
-              down: sample.down,
-            ),
-            onConflict: DoUpdate<$UsageHoursTable, UsageHourRow>(
-              (old) => UsageHoursCompanion.custom(
-                up: old.up + up,
-                down: old.down + down,
-              ),
-            ),
-          );
-          writes.insert(
-            usageRecords,
-            UsageRecordsCompanion.insert(
-              day: day,
-              app: sample.app,
-              domain: sample.domain,
-              host: sample.host,
-              node: sample.direct ? 'DIRECT' : sample.node,
-              direct: sample.direct,
-              up: sample.up,
-              down: sample.down,
-            ),
-            onConflict: DoUpdate<$UsageRecordsTable, UsageRecordRow>(
-              (old) => UsageRecordsCompanion.custom(
-                up: old.up + up,
-                down: old.down + down,
-              ),
-            ),
-          );
-        }
-      });
+        });
+      }
       await _setMark(_batchMark, batch);
       await _closeDaysBefore(latest);
     });
