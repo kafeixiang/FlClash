@@ -242,7 +242,6 @@ abstract class MitmModuleSource with _$MitmModuleSource {
     required String path,
     @Default({}) Map<String, String> arguments,
     @Default({}) Map<String, String> attachments,
-    @Default({}) Map<String, String> adoptResources,
     @Default(true) bool enabled,
     @Default({}) Set<String> policies,
     @Default({}) Map<String, Object?> network,

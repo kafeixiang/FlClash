@@ -182,10 +182,6 @@ MitmModuleSource mitmModuleSourceOf(MitmModule module, MitmModuleRead? read) =>
       path: '$mitmModulesDirectoryName/${module.fileName}',
       arguments: module.arguments,
       attachments: mitmAttachments(module),
-      adoptResources: {
-        for (final MapEntry(:key, :value) in module.resources.entries)
-          if (isMitmResourceUrl(key)) key: value,
-      },
       enabled: read != null,
       policies: read?.namedPolicies ?? const {},
       network: read?.network ?? const {},

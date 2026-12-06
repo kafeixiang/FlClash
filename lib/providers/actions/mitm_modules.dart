@@ -299,11 +299,7 @@ class MitmModulesAction extends _$MitmModulesAction {
             name: content.read.meta.name ?? current.name,
             description: content.read.meta.desc ?? '',
             system: content.read.meta.system,
-            resources: {
-              ...mitmAttachments(current),
-              for (final resource in content.read.resources)
-                resource.url: ?current.resources[resource.url],
-            },
+            resources: mitmAttachments(current),
             lastUpdateTime: DateTime.now(),
           );
       putModule(saved, first: first);

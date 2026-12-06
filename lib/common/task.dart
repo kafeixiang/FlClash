@@ -332,8 +332,6 @@ void _applySnifferAndMitm(
             if (module.arguments.isNotEmpty) 'arguments': module.arguments,
             if (module.attachments.isNotEmpty)
               'attachments': module.attachments,
-            if (module.adoptResources.isNotEmpty)
-              'adopt-resources': module.adoptResources,
           },
       ],
       'module-language': mitmModuleLanguage,

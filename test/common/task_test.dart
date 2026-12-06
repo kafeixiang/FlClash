@@ -1105,7 +1105,6 @@ void main() {
               path: 'modules/7.sgmodule',
               arguments: {'Host': '*.example.com'},
               attachments: {'own.js': 'ab12.js'},
-              adoptResources: {'https://cdn.test/a.js': 'cd34.js'},
             ),
             MitmModuleSource(name: '8', path: 'modules/8.plugin'),
             MitmModuleSource(
@@ -1124,7 +1123,6 @@ void main() {
             'path': 'modules/7.sgmodule',
             'arguments': {'Host': '*.example.com'},
             'attachments': {'own.js': 'ab12.js'},
-            'adopt-resources': {'https://cdn.test/a.js': 'cd34.js'},
           },
           {'name': '8', 'path': 'modules/8.plugin'},
           {'name': '9', 'path': 'modules/9.sgmodule', 'enabled': false},

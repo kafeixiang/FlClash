@@ -173,7 +173,7 @@ hostname = %APPEND% example.com
   });
 
   test(
-    'a file FlClash stored stays for the Core while a line reads it',
+    'an update forgets the files FlClash stored before the Core fetched them',
     () async {
       serve(['Sample']);
       final added = await action().addFromUrl(urlOf('/sample.sgmodule'));
@@ -190,7 +190,7 @@ hostname = %APPEND% example.com
       await action().updateModule((await stored()).single);
 
       final saved = (await stored()).single;
-      expect(saved.resources, {urlOf('/blank.json'): 'ab12.json'});
+      expect(saved.resources, isEmpty);
     },
   );
 
