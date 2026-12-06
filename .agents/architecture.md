@@ -1613,19 +1613,22 @@ so `CoreManager` has `UsageAction` collect on connect, on return to the foregrou
 collected once more before it is restarted or closed. Each collection takes one batch: a moving connection never leaves
 the Core with nothing to give. The switch decides every take: only `UsageAction` asks, in its queue, so the stats page,
 the timer, the foreground, a restart and an exit never reopen a recording that was stopped, and the closing of the
-switch takes its last batch and always sends `usage.stop`. Backups of the system leave `usage.sqlite` and its files out
+switch takes its last batch and always sends `usage.stop`; a close made while disconnected takes none, and the
+connect event sends the `usage.stop` instead. Backups of the system leave `usage.sqlite` and its files out
 (`res/xml/backup_rules.xml`, `data_extraction_rules.xml`), and the Android spool lives in `noBackupFilesDir`.
 
 On Android the Core outlives the engine, so while no engine is attached and a run is up `UsageCollector` (`android/app`,
 driven by the published run state and never an owner of service intent) has `UsageSpool` take a batch when the run is
-first seen and every minute after, written as `<batch id>.json` before it is acked, and none while the spool holds 2000
-files, so the Core keeps counting and merging. The Core gives one batch at a time and the database tells a batch from the
-last stored one only, so `UsageAction` works the spool one file at a time: `headUsage` the oldest, store it, `dropUsage`
-it, and only a drop that succeeded lets it read the next or take from the Core. Only that side deletes, and the spool's
-lock makes a step that is running as the engine attaches end before the head is answered. Clearing app data clears the
-spool after `UsageAction.close` has waited for the step in flight. The service learns the switch from
-`SharedState.trafficStatistics`. `ingest` builds its statements `usageIngestSlice` entries at a time, so a batch of tens of thousands never holds the UI
-isolate for a frame. Counts of a process the system kills are lost with the Core's memory.
+first seen and every minute after. A step always takes, since the first take starts a Core's recording, but with 2000
+files in the spool it writes and acks no new one: the batch stays with the Core, which keeps counting and merging. A file
+is written as `<batch id>.json` before its ack. The Core gives one batch at a time and the database tells a batch from the
+last stored one only, so `UsageAction` works the spool one file at a time: `headUsage` the oldest (which also waits out a
+native step begun before the engine attached), take from the Core to start its recording, hold that batch, store each
+file and `dropUsage` it, and only then store and ack the held batch. Only that side deletes. Clearing app data
+stops the Core's recording, then clears the spool, after `UsageAction.close` has waited for the step in flight; a Core
+that is not running holds nothing to stop, while a session that failed fails the clear and leaves the spool. The service
+learns the switch from `SharedState.trafficStatistics`; a snapshot written before that field existed takes the user's choice from the config. `ingest` builds its statements `usageIngestSlice` entries at a time, so a batch of tens of thousands never holds
+the UI isolate for a frame. Counts of a process the system kills are lost with the Core's memory.
 
 Tables:
 

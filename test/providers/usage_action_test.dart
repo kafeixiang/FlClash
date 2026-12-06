@@ -20,6 +20,7 @@ import 'package:mocktail/mocktail.dart';
 import '../helpers/core_mocks.dart';
 
 final _slot = DateTime(2026, 3, 1, 23, 45);
+final events = <String>[];
 
 UsageBatch _batch(int id, {int up = 1}) => UsageBatch(
   id: id,
@@ -44,9 +45,11 @@ class _Spool {
   var cleared = false;
   String? dropFailure;
   var headFailure = false;
+  void Function(String file)? onDrop;
 
   Future<Object?> handle(MethodCall call) async {
     calls.add(call.method);
+    events.add(call.method);
     switch (call.method) {
       case 'headUsage':
         if (headFailure) {
@@ -61,6 +64,7 @@ class _Spool {
           throw PlatformException(code: 'USAGE_SPOOL');
         }
         dropped.add(file);
+        onDrop?.call(file);
         kept.removeWhere((entry) => entry.file == file);
       case 'clearUsage':
         cleared = true;
@@ -127,14 +131,17 @@ void main() {
     usageDatabase = UsageDatabase(NativeDatabase.memory());
     mocks = coreMocks();
     waiting = [];
+    events.clear();
     spool = _Spool();
-    onAndroid = () => true;
+    system.androidOverride = true;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(Service().methodChannel, spool.handle);
-    when(() => mocks.api.takeUsage()).thenAnswer(
-      (_) async => waiting.isEmpty ? const UsageBatch() : waiting.first,
-    );
+    when(() => mocks.api.takeUsage()).thenAnswer((_) async {
+      events.add('take');
+      return waiting.isEmpty ? const UsageBatch() : waiting.first;
+    });
     when(() => mocks.api.ackUsage(any())).thenAnswer((invocation) async {
+      events.add('ack');
       waiting.removeWhere(
         (batch) => batch.id == invocation.positionalArguments.single,
       );
@@ -156,7 +163,7 @@ void main() {
   });
 
   tearDown(() async {
-    onAndroid = () => system.isAndroid;
+    system.androidOverride = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(Service().methodChannel, null);
     container.dispose();
@@ -239,15 +246,67 @@ void main() {
     verifyInOrder([() => mocks.api.ackUsage(7), () => mocks.api.stopUsage()]);
   });
 
-  test('what the service kept is stored before the Core is asked', () async {
+  test('what the service kept is stored before the Core\'s batch is, which '
+      'the Core is asked for first', () async {
     spool.kept = [_kept('a.json', _batch(3, up: 4))];
     waiting = [_batch(7, up: 5)];
 
     await action().collect();
 
     expect(await stored(), 9);
-    expect(spool.dropped, ['a.json']);
-    expect(spool.calls, ['headUsage', 'dropUsage', 'headUsage']);
+    expect(events, ['headUsage', 'take', 'dropUsage', 'headUsage', 'ack']);
+  });
+
+  for (final (name, run) in <(String, Future<void> Function())>[
+    ('collect', () => action().collect()),
+    ('collectLast', () => action().collectLast()),
+    ('end', () => action().end()),
+  ]) {
+    test('$name starts a Core counting before it imports what the service '
+        'kept, so what comes meanwhile is counted', () async {
+      var recording = false;
+      when(() => mocks.api.takeUsage()).thenAnswer((_) async {
+        recording = true;
+        return waiting.isEmpty ? const UsageBatch() : waiting.first;
+      });
+      spool.kept = [
+        _kept('a.json', _batch(3, up: 1)),
+        _kept('b.json', _batch(4, up: 2)),
+      ];
+      spool.onDrop = (file) {
+        if (file == 'a.json' && recording) {
+          waiting = [_batch(8, up: 16)];
+        }
+      };
+
+      await run();
+
+      await action().collect();
+
+      expect(spool.dropped, ['a.json', 'b.json']);
+      expect(await stored(), 19);
+    });
+  }
+
+  test('a Core batch waits for the kept ones, and comes again if they '
+      'fail', () async {
+    spool.kept = [
+      _kept('a.json', _batch(3, up: 1)),
+      _kept('b.json', _batch(4)),
+    ];
+    spool.dropFailure = 'a.json';
+    waiting = [_batch(7, up: 5)];
+
+    await action().collect();
+
+    expect(await stored(), 1);
+    verify(() => mocks.api.takeUsage()).called(1);
+    verifyNever(() => mocks.api.ackUsage(any()));
+    spool.dropFailure = null;
+    await action().collect();
+
+    expect(await stored(), 7);
+    expect(spool.dropped, ['a.json', 'b.json']);
   });
 
   test('kept batches are stored oldest first, each dropped before the next '
@@ -281,7 +340,7 @@ void main() {
     await action().collect();
 
     expect(spool.dropped, isEmpty);
-    verifyNever(() => mocks.api.takeUsage());
+    verifyNever(() => mocks.api.ackUsage(any()));
   });
 
   test(
@@ -295,11 +354,12 @@ void main() {
         _kept('b.json', _batch(5, up: 2)),
         _kept('c.json', _batch(6, up: 4)),
       ];
+      waiting = [_batch(9, up: 8)];
 
       await action().collect();
 
       expect(spool.dropped, ['a.json']);
-      verifyNever(() => mocks.api.takeUsage());
+      verifyNever(() => mocks.api.ackUsage(any()));
       failing.failing = 0;
       container.dispose();
       container = ProviderContainer(
@@ -309,37 +369,25 @@ void main() {
       await action().collect();
 
       expect(spool.dropped, ['a.json', 'b.json', 'c.json']);
-      expect(await stored(), 7);
+      expect(await stored(), 15);
     },
   );
 
   test('a batch stored but not dropped is not counted again', () async {
     spool.kept = [_kept('a.json', _batch(3, up: 4))];
     spool.dropFailure = 'a.json';
+    waiting = [_batch(7, up: 5)];
 
     await action().collect();
 
     expect(await stored(), 4);
-    verifyNever(() => mocks.api.takeUsage());
+    verifyNever(() => mocks.api.ackUsage(any()));
     spool.dropFailure = null;
     await action().collect();
 
-    expect(await stored(), 4);
+    expect(await stored(), 9);
     expect(spool.dropped, ['a.json']);
   });
-
-  test(
-    'a drop that fails does not let the next batch or the Core in',
-    () async {
-      spool.kept = [_kept('a.json', _batch(3)), _kept('b.json', _batch(4))];
-      spool.dropFailure = 'a.json';
-
-      await action().collect();
-
-      expect(spool.calls, ['headUsage', 'dropUsage']);
-      verifyNever(() => mocks.api.takeUsage());
-    },
-  );
 
   test(
     'a batch that cannot be read from the service holds the Core back',
@@ -450,7 +498,7 @@ void main() {
   });
 
   test('without a service the Core is asked as it was', () async {
-    onAndroid = () => false;
+    system.androidOverride = false;
     waiting = [_batch(7, up: 5)];
 
     await action().collect();

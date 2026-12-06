@@ -41,21 +41,12 @@ final class StopService extends ServiceCommand {
 
 typedef SpooledUsage = ({String file, String batch});
 
-abstract interface class UsageSpool {
-  /// The oldest kept batch, which stays until [dropUsage] names it.
-  Future<SpooledUsage?> headUsage();
-
-  Future<void> dropUsage(String file);
-
-  Future<void> clearUsage();
-}
-
 abstract mixin class ServiceListener {
   /// [revision] is the command the stop answers; whether it still matters is the listener's call.
   void onServiceStopped(int revision, [ServiceStartFailure? failure]) {}
 }
 
-class Service implements UsageSpool {
+class Service {
   static Service? _instance;
   late MethodChannel methodChannel;
   static const _coreChannel = MethodChannel('$packageName/core');
@@ -179,7 +170,6 @@ class Service implements UsageSpool {
         '';
   }
 
-  @override
   Future<SpooledUsage?> headUsage() async {
     final head = await methodChannel.invokeMapMethod<String, String>(
       'headUsage',
@@ -187,12 +177,10 @@ class Service implements UsageSpool {
     return head == null ? null : (file: head['file']!, batch: head['batch']!);
   }
 
-  @override
   Future<void> dropUsage(String file) {
     return methodChannel.invokeMethod<void>('dropUsage', file);
   }
 
-  @override
   Future<void> clearUsage() => methodChannel.invokeMethod<void>('clearUsage');
 
   Future<bool> shutdown() async {
@@ -220,7 +208,4 @@ class Service implements UsageSpool {
   }
 }
 
-@visibleForTesting
-bool Function() onAndroid = () => system.isAndroid;
-
-Service? get service => onAndroid() ? Service() : null;
+Service? get service => system.isAndroid ? Service() : null;

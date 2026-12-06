@@ -55,14 +55,14 @@ void main() {
   test('clears what the service kept of the traffic statistics', () async {
     await mockPreferences();
     final calls = <String>[];
-    onAndroid = () => true;
+    system.androidOverride = true;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(Service().methodChannel, (call) async {
           calls.add(call.method);
           return null;
         });
     addTearDown(() {
-      onAndroid = () => system.isAndroid;
+      system.androidOverride = null;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(Service().methodChannel, null);
     });

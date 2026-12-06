@@ -18,9 +18,8 @@ class UsageAction extends _$UsageAction {
 
   Future<void> end() => _enqueue(() async {
     try {
-      await _storeKept();
-      await _takeLive();
-      await _takeLive();
+      await _collect(live: true);
+      await _collect(live: true);
     } finally {
       await _stop();
     }
@@ -54,39 +53,36 @@ class UsageAction extends _$UsageAction {
     });
   }
 
-  /// The first take starts the Core's recording, so none follows a closed switch.
-  Future<void> _take() async {
-    await _storeKept();
-    if (ref.read(appSettingProvider).trafficStatistics) {
-      await _takeLive();
-    }
-  }
+  Future<void> _take() =>
+      _collect(live: ref.read(appSettingProvider).trafficStatistics);
 
-  Future<void> _takeLive() async {
+  /// The head read waits out a native step begun before the engine attached. The take
+  /// opens the Core's recording, but its batch waits until the kept ones are stored:
+  /// the database tells a batch from the last stored one only.
+  Future<void> _collect({required bool live}) async {
+    final first = await service?.headUsage();
     final api = ref.read(coreHandlerProvider).api;
-    final batch = await api.takeUsage();
-    if (batch.id == 0) {
-      return;
+    final batch = live ? await api.takeUsage() : null;
+    await _storeKept(first);
+    if (batch != null && batch.id != 0) {
+      await usageDatabase.ingest(batch.id, _samples(batch));
+      await api.ackUsage(batch.id);
     }
-    await usageDatabase.ingest(batch.id, _samples(batch));
-    await api.ackUsage(batch.id);
   }
 
   Future<void> _stop() => ref.read(coreHandlerProvider).api.stopUsage();
 
-  /// The database tells a batch from the last stored one only, so each is dropped before the next is read.
-  Future<void> _storeKept() async {
+  Future<void> _storeKept(SpooledUsage? first) async {
     final spool = service;
     if (spool == null) {
       return;
     }
-    for (var kept = await spool.headUsage(); kept != null;) {
+    for (var kept = first; kept != null; kept = await spool.headUsage()) {
       final batch = await _parse(kept);
       if (batch != null) {
         await usageDatabase.ingest(batch.id, batch.samples);
       }
       await spool.dropUsage(kept.file);
-      kept = await spool.headUsage();
     }
   }
 
