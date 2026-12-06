@@ -39,12 +39,21 @@ final class StopService extends ServiceCommand {
   const StopService() : super('stop');
 }
 
+typedef SpooledUsage = ({String file, String batch});
+
+abstract interface class UsageSpool {
+  /// Oldest first; nothing is removed until [dropUsage] names it.
+  Future<List<SpooledUsage>> drainUsage();
+
+  Future<void> dropUsage(List<String> files);
+}
+
 abstract mixin class ServiceListener {
   /// [revision] is the command the stop answers; whether it still matters is the listener's call.
   void onServiceStopped(int revision, [ServiceStartFailure? failure]) {}
 }
 
-class Service {
+class Service implements UsageSpool {
   static Service? _instance;
   late MethodChannel methodChannel;
   static const _coreChannel = MethodChannel('$packageName/core');
@@ -166,6 +175,24 @@ class Service {
           json.encode(state),
         ) ??
         '';
+  }
+
+  @override
+  Future<List<SpooledUsage>> drainUsage() async {
+    final kept =
+        await methodChannel.invokeListMethod<Map<Object?, Object?>>(
+          'drainUsage',
+        ) ??
+        const [];
+    return [
+      for (final entry in kept)
+        (file: entry['file'] as String, batch: entry['batch'] as String),
+    ];
+  }
+
+  @override
+  Future<void> dropUsage(List<String> files) {
+    return methodChannel.invokeMethod<void>('dropUsage', files);
   }
 
   Future<bool> shutdown() async {

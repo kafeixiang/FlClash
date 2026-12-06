@@ -204,6 +204,7 @@ SharedState sharedState(Ref ref) {
         onlyStatisticsProxy: state.onlyStatisticsProxy,
         showStopAction: state.showNotificationStopAction,
         checkCertificate: state.checkCertificate,
+        trafficStatistics: state.trafficStatistics,
       ),
     ),
   );
@@ -215,6 +216,7 @@ SharedState sharedState(Ref ref) {
   return SharedState(
     currentProfileName: currentProfileName,
     onlyStatisticsProxy: onlyStatisticsProxy,
+    trafficStatistics: appSetting.trafficStatistics,
     showStopAction: appSetting.showStopAction,
     stopText: currentAppLocalizations.stop,
     stopTip: currentAppLocalizations.stopVpn,

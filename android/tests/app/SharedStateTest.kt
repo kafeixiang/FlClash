@@ -103,6 +103,13 @@ class SharedStateTest {
     }
 
     @Test
+    fun `traffic statistics stay off until Flutter says otherwise`() {
+        assertEquals(false, gson.fromJson("{}", SharedState::class.java).trafficStatistics)
+        val on = gson.fromJson("""{"trafficStatistics":true}""", SharedState::class.java)
+        assertEquals(true, on.trafficStatistics)
+    }
+
+    @Test
     fun `a partial document keeps defaults for the fields it omits`() {
         val state = gson.fromJson("""{"currentProfileName":"Work"}""", SharedState::class.java)
 

@@ -175,6 +175,7 @@ abstract class SharedState with _$SharedState {
     required bool onlyStatisticsProxy,
     @Default(true) bool showStopAction,
     @Default(false) bool mitm,
+    @Default(false) bool trafficStatistics,
   }) = _SharedState;
 
   factory SharedState.fromJson(Map<String, Object?> json) =>

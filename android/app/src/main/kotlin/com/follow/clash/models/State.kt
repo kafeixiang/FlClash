@@ -11,6 +11,7 @@ data class SharedState(
     val onlyStatisticsProxy: Boolean = false,
     val showStopAction: Boolean = true,
     val mitm: Boolean = false,
+    val trafficStatistics: Boolean = false,
     val vpnOptions: VpnOptions? = null,
     // The Core's own setup params, handed on as Flutter wrote them.
     val setupParams: JsonObject? = null,

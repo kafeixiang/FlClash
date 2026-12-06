@@ -835,6 +835,52 @@ abstract class _$UpdatingAction extends $Notifier<void> {
   }
 }
 
+/// Only Android has one: its service takes the counts while the engine is away.
+
+@ProviderFor(usageSpool)
+final usageSpoolProvider = UsageSpoolProvider._();
+
+/// Only Android has one: its service takes the counts while the engine is away.
+
+final class UsageSpoolProvider
+    extends $FunctionalProvider<UsageSpool?, UsageSpool?, UsageSpool?>
+    with $Provider<UsageSpool?> {
+  /// Only Android has one: its service takes the counts while the engine is away.
+  UsageSpoolProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'usageSpoolProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$usageSpoolHash();
+
+  @$internal
+  @override
+  $ProviderElement<UsageSpool?> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  UsageSpool? create(Ref ref) {
+    return usageSpool(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(UsageSpool? value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<UsageSpool?>(value),
+    );
+  }
+}
+
+String _$usageSpoolHash() => r'd1dd7d3834151948e24df896ceaf5eeb50dacccb';
+
 @ProviderFor(UsageAction)
 final usageActionProvider = UsageActionProvider._();
 
@@ -866,7 +912,7 @@ final class UsageActionProvider extends $NotifierProvider<UsageAction, void> {
   }
 }
 
-String _$usageActionHash() => r'c20f40df10d4dbe86cd22ec37b21802a3ac5e984';
+String _$usageActionHash() => r'54827386b1ed7a5e4fbcea12cf343c0c28993e1c';
 
 abstract class _$UsageAction extends $Notifier<void> {
   void build();

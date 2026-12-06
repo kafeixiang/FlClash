@@ -94,6 +94,9 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
 
     val runState = mutableRunState.asStateFlow()
 
+    val trafficStatistics: Boolean
+        get() = sharedState.trafficStatistics
+
     val isRunRequested: Boolean
         get() = arbiter.isRunningRequested
 

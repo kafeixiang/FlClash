@@ -196,6 +196,32 @@ void main() {
       );
     });
 
+    test('the kept usage comes back oldest first and goes by name', () async {
+      mockChannel((call) async {
+        if (call.method == 'drainUsage') {
+          return [
+            {'file': 'a.json', 'batch': '{"id":1}'},
+            {'file': 'b.json', 'batch': '{"id":2}'},
+          ];
+        }
+        return null;
+      });
+
+      final kept = await Service().drainUsage();
+      await Service().dropUsage([kept.first.file]);
+
+      expect(kept.map((entry) => entry.file), ['a.json', 'b.json']);
+      expect(kept.last.batch, '{"id":2}');
+      expect(calls.last.method, 'dropUsage');
+      expect(calls.last.arguments, ['a.json']);
+    });
+
+    test('a service with nothing kept answers an empty list', () async {
+      mockChannel((_) async => null);
+
+      expect(await Service().drainUsage(), isEmpty);
+    });
+
     test('syncState sends the encoded shared state', () async {
       mockChannel((_) async => 'ok');
       const state = SharedState(

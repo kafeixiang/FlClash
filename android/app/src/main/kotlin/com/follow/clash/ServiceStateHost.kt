@@ -94,11 +94,13 @@ internal object AndroidServiceStateHost : ServiceStateHost {
 
     fun attachFlutterEngine(engine: FlutterEngine) {
         attachment = FlutterAttachment(engine, engine.plugin<ServicePlugin>())
+        UsageCollector.spool.setEngineAttached(true)
     }
 
     fun detachFlutterEngine(engine: FlutterEngine) {
         if (attachment?.engine === engine) {
             attachment = null
+            UsageCollector.spool.setEngineAttached(false)
         }
     }
 

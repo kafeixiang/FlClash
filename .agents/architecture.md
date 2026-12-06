@@ -1611,7 +1611,12 @@ Traffic statistics live apart in `usage.sqlite` (`lib/database/usage.dart`, its 
 carry it, since it names the apps and domains visited, and clearing app data deletes it. The Core counts in memory only,
 so `CoreManager` has `UsageAction` collect on connect, on return to the foreground and every minute, and a Core is
 collected once more before it is restarted or closed. Each collection takes one batch: a moving connection never leaves
-the Core with nothing to give.
+the Core with nothing to give. On Android the Core outlives the engine, so while no engine is attached and a run is up
+`UsageCollector` (`android/app`, driven by the published run state, never an owner of service intent) has `UsageSpool`
+take a batch every minute into `files/usage-spool/`, written before it is acked. `UsageAction` first asks the service
+to `drainUsage`, stores each kept batch oldest first and then `dropUsage`s the ones stored; only that side deletes, and
+the spool's lock makes a step that is running as the engine attaches end before the drain answers. The service learns
+the switch from `SharedState.trafficStatistics`. Counts of a process the system kills are lost with the Core's memory.
 
 Tables:
 

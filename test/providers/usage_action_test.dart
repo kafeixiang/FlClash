@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:drift/native.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/database/usage.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/plugins/service.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/core.dart';
@@ -31,6 +33,58 @@ UsageBatch _batch(int id, {int up = 1}) => UsageBatch(
   ],
 );
 
+class _Spool implements UsageSpool {
+  var kept = <SpooledUsage>[];
+  final dropped = <String>[];
+  final calls = <String>[];
+
+  @override
+  Future<List<SpooledUsage>> drainUsage() async {
+    calls.add('drain');
+    return kept;
+  }
+
+  @override
+  Future<void> dropUsage(List<String> files) async {
+    calls.add('drop');
+    dropped.addAll(files);
+  }
+}
+
+SpooledUsage _kept(String file, UsageBatch batch) => (
+  file: file,
+  batch: json.encode({
+    'id': batch.id,
+    'entries': [
+      for (final entry in batch.entries)
+        {
+          'slot': entry.slot,
+          'app': entry.app,
+          'domain': entry.domain,
+          'host': entry.host,
+          'node': entry.node,
+          'direct': entry.direct,
+          'up': entry.up,
+          'down': entry.down,
+        },
+    ],
+  }),
+);
+
+class _FailingBatch extends UsageDatabase {
+  _FailingBatch(this.failing) : super(NativeDatabase.memory());
+
+  final int failing;
+
+  @override
+  Future<void> ingest(int batch, List<UsageSample> samples) {
+    if (batch == failing) {
+      throw StateError('no disk');
+    }
+    return super.ingest(batch, samples);
+  }
+}
+
 class _ExitSystemAction extends SystemAction {
   Future<void> endCore() => closeCore();
 }
@@ -39,6 +93,7 @@ void main() {
   late CoreMocks mocks;
   late ProviderContainer container;
   late List<UsageBatch> waiting;
+  late _Spool spool;
 
   UsageAction action() => container.read(usageActionProvider.notifier);
 
@@ -51,6 +106,7 @@ void main() {
     usageDatabase = UsageDatabase(NativeDatabase.memory());
     mocks = coreMocks();
     waiting = [];
+    spool = _Spool();
     when(() => mocks.api.takeUsage()).thenAnswer(
       (_) async => waiting.isEmpty ? const UsageBatch() : waiting.first,
     );
@@ -69,6 +125,7 @@ void main() {
     container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
+        usageSpoolProvider.overrideWithValue(spool),
         systemActionProvider.overrideWith(_ExitSystemAction.new),
       ],
     );
@@ -154,5 +211,81 @@ void main() {
 
     expect(await stored(), 5);
     verifyInOrder([() => mocks.api.ackUsage(7), () => mocks.api.stopUsage()]);
+  });
+
+  test('what the service kept is stored before the Core is asked', () async {
+    spool.kept = [_kept('a.json', _batch(3, up: 4))];
+    waiting = [_batch(7, up: 5)];
+
+    await action().collect();
+
+    expect(await stored(), 9);
+    expect(spool.dropped, ['a.json']);
+    expect(spool.calls, ['drain', 'drop']);
+  });
+
+  test('kept batches are stored oldest first and all dropped', () async {
+    spool.kept = [
+      _kept('a.json', _batch(3, up: 1)),
+      _kept('b.json', _batch(2, up: 2)),
+    ];
+
+    await action().collect();
+
+    expect(await stored(), 3);
+    expect(spool.dropped, ['a.json', 'b.json']);
+  });
+
+  test('a kept batch that cannot be stored stays kept', () async {
+    spool.kept = [_kept('a.json', _batch(3))];
+    waiting = [_batch(7)];
+    await usageDatabase.close();
+    usageDatabase = UsageDatabase(
+      NativeDatabase.memory(setup: (_) => throw StateError('no disk')),
+    );
+
+    await action().collect();
+
+    expect(spool.dropped, isEmpty);
+    verifyNever(() => mocks.api.takeUsage());
+  });
+
+  test('the kept batches stored before a failure are dropped', () async {
+    await usageDatabase.close();
+    usageDatabase = _FailingBatch(5);
+    spool.kept = [
+      _kept('a.json', _batch(4)),
+      _kept('b.json', _batch(5)),
+      _kept('c.json', _batch(6)),
+    ];
+
+    await action().collect();
+
+    expect(spool.dropped, ['a.json']);
+    verifyNever(() => mocks.api.takeUsage());
+  });
+
+  test('a kept batch nobody can read is dropped', () async {
+    spool.kept = [(file: 'a.json', batch: 'not json')];
+
+    await action().collect();
+
+    expect(spool.dropped, ['a.json']);
+  });
+
+  test('without a service the Core is asked as it was', () async {
+    final bare = ProviderContainer(
+      overrides: [
+        coreHandlerProvider.overrideWithValue(mocks.controller),
+        usageSpoolProvider.overrideWithValue(null),
+      ],
+    );
+    addTearDown(bare.dispose);
+    bare.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+    waiting = [_batch(7, up: 5)];
+
+    await bare.read(usageActionProvider.notifier).collect();
+
+    expect(await stored(), 5);
   });
 }

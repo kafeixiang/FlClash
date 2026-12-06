@@ -36,7 +36,7 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 .onFailure { error -> GlobalState.log("Unable to load the Core: $error") }
         }
         messenger = binding.binaryMessenger
-        serviceChannel = ServiceChannel(messenger, ServiceState.machine, scope, this)
+        serviceChannel = ServiceChannel(messenger, ServiceState.machine, scope, onPluginCall = this)
         // Serial: watchRoute keeps the latest intent by the order calls reach the Core.
         coreChannel = MethodChannel(
             messenger,

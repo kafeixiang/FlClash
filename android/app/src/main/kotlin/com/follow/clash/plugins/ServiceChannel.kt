@@ -2,6 +2,8 @@ package com.follow.clash.plugins
 
 import com.follow.clash.ServiceStateMachine
 import com.follow.clash.StartFailure
+import com.follow.clash.UsageCollector
+import com.follow.clash.UsageSpool
 import com.follow.clash.common.Components
 import com.follow.clash.models.RunObservation
 import com.follow.clash.models.SharedState
@@ -19,6 +21,7 @@ internal class ServiceChannel(
     messenger: BinaryMessenger,
     private val machine: ServiceStateMachine,
     private val scope: CoroutineScope,
+    private val usage: () -> UsageSpool = { UsageCollector.spool },
     private val onPluginCall: MethodChannel.MethodCallHandler,
 ) : MethodChannel.MethodCallHandler {
     private val channel = MethodChannel(messenger, NAME)
@@ -38,6 +41,8 @@ internal class ServiceChannel(
             "start" -> run(call, result, machine::requestStart)
             "restart" -> run(call, result, machine::requestRestart)
             "stop" -> stop(call, result)
+            "drainUsage" -> drainUsage(result)
+            "dropUsage" -> dropUsage(call, result)
             else -> onPluginCall.onMethodCall(call, result)
         }
     }
@@ -82,6 +87,24 @@ internal class ServiceChannel(
         val revision = call.argument<Int>("revision")
         machine.requestStop { recordCommand(revision) }
         result.success(null)
+    }
+
+    private fun drainUsage(result: MethodChannel.Result) {
+        scope.launch(Dispatchers.IO) {
+            result.success(usage().pending().map { mapOf("file" to it.file, "batch" to it.batch) })
+        }
+    }
+
+    private fun dropUsage(call: MethodCall, result: MethodChannel.Result) {
+        val files = call.arguments as? List<*>
+        if (files == null) {
+            result.error("INVALID_ARGUMENT", "A drop names the files it drops", null)
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            usage().discard(files.filterIsInstance<String>())
+            result.success(null)
+        }
     }
 
     private fun recordCommand(revision: Int?) {
