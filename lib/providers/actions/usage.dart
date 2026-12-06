@@ -60,7 +60,9 @@ class UsageAction extends _$UsageAction {
     await _collect(session: session);
   }
 
-  int? get _readySession => ref.read(coreHandlerProvider).api.readySession;
+  int? get _readySession => ref.read(coreStatusProvider) == CoreStatus.connected
+      ? ref.read(coreHandlerProvider).api.readySession
+      : null;
 
   Future<void> _enqueue(Future<void> Function() step) {
     return _queue = _queue.then((_) async {
