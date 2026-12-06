@@ -83,13 +83,15 @@ resolved-until-the-ceiling-moves rather than as debt:
 - `intl` is intentionally unbounded (`any`), which is not a bound this repository
   sets.
 
+`flutter_riverpod` 3.5 depends on `material_ui`, which brings it and
+`cupertino_ui` into the lock file. Nothing imports them, which
+`test/lint/design_package_test.dart` checks, and gen-l10n picks a design package
+only from the dependencies `pubspec.yaml` names, so `lib/l10n/l10n.dart` keeps
+`flutter_localizations`.
+
 The rest trail their latest releases only because the lock file was not
 refreshed, except for these:
 
-- `flutter_riverpod` 3.5.0 depends on `material_ui`, so a plain
-  `flutter pub upgrade` brings `material_ui` and `cupertino_ui` into the lock
-  file. Nothing fails when it does: `test/lint/design_package_test.dart` checks
-  imports, not the lock file.
 - `freezed` 4.0.3 needs `analyzer` 14; both resolve once the lock file is
   refreshed.
 - `test` 1.33.0 needs `test_api` 0.7.15, and `flutter_test` on Flutter 3.50 pins
