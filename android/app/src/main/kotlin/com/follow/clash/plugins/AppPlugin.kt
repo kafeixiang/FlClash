@@ -19,6 +19,7 @@ import com.follow.clash.common.Components
 import com.follow.clash.common.GlobalState
 import com.follow.clash.common.registerReceiverCompat
 import com.follow.clash.getPackageIconPath
+import com.follow.clash.getPackageLabel
 import com.follow.clash.packages.PackageResolver
 import com.follow.clash.showToast
 import com.google.gson.Gson
