@@ -82,3 +82,44 @@ Stream<UsageTop> usageTop(Ref ref, UsageDimension dimension, int from, int to) {
     return (rows: rows, count: count);
   });
 }
+
+typedef UsageDetail = ({
+  UsageSum sum,
+  List<(UsageDimension, List<UsageRank>)> parts,
+});
+
+/// The dimensions an item of [dimension] breaks down into, hosts aside.
+List<UsageDimension> usageDetailDimensions(UsageDimension dimension) => [
+  for (final other in [
+    UsageDimension.app,
+    UsageDimension.domain,
+    UsageDimension.node,
+  ])
+    if (other != dimension) other,
+];
+
+@riverpod
+Stream<UsageDetail> usageDetail(
+  Ref ref,
+  UsageDimension dimension,
+  String name,
+  int from,
+  int to,
+) {
+  final item = (dimension: dimension, name: name);
+  return _watched(() async {
+    final sum = usageDatabase.sumOf(item, from, to);
+    final parts = [
+      for (final other in usageDetailDimensions(dimension))
+        usageDatabase.ranking(other, from, to, within: item, limit: _topCount),
+    ];
+    final ranks = await Future.wait(parts);
+    return (
+      sum: await sum,
+      parts: [
+        for (final (index, other) in usageDetailDimensions(dimension).indexed)
+          (other, ranks[index]),
+      ],
+    );
+  });
+}

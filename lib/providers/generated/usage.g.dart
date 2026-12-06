@@ -62,7 +62,7 @@ final class AppLabelProvider
   }
 }
 
-String _$appLabelHash() => r'6ee91101d266b4b64a50826bc987ddef2d1737bc';
+String _$appLabelHash() => r'78ba3331e61912d29337709a7f436c621f06ec13';
 
 /// Only Android records an app by package name, which has a label to show.
 
@@ -242,4 +242,87 @@ final class UsageTopFamily extends $Family
 
   @override
   String toString() => r'usageTopProvider';
+}
+
+@ProviderFor(usageDetail)
+final usageDetailProvider = UsageDetailFamily._();
+
+final class UsageDetailProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<UsageDetail>,
+          UsageDetail,
+          Stream<UsageDetail>
+        >
+    with $FutureModifier<UsageDetail>, $StreamProvider<UsageDetail> {
+  UsageDetailProvider._({
+    required UsageDetailFamily super.from,
+    required (UsageDimension, String, int, int) super.argument,
+  }) : super(
+         retry: null,
+         name: r'usageDetailProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$usageDetailHash();
+
+  @override
+  String toString() {
+    return r'usageDetailProvider'
+        ''
+        '$argument';
+  }
+
+  @$internal
+  @override
+  $StreamProviderElement<UsageDetail> $createElement(
+    $ProviderPointer pointer,
+  ) => $StreamProviderElement(pointer);
+
+  @override
+  Stream<UsageDetail> create(Ref ref) {
+    final argument = this.argument as (UsageDimension, String, int, int);
+    return usageDetail(ref, argument.$1, argument.$2, argument.$3, argument.$4);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is UsageDetailProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$usageDetailHash() => r'459e591c975e4900d9d7b5d19e77e966b12d6932';
+
+final class UsageDetailFamily extends $Family
+    with
+        $FunctionalFamilyOverride<
+          Stream<UsageDetail>,
+          (UsageDimension, String, int, int)
+        > {
+  UsageDetailFamily._()
+    : super(
+        retry: null,
+        name: r'usageDetailProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  UsageDetailProvider call(
+    UsageDimension dimension,
+    String name,
+    int from,
+    int to,
+  ) => UsageDetailProvider._(argument: (dimension, name, from, to), from: this);
+
+  @override
+  String toString() => r'usageDetailProvider';
 }

@@ -89,6 +89,8 @@ enum UsageDimension { app, domain, host, node }
 
 typedef UsageRank = ({String name, int up, int down});
 
+typedef UsageItem = ({UsageDimension dimension, String name});
+
 @DataClassName('UsageHourRow')
 class UsageHours extends Table {
   IntColumn get day => integer()();
@@ -239,8 +241,7 @@ class UsageDatabase extends _$UsageDatabase {
     UsageDimension dimension,
     int from,
     int to, {
-    String? app,
-    String? domain,
+    UsageItem? within,
     int? limit,
   }) async {
     final name = _nameOf(dimension);
@@ -255,11 +256,8 @@ class UsageDatabase extends _$UsageDatabase {
         OrderingTerm.desc(usageRecords.up.sum() + usageRecords.down.sum()),
         OrderingTerm.asc(name),
       ]);
-    if (app != null) {
-      query.where(usageRecords.app.equals(app));
-    }
-    if (domain != null) {
-      query.where(usageRecords.domain.equals(domain));
+    if (within != null) {
+      query.where(_nameOf(within.dimension).equals(within.name));
     }
     if (limit != null) {
       query.limit(limit);
@@ -269,6 +267,25 @@ class UsageDatabase extends _$UsageDatabase {
       for (final row in rows)
         (name: row.read(name)!, up: row.read(up)!, down: row.read(down)!),
     ];
+  }
+
+  Future<UsageSum> sumOf(UsageItem item, int from, int to) async {
+    final up = usageRecords.up.sum();
+    final down = usageRecords.down.sum();
+    final query = selectOnly(usageRecords)
+      ..addColumns([usageRecords.direct, up, down])
+      ..where(
+        usageRecords.day.isBetweenValues(from, to) &
+            _nameOf(item.dimension).equals(item.name),
+      )
+      ..groupBy([usageRecords.direct]);
+    var sum = const UsageSum();
+    for (final row in await query.get()) {
+      sum += row.read(usageRecords.direct)!
+          ? UsageSum(directUp: row.read(up)!, directDown: row.read(down)!)
+          : UsageSum(proxyUp: row.read(up)!, proxyDown: row.read(down)!);
+    }
+    return sum;
   }
 
   Future<Map<int, UsageSum>> _sums(

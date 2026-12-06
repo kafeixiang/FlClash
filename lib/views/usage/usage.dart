@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
+import 'usage_detail.dart';
 import 'usage_summary.dart';
 
 class UsageView extends ConsumerStatefulWidget {
@@ -84,16 +85,21 @@ class _UsageViewState extends ConsumerState<UsageView>
     final from = day ?? range.from;
     final to = day ?? range.to;
     final note = hour ? l.usageAllDay(usageRangeTitle(context, range)) : null;
+    final scope =
+        note ??
+        (day == null
+            ? usageRangeTitle(context, range)
+            : usageBarName(context, range, _selected!));
     final sections = [
-      for (final (dimension, title) in [
-        (UsageDimension.app, l.usageApps),
-        (UsageDimension.domain, l.usageDomains),
-        (UsageDimension.node, l.usageNodes),
+      for (final dimension in [
+        UsageDimension.app,
+        UsageDimension.domain,
+        UsageDimension.node,
       ])
         _Ranking(
           dimension: dimension,
-          title: title,
           note: note,
+          scope: scope,
           from: from,
           to: to,
         ),
@@ -156,15 +162,15 @@ class _UsageViewState extends ConsumerState<UsageView>
 class _Ranking extends ConsumerWidget {
   const _Ranking({
     required this.dimension,
-    required this.title,
     required this.note,
+    required this.scope,
     required this.from,
     required this.to,
   });
 
   final UsageDimension dimension;
-  final String title;
   final String? note;
+  final String scope;
   final int from;
   final int to;
 
@@ -176,19 +182,53 @@ class _Ranking extends ConsumerWidget {
     if (rows.isEmpty) {
       return const SizedBox.shrink();
     }
-    final largest = rows.fold(
-      1,
-      (value, row) => value > row.up + row.down ? value : row.up + row.down,
-    );
+    final largest = usageLargest(rows);
+    final title = usageDimensionTitle(context, dimension);
     final note = this.note;
     return generateSection(
       title: note == null ? title : '$title · $note',
       items: [
         for (final row in rows)
-          UsageRankRow(dimension: dimension, rank: row, largest: largest),
+          UsageRankRow(
+            dimension: dimension,
+            rank: row,
+            largest: largest,
+            onTap: () => showUsageDetail(
+              context,
+              dimension: dimension,
+              name: row.name,
+              scope: scope,
+              from: from,
+              to: to,
+            ),
+          ),
       ],
     );
   }
+}
+
+int usageLargest(List<UsageRank> rows) => rows.fold(
+  1,
+  (value, row) => value > row.up + row.down ? value : row.up + row.down,
+);
+
+String usageItemName(
+  BuildContext context,
+  WidgetRef ref,
+  UsageDimension dimension,
+  String name,
+) {
+  final l = context.appLocalizations;
+  if (name.isEmpty) {
+    return dimension == UsageDimension.app ? l.unknown : l.other;
+  }
+  if (dimension == UsageDimension.node && name == 'DIRECT') {
+    return l.direct;
+  }
+  if (dimension == UsageDimension.app) {
+    return ref.watch(appLabelProvider(name)).value ?? name;
+  }
+  return name;
 }
 
 class UsageRankRow extends ConsumerWidget {
@@ -197,53 +237,26 @@ class UsageRankRow extends ConsumerWidget {
     required this.dimension,
     required this.rank,
     required this.largest,
+    this.onTap,
   });
-
-  static const _markSize = 40.0;
 
   final UsageDimension dimension;
   final UsageRank rank;
   final int largest;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final l = context.appLocalizations;
     final total = rank.up + rank.down;
-    final label = dimension == UsageDimension.app
-        ? ref.watch(appLabelProvider(rank.name)).value
-        : null;
-    final name = rank.name.isEmpty
-        ? (dimension == UsageDimension.app ? l.unknown : l.other)
-        : rank.name == 'DIRECT' && dimension == UsageDimension.node
-        ? l.direct
-        : label ?? rank.name;
+    final name = usageItemName(context, ref, dimension, rank.name);
     final inset = DashboardColors.of(context).tone2;
-    final mark = Container(
-      width: _markSize,
-      height: _markSize,
-      alignment: Alignment.center,
-      decoration: ShapeDecoration(
-        color: inset,
-        shape: AppShape.all(AppCorner.sm),
-      ),
-      child: Text(
-        name.characters.first.toUpperCase(),
-        style: AppTextStyle.subheadline.of(context, emphasized: true),
-      ),
-    );
-    return Padding(
+    final row = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
       child: Row(
         spacing: 12,
         children: [
-          if (dimension == UsageDimension.app)
-            OwnPackageIcon(
-              packageName: rank.name,
-              size: _markSize,
-              builder: (_, icon) => icon ?? mark,
-            )
-          else if (dimension == UsageDimension.node)
-            mark,
+          if (dimension != UsageDimension.domain)
+            UsageItemMark(dimension: dimension, name: rank.name, shown: name),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -290,6 +303,57 @@ class UsageRankRow extends ConsumerWidget {
           ),
         ],
       ),
+    );
+    final onTap = this.onTap;
+    if (onTap == null) {
+      return row;
+    }
+    return PressSurface(
+      fill: Colors.transparent,
+      shape: AppShape.all(AppCorner.md),
+      onPressed: onTap,
+      child: row,
+    );
+  }
+}
+
+/// An app's icon, or the first letter of what an item is shown as.
+class UsageItemMark extends StatelessWidget {
+  const UsageItemMark({
+    super.key,
+    required this.dimension,
+    required this.name,
+    required this.shown,
+  });
+
+  static const _size = 40.0;
+
+  final UsageDimension dimension;
+  final String name;
+  final String shown;
+
+  @override
+  Widget build(BuildContext context) {
+    final letter = Container(
+      width: _size,
+      height: _size,
+      alignment: Alignment.center,
+      decoration: ShapeDecoration(
+        color: DashboardColors.of(context).tone2,
+        shape: AppShape.all(AppCorner.sm),
+      ),
+      child: Text(
+        shown.characters.first.toUpperCase(),
+        style: AppTextStyle.subheadline.of(context, emphasized: true),
+      ),
+    );
+    if (dimension != UsageDimension.app) {
+      return letter;
+    }
+    return OwnPackageIcon(
+      packageName: name,
+      size: _size,
+      builder: (_, icon) => icon ?? letter,
     );
   }
 }

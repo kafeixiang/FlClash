@@ -3,6 +3,7 @@ import 'package:fl_clash/database/usage.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/providers/usage.dart';
 import 'package:fl_clash/views/usage/usage.dart';
+import 'package:fl_clash/views/usage/usage_detail.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -112,4 +113,51 @@ void main() {
     await tester.runAsync(usageDatabase.close);
     await tester.pump(const Duration(seconds: 1));
   });
+
+  for (final (row, title, shown, hidden) in [
+    ('browser', 'browser', ['browser.example', 'HK'], ['mail', 'mail.example']),
+    ('HK', 'HK', ['browser', 'browser.example'], ['mail', 'mail.example']),
+  ]) {
+    testWidgets('a tap on $row opens what passed through it', (tester) async {
+      tester.view.physicalSize = const Size(400, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final now = DateTime.now();
+      final noon = DateTime(now.year, now.month, now.day, 12);
+      await tester.runAsync(
+        () => usageDatabase.ingest(1, [
+          _sample(noon, 'browser'),
+          _sample(noon, 'mail', direct: true),
+        ]),
+      );
+
+      await tester.pumpWidget(
+        TestApp(
+          overrides: [packageIconSourceProvider.overrideWithValue(null)],
+          child: const UsageView(),
+        ),
+      );
+      await _settle(tester);
+      await tester.tap(find.text(row));
+      await _settle(tester);
+
+      final sheet = find.byType(UsageDetailSheet);
+      Finder inSheet(String text) =>
+          find.descendant(of: sheet, matching: find.text(text));
+      expect(sheet, findsOneWidget);
+      expect(inSheet(title), findsWidgets);
+      expect(inSheet('Today'), findsOneWidget);
+      expect(inSheet('2 KB'), findsWidgets);
+      for (final text in shown) {
+        expect(inSheet(text), findsOneWidget, reason: text);
+      }
+      for (final text in hidden) {
+        expect(inSheet(text), findsNothing, reason: text);
+      }
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(usageDatabase.close);
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
 }

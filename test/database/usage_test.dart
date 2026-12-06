@@ -102,10 +102,60 @@ void main() {
         UsageDimension.domain,
         20260301,
         20260302,
-        app: 'mail',
+        within: (dimension: UsageDimension.app, name: 'mail'),
         limit: 5,
       ),
       [(name: 'example.org', up: 9, down: 2)],
+    );
+  });
+
+  test('an item ranks what passed through it and sums its share', () async {
+    await database.ingest(1, [
+      _sample(first, up: 4),
+      _sample(first, app: 'mail', domain: 'example.org', node: 'JP'),
+      _sample(next, app: 'mail', node: 'JP', up: 7),
+      _sample(next, app: 'mail', direct: true, down: 5),
+      _sample(next, app: 'mail', node: 'JP', up: 3, down: 0),
+    ]);
+    const mail = (dimension: UsageDimension.app, name: 'mail');
+    const japan = (dimension: UsageDimension.node, name: 'JP');
+
+    expect(
+      await database.ranking(
+        UsageDimension.domain,
+        20260301,
+        20260302,
+        within: japan,
+      ),
+      [
+        (name: 'example.com', up: 10, down: 2),
+        (name: 'example.org', up: 1, down: 2),
+      ],
+    );
+    expect(
+      await database.ranking(
+        UsageDimension.node,
+        20260302,
+        20260302,
+        within: mail,
+      ),
+      [(name: 'JP', up: 10, down: 2), (name: 'DIRECT', up: 1, down: 5)],
+    );
+    expect(
+      await database.sumOf(mail, 20260301, 20260302),
+      const UsageSum(proxyUp: 11, proxyDown: 4, directUp: 1, directDown: 5),
+    );
+    expect(
+      await database.sumOf(japan, 20260302, 20260302),
+      const UsageSum(proxyUp: 10, proxyDown: 2),
+    );
+    expect(
+      await database.sumOf(
+        (dimension: UsageDimension.app, name: 'none'),
+        20260301,
+        20260302,
+      ),
+      const UsageSum(),
     );
   });
 
