@@ -224,6 +224,135 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('an hour picked on the chart leaves the detail on its day', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final semantics = tester.ensureSemantics();
+    final now = DateTime.now();
+    final noon = DateTime(now.year, now.month, now.day, 12);
+    await tester.runAsync(
+      () => usageDatabase.ingest(1, [
+        _sample(noon, 'browser'),
+        UsageSample(
+          slot: noon.subtract(const Duration(hours: 4)).toUtc(),
+          app: 'browser',
+          domain: 'early.example',
+          host: '',
+          node: 'HK',
+          direct: false,
+          up: 1024,
+          down: 1024,
+        ),
+      ]),
+    );
+
+    await tester.pumpWidget(
+      TestApp(
+        overrides: [packageIconSourceProvider.overrideWithValue(null)],
+        child: const UsageView(),
+      ),
+    );
+    await _settle(tester);
+    await tester.tap(
+      find.bySemanticsLabel(
+        RegExp('^${DateFormat.MMMd('en').format(noon)} 12:00'),
+      ),
+    );
+    await _settle(tester);
+    await tester.tap(find.text('browser'));
+    await _settle(tester);
+
+    final sheet = find.byType(UsageDetailSheet);
+    Finder inSheet(String text) =>
+        find.descendant(of: sheet, matching: find.text(text));
+    expect(inSheet('Today, all day'), findsOneWidget);
+    expect(inSheet('browser.example'), findsOneWidget);
+    expect(inSheet('early.example'), findsOneWidget);
+
+    semantics.dispose();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(usageDatabase.close);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets(
+    'a write under an open detail rebuilds only the rows it changed',
+    (tester) async {
+      tester.view.physicalSize = const Size(400, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final now = DateTime.now();
+      final noon = DateTime(now.year, now.month, now.day, 12);
+      await tester.runAsync(
+        () => usageDatabase.ingest(1, [
+          for (var i = 0; i < 3; i++) _sample(noon, 'browser'),
+          for (var i = 0; i < 2; i++) _sample(noon, 'mail'),
+          _sample(noon, 'chat'),
+        ]),
+      );
+
+      await tester.pumpWidget(
+        TestApp(
+          overrides: [packageIconSourceProvider.overrideWithValue(null)],
+          child: const UsageView(),
+        ),
+      );
+      await _settle(tester);
+      await tester.tap(find.text('browser'));
+      await _settle(tester);
+
+      final sheet = find.byType(UsageDetailSheet);
+      expect(sheet, findsOneWidget);
+      Map<String, UsageRankRow> underneath() => {
+        for (final element
+            in find.byType(UsageRankRow, skipOffstage: false).evaluate())
+          if (find
+              .descendant(of: sheet, matching: find.byWidget(element.widget))
+              .evaluate()
+              .isEmpty)
+            '${(element.widget as UsageRankRow).dimension.name} '
+                    '${(element.widget as UsageRankRow).rank.name}':
+                element.widget as UsageRankRow,
+      };
+      final before = underneath();
+      expect(before, hasLength(7));
+
+      await tester.runAsync(
+        () => usageDatabase.ingest(2, [
+          UsageSample(
+            slot: noon.toUtc(),
+            app: 'mail',
+            domain: 'mail.example',
+            host: '',
+            node: 'JP',
+            direct: false,
+            up: 1,
+            down: 0,
+          ),
+        ]),
+      );
+      await _settle(tester);
+
+      final after = underneath();
+      expect(after.keys, containsAll(before.keys));
+      expect(after.keys.toSet().difference(before.keys.toSet()), {'node JP'});
+      expect(
+        {
+          for (final key in before.keys)
+            if (!identical(before[key], after[key])) key,
+        },
+        {'app mail', 'domain mail.example'},
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(usageDatabase.close);
+      await tester.pump(const Duration(seconds: 1));
+    },
+  );
+
   testWidgets('a detail that cannot be read says so', (tester) async {
     tester.view.physicalSize = const Size(400, 1600);
     tester.view.devicePixelRatio = 1;
