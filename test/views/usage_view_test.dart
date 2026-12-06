@@ -32,6 +32,22 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
+/// Waits until [holds], failing once it has not in many turns.
+Future<void> _until(WidgetTester tester, bool Function() holds) async {
+  for (var turn = 0; turn < 100; turn++) {
+    if (holds()) {
+      return;
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  fail('the expected state never came');
+}
+
+bool _shows(Finder finder) => finder.evaluate().isNotEmpty;
+
 void main() {
   setUp(() {
     usageDatabase = UsageDatabase(NativeDatabase.memory());
@@ -145,13 +161,13 @@ void main() {
           child: const UsageView(),
         ),
       );
-      await _settle(tester);
+      await _until(tester, () => _shows(find.text(row)));
       await tester.tap(find.text(row));
-      await _settle(tester);
-
       final sheet = find.byType(UsageDetailSheet);
       Finder inSheet(String text) =>
           find.descendant(of: sheet, matching: find.text(text));
+      await _until(tester, () => _shows(inSheet(shown.first)));
+
       expect(sheet, findsOneWidget);
       expect(inSheet(row), findsWidgets);
       expect(inSheet('Today'), findsOneWidget);
@@ -178,12 +194,12 @@ void main() {
     final semantics = tester.ensureSemantics();
     final now = DateTime.now();
     final noon = DateTime(now.year, now.month, now.day, 12);
-    final yesterday = noon.subtract(const Duration(days: 1));
+    final other = noon.add(Duration(days: noon.day == 1 ? 1 : -1));
     await tester.runAsync(
       () => usageDatabase.ingest(1, [
         _sample(noon, 'browser'),
         UsageSample(
-          slot: yesterday.toUtc(),
+          slot: other.toUtc(),
           app: 'browser',
           domain: 'old.example',
           host: '',
@@ -201,19 +217,27 @@ void main() {
         child: const UsageView(),
       ),
     );
-    await _settle(tester);
+    await _until(tester, () => _shows(find.text('Month')));
     await tester.tap(find.text('Month'));
-    await _settle(tester);
+    await _until(tester, () => _shows(find.text('old.example')));
+    expect(find.text('browser.example'), findsOneWidget);
+
     await tester.tap(
       find.bySemanticsLabel(RegExp('^${DateFormat.MMMd('en').format(noon)} ')),
     );
-    await _settle(tester);
+    await _until(
+      tester,
+      () =>
+          _shows(find.text('browser')) &&
+          _shows(find.text('browser.example')) &&
+          !_shows(find.text('old.example')),
+    );
     await tester.tap(find.text('browser'));
-    await _settle(tester);
-
     final sheet = find.byType(UsageDetailSheet);
     Finder inSheet(String text) =>
         find.descendant(of: sheet, matching: find.text(text));
+    await _until(tester, () => _shows(inSheet('browser.example')));
+
     expect(inSheet('browser.example'), findsOneWidget);
     expect(inSheet('old.example'), findsNothing);
     expect(inSheet('2 KB'), findsWidgets);
@@ -255,19 +279,19 @@ void main() {
         child: const UsageView(),
       ),
     );
-    await _settle(tester);
+    await _until(tester, () => _shows(find.text('early.example')));
     await tester.tap(
       find.bySemanticsLabel(
         RegExp('^${DateFormat.MMMd('en').format(noon)} 12:00'),
       ),
     );
-    await _settle(tester);
+    await tester.pump();
     await tester.tap(find.text('browser'));
-    await _settle(tester);
-
     final sheet = find.byType(UsageDetailSheet);
     Finder inSheet(String text) =>
         find.descendant(of: sheet, matching: find.text(text));
+    await _until(tester, () => _shows(inSheet('early.example')));
+
     expect(inSheet('Today, all day'), findsOneWidget);
     expect(inSheet('browser.example'), findsOneWidget);
     expect(inSheet('early.example'), findsOneWidget);
@@ -300,11 +324,16 @@ void main() {
           child: const UsageView(),
         ),
       );
-      await _settle(tester);
+      await _until(tester, () => _shows(find.text('chat')));
       await tester.tap(find.text('browser'));
-      await _settle(tester);
-
       final sheet = find.byType(UsageDetailSheet);
+      await _until(
+        tester,
+        () => _shows(
+          find.descendant(of: sheet, matching: find.text('browser.example')),
+        ),
+      );
+
       expect(sheet, findsOneWidget);
       Map<String, UsageRankRow> underneath() => {
         for (final element
@@ -334,7 +363,7 @@ void main() {
           ),
         ]),
       );
-      await _settle(tester);
+      await _until(tester, () => underneath().containsKey('node JP'));
 
       final after = underneath();
       expect(after.keys, containsAll(before.keys));
@@ -371,11 +400,14 @@ void main() {
         child: const UsageView(),
       ),
     );
-    await _settle(tester);
+    await _until(tester, () => _shows(find.text('browser')));
     await tester.tap(find.text('browser'));
-    await _settle(tester);
-
     final sheet = find.byType(UsageDetailSheet);
+    await _until(
+      tester,
+      () => _shows(find.descendant(of: sheet, matching: find.text('Error'))),
+    );
+
     expect(
       find.descendant(of: sheet, matching: find.text('Error')),
       findsOneWidget,
