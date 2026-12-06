@@ -199,7 +199,6 @@ final class CoreClient {
         : null;
   }
 
-  /// Fails unsent where no session is ready, rather than wait for one that was not there.
   Future<T> callReady<T>(
     String method, {
     Object? params,
