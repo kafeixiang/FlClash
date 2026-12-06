@@ -21,6 +21,18 @@ UsageSample _sample(DateTime slot, {bool direct = false, int up = 1024}) =>
       down: 1024,
     );
 
+UsageSample _share(DateTime slot, {required bool direct, required int up}) =>
+    UsageSample(
+      slot: slot.toUtc(),
+      app: 'browser',
+      domain: 'browser.example',
+      host: '',
+      node: direct ? 'DIRECT' : 'HK',
+      direct: direct,
+      up: up,
+      down: 0,
+    );
+
 // Drift answers on real async time while the view advances on the test
 // clock, so each turn yields to both.
 Future<void> _until(WidgetTester tester, bool Function() holds) async {
@@ -96,6 +108,22 @@ void main() {
     await _until(tester, () => _shows(find.text('7 KB')));
 
     expect(find.text('71% proxied'), findsOneWidget);
+
+    await _close(tester);
+  });
+
+  testWidgets('a half percent proxied rounds up', (tester) async {
+    final now = DateTime.now();
+    final noon = DateTime(now.year, now.month, now.day, 12);
+    await tester.runAsync(
+      () => usageDatabase.ingest(1, [
+        _share(noon, direct: false, up: 29),
+        _share(noon, direct: true, up: 171),
+      ]),
+    );
+
+    await _pumpCard(tester);
+    await _until(tester, () => _shows(find.text('15% proxied')));
 
     await _close(tester);
   });

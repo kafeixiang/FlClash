@@ -151,15 +151,18 @@ const List<DashboardWidget> defaultDashboardWidgets = [
 ];
 
 /// A phone starts without the VPN switch and the diagnostic cards, which stay
-/// addable. The field default keeps the shared list because it must be const.
+/// addable.
+const List<DashboardWidget> androidDefaultDashboardWidgets = [
+  DashboardWidget.currentOutbound,
+  DashboardWidget.networkSpeed,
+  DashboardWidget.outboundMode,
+  DashboardWidget.profiles,
+  DashboardWidget.proxyGroups,
+];
+
+/// The field default keeps the shared list because it must be const.
 final List<DashboardWidget> platformDefaultDashboardWidgets = system.isAndroid
-    ? const [
-        DashboardWidget.currentOutbound,
-        DashboardWidget.networkSpeed,
-        DashboardWidget.outboundMode,
-        DashboardWidget.profiles,
-        DashboardWidget.proxyGroups,
-      ]
+    ? androidDefaultDashboardWidgets
     : defaultDashboardWidgets;
 
 const _legacyDefaultDashboardWidgets = {

@@ -181,7 +181,7 @@ class _Totals extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final share = sum.total == 0 ? 0.0 : sum.proxy / sum.total;
-    final percent = (share * 100).round();
+    final percent = sum.proxyPercent;
     return Row(
       spacing: 16,
       children: [

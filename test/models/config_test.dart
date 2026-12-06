@@ -215,10 +215,12 @@ void main() {
     });
 
     test('the usage of today is a card of its own, added only by hand', () {
-      expect(
-        platformDefaultDashboardWidgets,
-        isNot(contains(DashboardWidget.usageToday)),
-      );
+      for (final defaults in [
+        defaultDashboardWidgets,
+        androidDefaultDashboardWidgets,
+      ]) {
+        expect(defaults, isNot(contains(DashboardWidget.usageToday)));
+      }
       final restored = AppSettingProps.fromJson({
         'dashboardWidgets': ['currentOutbound', 'usageToday'],
       });

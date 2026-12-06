@@ -1,5 +1,4 @@
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/database/usage.dart';
 import 'package:fl_clash/providers/usage.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/ui/ui.dart';
@@ -43,13 +42,10 @@ class UsageTodayCard extends ConsumerWidget {
               '↑ ${dashboardTraffic(sum.up)}',
               style: secondary,
             ),
-            Text(l.usageProxyShare(_proxyPercent(sum)), style: secondary),
+            Text(l.usageProxyShare(sum.proxyPercent), style: secondary),
           ],
         ],
       ),
     );
   }
 }
-
-int _proxyPercent(UsageSum sum) =>
-    sum.total == 0 ? 0 : (sum.proxy * 100 / sum.total).round();

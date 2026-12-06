@@ -62,6 +62,9 @@ class UsageSum {
   int get direct => directUp + directDown;
   int get total => proxy + direct;
 
+  /// Rounded half up in integers, so a float error never decides a half.
+  int get proxyPercent => total == 0 ? 0 : (proxy * 200 + total) ~/ (total * 2);
+
   UsageSum operator +(UsageSum other) => UsageSum(
     proxyUp: proxyUp + other.proxyUp,
     proxyDown: proxyDown + other.proxyDown,

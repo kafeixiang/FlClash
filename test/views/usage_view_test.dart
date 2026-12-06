@@ -53,6 +53,38 @@ void main() {
     usageDatabase = UsageDatabase(NativeDatabase.memory());
   });
 
+  testWidgets('a half percent proxied rounds up', (tester) async {
+    final now = DateTime.now();
+    final noon = DateTime(now.year, now.month, now.day, 12);
+    await tester.runAsync(
+      () => usageDatabase.ingest(1, [
+        for (final (direct, up) in [(false, 29), (true, 171)])
+          UsageSample(
+            slot: noon.toUtc(),
+            app: 'browser',
+            domain: 'browser.example',
+            host: '',
+            node: direct ? 'DIRECT' : 'HK',
+            direct: direct,
+            up: up,
+            down: 0,
+          ),
+      ]),
+    );
+
+    await tester.pumpWidget(
+      TestApp(
+        overrides: [packageIconSourceProvider.overrideWithValue(null)],
+        child: const UsageView(),
+      ),
+    );
+    await _until(tester, () => _shows(find.text('15%')));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(usageDatabase.close);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('shows the totals and rankings of the period', (tester) async {
     tester.view.physicalSize = const Size(400, 1600);
     tester.view.devicePixelRatio = 1;
