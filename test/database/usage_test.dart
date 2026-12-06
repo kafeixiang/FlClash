@@ -38,6 +38,22 @@ class _CountBatches extends QueryInterceptor {
   }
 }
 
+class _FailsASlice extends QueryInterceptor {
+  var batches = 0;
+  var failing = true;
+
+  @override
+  Future<void> runBatched(
+    QueryExecutor executor,
+    BatchedStatements statements,
+  ) {
+    if (failing && ++batches == 2) {
+      throw StateError('no disk');
+    }
+    return super.runBatched(executor, statements);
+  }
+}
+
 void main() {
   late UsageDatabase database;
   final first = DateTime(2026, 3, 1, 23, 45);
@@ -155,4 +171,26 @@ void main() {
       );
     },
   );
+
+  test('a batch whose later slice fails leaves nothing, so its retry counts '
+      'it once', () async {
+    final failing = _FailsASlice();
+    await database.close();
+    database = UsageDatabase(NativeDatabase.memory().interceptWith(failing));
+    final samples = [
+      for (var i = 0; i < usageIngestSlice + 1; i++)
+        _sample(first, host: 'h$i.example.com'),
+    ];
+
+    await expectLater(database.ingest(1, samples), throwsA(isA<StateError>()));
+    expect(await database.hours(20260301), isEmpty);
+    failing.failing = false;
+    await database.ingest(1, samples);
+
+    final hours = await database.hours(20260301);
+    expect(
+      hours.values.fold<int>(0, (sum, hour) => sum + hour.up),
+      samples.length,
+    );
+  });
 }

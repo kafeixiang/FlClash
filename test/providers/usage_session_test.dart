@@ -73,9 +73,11 @@ void main() {
     return hours.values.fold<int>(0, (sum, hour) => sum + hour.up);
   }
 
-  void closeSwitch() => container
+  void setSwitch(bool on) => container
       .read(appSettingProvider.notifier)
-      .update((state) => state.copyWith(trafficStatistics: false));
+      .update((state) => state.copyWith(trafficStatistics: on));
+
+  void closeSwitch() => setSwitch(false);
 
   void answerUsage(Map<String, Object?> message) {
     final id = message['id'];
@@ -175,6 +177,36 @@ void main() {
     await expectLater(take, throwsA(isA<CoreMethodException>()));
     await pumpEventQueue();
     expect(channel.calls('usage.take'), isEmpty);
+  });
+
+  test('an end accepted with no session ready only stops, whatever the switch '
+      'has become when it is its turn', () async {
+    channel.sentListener = (message) {
+      if (message['method'] != 'core.hello') {
+        answerUsage(message);
+      }
+    };
+    channel.connect();
+    final waiting = action().stop();
+    await pumpEventQueue();
+    expect(client.readyGeneration, isNull);
+
+    closeSwitch();
+    final end = action().end();
+    setSwitch(true);
+    channel.answerHello();
+    await waiting;
+    await end;
+    await pumpEventQueue();
+
+    expect(channel.calls('usage.take'), isEmpty);
+    expect(channel.calls('usage.ack'), isEmpty);
+    expect(channel.calls('usage.stop'), hasLength(2));
+    expect(await stored(), 0);
+    expect(
+      await usageDatabase.nameCount(UsageDimension.domain, 0, 99999999),
+      0,
+    );
   });
 
   test(
