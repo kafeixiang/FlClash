@@ -297,7 +297,7 @@ class UsageSpoolTest {
     }
 
     @Test
-    fun `a clear through a real client removes the files only where no Core is known to be absent`() {
+    fun `a clear without a stop deletes the files only where the Core is known not to run`() {
         fun cleared(transport: FrameTransport): Boolean {
             val source = FakeSource(7)
             val spool = spool(source)
