@@ -108,18 +108,15 @@ Stream<UsageDetail> usageDetail(
 ) {
   final item = (dimension: dimension, name: name);
   return _watched(() async {
-    final sum = usageDatabase.sumOf(item, from, to);
-    final parts = [
-      for (final other in usageDetailDimensions(dimension))
-        usageDatabase.ranking(other, from, to, within: item, limit: _topCount),
-    ];
-    final ranks = await Future.wait(parts);
-    return (
-      sum: await sum,
-      parts: [
-        for (final (index, other) in usageDetailDimensions(dimension).indexed)
-          (other, ranks[index]),
-      ],
-    );
+    final (sum, parts) = await (
+      usageDatabase.sumOf(item, from, to),
+      [
+        for (final other in usageDetailDimensions(dimension))
+          usageDatabase
+              .ranking(other, from, to, within: item, limit: _topCount)
+              .then((rows) => (other, rows)),
+      ].wait,
+    ).wait;
+    return (sum: sum, parts: parts);
   });
 }

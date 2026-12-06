@@ -55,31 +55,48 @@ class UsageDetailSheet extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final detail = ref
-        .watch(usageDetailProvider(dimension, name, from, to))
-        .value;
+    final state = ref.watch(usageDetailProvider(dimension, name, from, to));
+    final detail = state.value;
+    final error = detail == null ? state.error : null;
     return DetailSheet(
       title: usageItemName(context, ref, dimension, name),
       child: NullStatusSwitcher(
-        isLoading: detail == null,
-        child: detail == null
+        isLoading: detail == null && error == null,
+        child: error != null
+            ? NullStatus(
+                label: context.appLocalizations.error,
+                description: '$error',
+                illustration: NullStatusIllustration.error,
+              )
+            : detail == null
             ? const SizedBox.shrink()
             : Builder(
-                builder: (context) => ListView(
-                  padding: context.listInsets.page(
-                    top: context.contentTopPadding,
-                    bottom: 16 + context.bottomInset,
+                builder: (context) => ArrivalCacheExtentBuilder(
+                  builder: (cacheExtent) => CustomScrollView(
+                    scrollCacheExtent: cacheExtent,
+                    slivers: [
+                      SliverPadding(
+                        padding: context.listInsets.page(
+                          top: context.contentTopPadding,
+                          bottom: 16 + context.bottomInset,
+                        ),
+                        sliver: SliverMainAxisGroup(
+                          slivers: [
+                            SliverToBoxAdapter(
+                              child: _Head(
+                                dimension: dimension,
+                                name: name,
+                                scope: scope,
+                                sum: detail.sum,
+                              ),
+                            ),
+                            for (final (other, rows) in detail.parts)
+                              _part(context, other, rows),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  children: [
-                    _Head(
-                      dimension: dimension,
-                      name: name,
-                      scope: scope,
-                      sum: detail.sum,
-                    ),
-                    for (final (other, rows) in detail.parts)
-                      if (rows.isNotEmpty) _part(context, other, rows),
-                  ],
                 ),
               ),
       ),
@@ -93,12 +110,14 @@ Widget _part(
   List<UsageRank> rows,
 ) {
   final largest = usageLargest(rows);
-  return generateSection(
+  return generateSliverSection(
     title: usageDimensionTitle(context, dimension),
-    items: [
-      for (final row in rows)
-        UsageRankRow(dimension: dimension, rank: row, largest: largest),
-    ],
+    items: rows,
+    itemBuilder: (row) => MemoBuilder(
+      inputs: [dimension, row, largest],
+      builder: (_) =>
+          UsageRankRow(dimension: dimension, rank: row, largest: largest),
+    ),
   );
 }
 

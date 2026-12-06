@@ -7,6 +7,7 @@ import 'package:fl_clash/views/usage/usage_detail.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart' show DateFormat;
 
 import '../helpers/test_app.dart';
 
@@ -114,9 +115,15 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  for (final (row, title, shown, hidden) in [
-    ('browser', 'browser', ['browser.example', 'HK'], ['mail', 'mail.example']),
-    ('HK', 'HK', ['browser', 'browser.example'], ['mail', 'mail.example']),
+  for (final (row, shown, hidden) in [
+    (
+      'browser',
+      ['browser.example', 'HK'],
+      ['mail', 'mail.example', '.example'],
+    ),
+    ('browser.example', ['browser', 'HK'], ['mail', 'Unknown']),
+    ('HK', ['browser', 'browser.example', 'Unknown', '.example'], ['mail']),
+    ('Unknown', ['.example', 'HK'], ['browser', 'browser.example']),
   ]) {
     testWidgets('a tap on $row opens what passed through it', (tester) async {
       tester.view.physicalSize = const Size(400, 1600);
@@ -128,6 +135,7 @@ void main() {
         () => usageDatabase.ingest(1, [
           _sample(noon, 'browser'),
           _sample(noon, 'mail', direct: true),
+          _sample(noon, ''),
         ]),
       );
 
@@ -145,7 +153,7 @@ void main() {
       Finder inSheet(String text) =>
           find.descendant(of: sheet, matching: find.text(text));
       expect(sheet, findsOneWidget);
-      expect(inSheet(title), findsWidgets);
+      expect(inSheet(row), findsWidgets);
       expect(inSheet('Today'), findsOneWidget);
       expect(inSheet('2 KB'), findsWidgets);
       for (final text in shown) {
@@ -160,4 +168,104 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
   }
+
+  testWidgets('a day picked on the chart narrows the detail to it', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final semantics = tester.ensureSemantics();
+    final now = DateTime.now();
+    final noon = DateTime(now.year, now.month, now.day, 12);
+    final yesterday = noon.subtract(const Duration(days: 1));
+    await tester.runAsync(
+      () => usageDatabase.ingest(1, [
+        _sample(noon, 'browser'),
+        UsageSample(
+          slot: yesterday.toUtc(),
+          app: 'browser',
+          domain: 'old.example',
+          host: '',
+          node: 'HK',
+          direct: false,
+          up: 1024,
+          down: 1024,
+        ),
+      ]),
+    );
+
+    await tester.pumpWidget(
+      TestApp(
+        overrides: [packageIconSourceProvider.overrideWithValue(null)],
+        child: const UsageView(),
+      ),
+    );
+    await _settle(tester);
+    await tester.tap(find.text('Month'));
+    await _settle(tester);
+    await tester.tap(
+      find.bySemanticsLabel(RegExp('^${DateFormat.MMMd('en').format(noon)} ')),
+    );
+    await _settle(tester);
+    await tester.tap(find.text('browser'));
+    await _settle(tester);
+
+    final sheet = find.byType(UsageDetailSheet);
+    Finder inSheet(String text) =>
+        find.descendant(of: sheet, matching: find.text(text));
+    expect(inSheet('browser.example'), findsOneWidget);
+    expect(inSheet('old.example'), findsNothing);
+    expect(inSheet('2 KB'), findsWidgets);
+
+    semantics.dispose();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(usageDatabase.close);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('a detail that cannot be read says so', (tester) async {
+    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final now = DateTime.now();
+    final noon = DateTime(now.year, now.month, now.day, 12);
+    await tester.runAsync(usageDatabase.close);
+    usageDatabase = _UnreadableSums(NativeDatabase.memory());
+    await tester.runAsync(
+      () => usageDatabase.ingest(1, [_sample(noon, 'browser')]),
+    );
+
+    await tester.pumpWidget(
+      TestApp(
+        overrides: [packageIconSourceProvider.overrideWithValue(null)],
+        child: const UsageView(),
+      ),
+    );
+    await _settle(tester);
+    await tester.tap(find.text('browser'));
+    await _settle(tester);
+
+    final sheet = find.byType(UsageDetailSheet);
+    expect(
+      find.descendant(of: sheet, matching: find.text('Error')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: sheet, matching: find.text('browser.example')),
+      findsNothing,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(usageDatabase.close);
+    await tester.pump(const Duration(seconds: 1));
+  });
+}
+
+class _UnreadableSums extends UsageDatabase {
+  _UnreadableSums(super.executor);
+
+  @override
+  Future<UsageSum> sumOf(UsageItem item, int from, int to) async =>
+      throw StateError('unreadable');
 }

@@ -299,7 +299,7 @@ final class UsageDetailProvider
   }
 }
 
-String _$usageDetailHash() => r'459e591c975e4900d9d7b5d19e77e966b12d6932';
+String _$usageDetailHash() => r'159fee3fa57e7e59a690854c75c1d30daf5f8818';
 
 final class UsageDetailFamily extends $Family
     with

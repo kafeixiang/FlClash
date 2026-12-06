@@ -189,17 +189,20 @@ class _Ranking extends ConsumerWidget {
       title: note == null ? title : '$title · $note',
       items: [
         for (final row in rows)
-          UsageRankRow(
-            dimension: dimension,
-            rank: row,
-            largest: largest,
-            onTap: () => showUsageDetail(
-              context,
+          MemoBuilder(
+            inputs: [dimension, row, largest, scope, from, to],
+            builder: (context) => UsageRankRow(
               dimension: dimension,
-              name: row.name,
-              scope: scope,
-              from: from,
-              to: to,
+              rank: row,
+              largest: largest,
+              onTap: () => showUsageDetail(
+                context,
+                dimension: dimension,
+                name: row.name,
+                scope: scope,
+                from: from,
+                to: to,
+              ),
             ),
           ),
       ],
