@@ -260,17 +260,62 @@ void main() {
     });
   }
 
-  test('a collection already queued behind another does not take past a '
-      'close accepted while offline', () async {
+  for (final (name, entry) in [
+    ('a minute collection', (UsageAction a) => a.collect()),
+    ('the last collection', (UsageAction a) => a.collectLast()),
+  ]) {
+    test('$name accepted for a session, ahead of an online close, takes '
+        'nothing from the session that replaces it', () async {
+      await connectReady();
+      gated.hold();
+      final first = action().collect();
+      await pumpEventQueue();
+      final queued = entry(action());
+      closeSwitch();
+      final end = action().end();
+      channel.disconnect();
+      setStatus(CoreStatus.connecting);
+      await pumpEventQueue();
+      setSwitch(true);
+      leftover = _batch(9, 99, domain: 'closed.example');
+      channel.connect();
+      setStatus(CoreStatus.connected);
+      await client.ready();
+      gated.release();
+      await first;
+      await queued;
+      await end;
+      await pumpEventQueue();
+
+      expect(channel.calls('usage.take'), hasLength(1));
+      expect([
+        for (final call in channel.calls('usage.ack'))
+          (call['params'] as Map)['id'],
+      ], isNot(contains(9)));
+      expect(
+        await usageDatabase.nameCount(UsageDimension.domain, 0, 99999999),
+        1,
+      );
+      expect(usageMethods().last, 'usage.stop');
+      leftover = _batch(11, 5);
+
+      await action().collect();
+
+      expect(await stored(), 45);
+    });
+  }
+
+  test('a collection accepted while offline and queued behind another does not '
+      'take past a close accepted after it', () async {
     await connectReady();
     gated.hold();
     final first = action().collect();
     await pumpEventQueue();
     expect(gated.waiting, isTrue);
-    final queued = action().collect();
     channel.disconnect();
     setStatus(CoreStatus.connecting);
     await pumpEventQueue();
+    final queued = action().collect();
     closeSwitch();
     final end = action().end();
     setSwitch(true);
