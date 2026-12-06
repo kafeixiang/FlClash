@@ -213,3 +213,13 @@ AsyncValue<UsageAll> usageAll(
     );
   });
 }
+
+/// Today is taken at each read, so a write after midnight starts a new day.
+@riverpod
+Stream<UsageSum> usageToday(Ref ref) {
+  return _watched(() async {
+    final today = usageDay(DateTime.now());
+    final days = await usageDatabase.days(today, today);
+    return days[today] ?? const UsageSum();
+  });
+}

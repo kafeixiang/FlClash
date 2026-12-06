@@ -214,6 +214,24 @@ void main() {
       ]);
     });
 
+    test('the usage of today is a card of its own, added only by hand', () {
+      expect(
+        platformDefaultDashboardWidgets,
+        isNot(contains(DashboardWidget.usageToday)),
+      );
+      final restored = AppSettingProps.fromJson({
+        'dashboardWidgets': ['currentOutbound', 'usageToday'],
+      });
+      expect(restored.dashboardWidgets, [
+        DashboardWidget.currentOutbound,
+        DashboardWidget.usageToday,
+      ]);
+      expect(restored.toJson()['dashboardWidgets'], [
+        'currentOutbound',
+        'usageToday',
+      ]);
+    });
+
     test('the traffic usage card folds into the network speed one', () {
       final restored = AppSettingProps.fromJson({
         'dashboardWidgets': ['currentOutbound', 'trafficUsage', 'profiles'],

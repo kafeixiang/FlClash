@@ -519,3 +519,42 @@ final class UsageAllFamily extends $Family
   @override
   String toString() => r'usageAllProvider';
 }
+
+/// Today is taken at each read, so a write after midnight starts a new day.
+
+@ProviderFor(usageToday)
+final usageTodayProvider = UsageTodayProvider._();
+
+/// Today is taken at each read, so a write after midnight starts a new day.
+
+final class UsageTodayProvider
+    extends
+        $FunctionalProvider<AsyncValue<UsageSum>, UsageSum, Stream<UsageSum>>
+    with $FutureModifier<UsageSum>, $StreamProvider<UsageSum> {
+  /// Today is taken at each read, so a write after midnight starts a new day.
+  UsageTodayProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'usageTodayProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$usageTodayHash();
+
+  @$internal
+  @override
+  $StreamProviderElement<UsageSum> $createElement($ProviderPointer pointer) =>
+      $StreamProviderElement(pointer);
+
+  @override
+  Stream<UsageSum> create(Ref ref) {
+    return usageToday(ref);
+  }
+}
+
+String _$usageTodayHash() => r'1294906b83f4248d2d76cb1a1dc8dd57d9ee21ea';
