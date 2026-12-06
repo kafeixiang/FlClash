@@ -92,8 +92,8 @@ only from the dependencies `pubspec.yaml` names, so `lib/l10n/l10n.dart` keeps
 The rest trail their latest releases only because the lock file was not
 refreshed, except for these:
 
-- `freezed` 4.0.3 needs `analyzer` 14; both resolve once the lock file is
-  refreshed.
+- `freezed` 4.0.3 and `build_runner` 2.17 need `analyzer` 14, which the
+  `analyzer: ^13.3.0` dev dependency keeps out; they move with that constraint.
 - `test` 1.33.0 needs `test_api` 0.7.15, and `flutter_test` on Flutter 3.50 pins
   0.7.14. It moves with the SDK.
 - `android_file_picker` 2.1.5 (pinned in `pubspec.lock` from `file_picker`
