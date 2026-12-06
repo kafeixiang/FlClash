@@ -25,7 +25,7 @@ final class AppLabelProvider
   }) : super(
          retry: null,
          name: r'appLabelProvider',
-         isAutoDispose: false,
+         isAutoDispose: true,
          dependencies: null,
          $allTransitiveDependencies: null,
        );
@@ -62,7 +62,7 @@ final class AppLabelProvider
   }
 }
 
-String _$appLabelHash() => r'cb8fa359e7749a0d250f3ba5eca4f468b4f24abd';
+String _$appLabelHash() => r'6ee91101d266b4b64a50826bc987ddef2d1737bc';
 
 /// Only Android records an app by package name, which has a label to show.
 
@@ -74,7 +74,7 @@ final class AppLabelFamily extends $Family
         name: r'appLabelProvider',
         dependencies: null,
         $allTransitiveDependencies: null,
-        isAutoDispose: false,
+        isAutoDispose: true,
       );
 
   /// Only Android records an app by package name, which has a label to show.

@@ -4,11 +4,25 @@ import 'package:drift/drift.dart';
 import 'package:fl_clash/common/app_data.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/database/database.dart' as db;
+import 'package:fl_clash/plugins/service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart';
 
 import '../helpers/app_paths.dart';
 import '../helpers/preferences.dart';
+
+class _Spool implements UsageSpool {
+  var cleared = false;
+
+  @override
+  Future<void> clearUsage() async => cleared = true;
+
+  @override
+  Future<SpooledUsage?> headUsage() async => null;
+
+  @override
+  Future<void> dropUsage(String file) async {}
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -50,5 +64,13 @@ void main() {
           'the file most likely to be why startup failed',
     );
     expect(profilesDir.parent.existsSync(), isFalse);
+  });
+  test('clears what the service kept of the traffic statistics', () async {
+    await mockPreferences();
+    final spool = _Spool();
+
+    await clearAppData(usage: spool);
+
+    expect(spool.cleared, isTrue);
   });
 }

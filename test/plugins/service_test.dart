@@ -196,30 +196,31 @@ void main() {
       );
     });
 
-    test('the kept usage comes back oldest first and goes by name', () async {
+    test('the head of the kept usage comes back and goes by name', () async {
       mockChannel((call) async {
-        if (call.method == 'drainUsage') {
-          return [
-            {'file': 'a.json', 'batch': '{"id":1}'},
-            {'file': 'b.json', 'batch': '{"id":2}'},
-          ];
+        if (call.method == 'headUsage') {
+          return {'file': 'a.json', 'batch': '{"id":1}'};
         }
         return null;
       });
 
-      final kept = await Service().drainUsage();
-      await Service().dropUsage([kept.first.file]);
+      final head = await Service().headUsage();
+      await Service().dropUsage(head!.file);
+      await Service().clearUsage();
 
-      expect(kept.map((entry) => entry.file), ['a.json', 'b.json']);
-      expect(kept.last.batch, '{"id":2}');
-      expect(calls.last.method, 'dropUsage');
-      expect(calls.last.arguments, ['a.json']);
+      expect(head.batch, '{"id":1}');
+      expect(calls.map((call) => call.method), [
+        'headUsage',
+        'dropUsage',
+        'clearUsage',
+      ]);
+      expect(calls[1].arguments, 'a.json');
     });
 
-    test('a service with nothing kept answers an empty list', () async {
+    test('a service with nothing kept answers no head', () async {
       mockChannel((_) async => null);
 
-      expect(await Service().drainUsage(), isEmpty);
+      expect(await Service().headUsage(), isNull);
     });
 
     test('syncState sends the encoded shared state', () async {

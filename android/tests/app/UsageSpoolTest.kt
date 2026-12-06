@@ -3,9 +3,11 @@ package com.follow.clash
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -43,18 +45,23 @@ class UsageSpoolTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    private var clock = 1_000L
+    private var attached = false
+    private val dir get() = File(folder.root, "spool")
 
-    private fun spool(source: UsageSource, limit: Int = 2000, dir: File = File(folder.root, "spool")) =
-        UsageSpool(dir, source, log = {}, now = { clock++ }, limit = limit)
+    private fun spool(source: UsageSource, dir: File = this.dir) =
+        UsageSpool(dir, source, attached = { attached }, log = {})
+
+    private fun UsageSpool.batches(): List<String> = generateSequence { head()?.also { discard(it.file) } }
+        .map { it.batch }
+        .toList()
 
     @Test
     fun `a batch is kept before it is acked`() {
         val source = FakeSource(7)
         val spool = spool(source)
-        source.onAck = { assertEquals(listOf(batch(7)), spool.pending().map { it.batch }) }
+        source.onAck = { assertEquals(batch(7), spool.head()?.batch) }
 
-        assertTrue(spool.collect())
+        spool.collect()
 
         assertEquals(listOf(7L), source.acked)
     }
@@ -64,9 +71,9 @@ class UsageSpoolTest {
         val source = FakeSource()
         val spool = spool(source)
 
-        assertFalse(spool.collect())
+        spool.collect()
 
-        assertTrue(spool.pending().isEmpty())
+        assertNull(spool.head())
         assertTrue(source.acked.isEmpty())
     }
 
@@ -74,17 +81,18 @@ class UsageSpoolTest {
     fun `nothing is taken while an engine is attached`() {
         val source = FakeSource(7)
         val spool = spool(source)
-        spool.setEngineAttached(true)
+        attached = true
 
-        assertFalse(spool.collect())
+        spool.collect()
 
         assertEquals(0, source.takes)
-        spool.setEngineAttached(false)
-        assertTrue(spool.collect())
+        attached = false
+        spool.collect()
+        assertEquals(listOf(7L), source.acked)
     }
 
     @Test
-    fun `a step running as the engine attaches ends before the drain answers`() {
+    fun `a step running as the engine attaches ends before the head is answered`() {
         val source = FakeSource(7)
         val spool = spool(source)
         val taking = CountDownLatch(1)
@@ -96,43 +104,66 @@ class UsageSpoolTest {
         val step = Thread { spool.collect() }.apply { start() }
         assertTrue(taking.await(10, TimeUnit.SECONDS))
 
-        spool.setEngineAttached(true)
-        val drained = AtomicReference<List<SpooledUsage>>()
-        val drain = Thread { drained.set(spool.pending()) }.apply { start() }
-        drain.join(200)
-        assertTrue("the drain did not wait for the step", drain.isAlive)
+        attached = true
+        val answered = AtomicReference<SpooledUsage?>()
+        val head = Thread { answered.set(spool.head()) }.apply { start() }
+        head.join(200)
+        assertTrue("the head did not wait for the step", head.isAlive)
         release.countDown()
         step.join(10_000)
-        drain.join(10_000)
+        head.join(10_000)
 
-        assertEquals(listOf(batch(7)), drained.get().map { it.batch })
+        assertEquals(batch(7), answered.get()?.batch)
         assertEquals(listOf(7L), source.acked)
         source.takes = 0
-        assertFalse(spool.collect())
+        spool.collect()
         assertEquals(0, source.takes)
     }
 
     @Test
-    fun `kept batches come oldest first, whatever their numbers`() {
-        val source = FakeSource(9, 3, 5)
+    fun `the oldest comes first and a batch number is ordered as a number`() {
+        val source = FakeSource(9, 10, 100)
         val spool = spool(source)
 
         repeat(3) { spool.collect() }
 
-        assertEquals(listOf(batch(9), batch(3), batch(5)), spool.pending().map { it.batch })
+        assertEquals(listOf(batch(9), batch(10), batch(100)), spool.batches())
     }
 
     @Test
-    fun `a drain removes nothing and a discard removes only what it names`() {
-        val source = FakeSource(1, 2, 3)
+    fun `the head stays until it is dropped and a drop takes only that one`() {
+        val source = FakeSource(1, 2)
         val spool = spool(source)
-        repeat(3) { spool.collect() }
+        repeat(2) { spool.collect() }
 
-        val kept = spool.pending()
-        assertEquals(kept, spool.pending())
-        spool.discard(listOf(kept[0].file, kept[2].file, "../outside.json"))
+        val head = spool.head()!!
+        assertEquals(head, spool.head())
+        spool.discard(head.file)
 
-        assertEquals(listOf(kept[1]), spool.pending())
+        assertEquals(batch(2), spool.head()?.batch)
+    }
+
+    @Test
+    fun `a drop that does not remove the file does not pass as one`() {
+        val stuck = File(dir, "3.json").apply { mkdirs() }
+        File(stuck, "child").writeText("x")
+        val spool = spool(FakeSource())
+
+        assertThrows(IllegalStateException::class.java) { spool.discard("3.json") }
+
+        assertTrue(stuck.exists())
+    }
+
+    @Test
+    fun `a drop names a kept batch and nothing outside the spool`() {
+        val outside = folder.newFile("outside.json")
+        val spool = spool(FakeSource())
+
+        for (name in listOf("../outside.json", outside.path, "3.json.tmp", "")) {
+            assertThrows(IllegalArgumentException::class.java) { spool.discard(name) }
+        }
+
+        assertTrue(outside.exists())
     }
 
     @Test
@@ -145,7 +176,7 @@ class UsageSpoolTest {
         source.failAck = false
         spool.collect()
 
-        assertEquals(1, spool.pending().size)
+        assertEquals(listOf(batch(7)), spool.batches())
         assertEquals(listOf(7L), source.acked)
     }
 
@@ -161,13 +192,50 @@ class UsageSpoolTest {
     }
 
     @Test
-    fun `the oldest are dropped beyond the limit`() {
-        val source = FakeSource(1, 2, 3, 4)
-        val spool = spool(source, limit = 3)
+    fun `a full spool leaves the Core holding what it counts`() {
+        val source = FakeSource(7)
+        val spool = spool(source)
+        dir.mkdirs()
+        repeat(2000) { File(dir, "${it + 1}.json").writeText(batch(it + 1L)) }
 
-        repeat(4) { spool.collect() }
+        spool.collect()
 
-        assertEquals(listOf(batch(2), batch(3), batch(4)), spool.pending().map { it.batch })
+        assertEquals(0, source.takes)
+        assertEquals(listOf(7L), source.waiting)
+        spool.discard(spool.head()!!.file)
+        spool.collect()
+        assertEquals(listOf(7L), source.acked)
+    }
+
+    @Test
+    fun `a file that cannot be read is not skipped for the next`() {
+        File(dir, "7.json").mkdirs()
+        File(dir, "8.json").writeText(batch(8))
+        val spool = spool(FakeSource())
+
+        assertThrows(Exception::class.java) { spool.head() }
+    }
+
+    @Test
+    fun `a directory that cannot be listed is not an empty queue`() {
+        val spool = spool(FakeSource(), dir = folder.newFile("not-a-directory"))
+
+        assertThrows(IllegalStateException::class.java) { spool.head() }
+    }
+
+    @Test
+    fun `a clear removes every kept file, temporary and unreadable ones too`() {
+        val source = FakeSource(7)
+        val spool = spool(source)
+        spool.collect()
+        File(dir, "9.json.tmp").writeText("{")
+        File(dir, "10.json").writeText("not json")
+
+        spool.clear()
+        source.waiting += 8
+        spool.collect()
+
+        assertEquals(setOf("8.json"), dir.list()!!.toSet())
     }
 }
 
@@ -181,28 +249,39 @@ class UsageCollectorTest {
     private val source = FakeSource()
 
     private fun collector() = UsageCollector(
-        spool = UsageSpool(File(folder.root, "spool"), source, log = {}),
+        spool = UsageSpool(File(folder.root, "spool"), source, attached = { false }, log = {}),
         runState = state,
         enabled = { enabled },
         log = {},
-        periodMillis = 1_000,
     )
 
     @Test
-    fun `it takes once a period while a run is up and twice as it ends`() = runTest {
+    fun `it takes at once when a run comes up, then each minute, and twice as it ends`() = runTest {
         collector().start(backgroundScope)
-        advanceTimeBy(5_000)
+        advanceTimeBy(5 * MINUTE)
         assertEquals(0, source.takes)
 
         state.value = RunState.STARTED
-        advanceTimeBy(3_500)
+        runCurrent()
+        assertEquals(1, source.takes)
+        advanceTimeBy(2 * MINUTE + 1)
         assertEquals(3, source.takes)
 
         state.value = RunState.STOPPING
         advanceTimeBy(1)
         state.value = RunState.STOPPED
-        advanceTimeBy(5_000)
+        advanceTimeBy(5 * MINUTE)
         assertEquals(5, source.takes)
+    }
+
+    @Test
+    fun `a run already up when it starts takes at once too`() = runTest {
+        state.value = RunState.STARTED
+
+        collector().start(backgroundScope)
+        runCurrent()
+
+        assertEquals(1, source.takes)
     }
 
     @Test
@@ -211,10 +290,14 @@ class UsageCollectorTest {
         collector().start(backgroundScope)
 
         state.value = RunState.STARTED
-        advanceTimeBy(3_500)
+        advanceTimeBy(3 * MINUTE)
         state.value = RunState.STOPPED
-        advanceTimeBy(1_000)
+        advanceTimeBy(MINUTE)
 
         assertEquals(0, source.takes)
+    }
+
+    private companion object {
+        const val MINUTE = 60_000L
     }
 }

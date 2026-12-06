@@ -21,7 +21,6 @@ internal class ServiceChannel(
     messenger: BinaryMessenger,
     private val machine: ServiceStateMachine,
     private val scope: CoroutineScope,
-    private val usage: () -> UsageSpool = { UsageCollector.spool },
     private val onPluginCall: MethodChannel.MethodCallHandler,
 ) : MethodChannel.MethodCallHandler {
     private val channel = MethodChannel(messenger, NAME)
@@ -41,8 +40,17 @@ internal class ServiceChannel(
             "start" -> run(call, result, machine::requestStart)
             "restart" -> run(call, result, machine::requestRestart)
             "stop" -> stop(call, result)
-            "drainUsage" -> drainUsage(result)
-            "dropUsage" -> dropUsage(call, result)
+            "headUsage" -> usageCall(result) {
+                UsageCollector.spool.head()?.let { mapOf("file" to it.file, "batch" to it.batch) }
+            }
+            "dropUsage" -> usageCall(result) {
+                UsageCollector.spool.discard(call.arguments as String)
+                null
+            }
+            "clearUsage" -> usageCall(result) {
+                UsageCollector.spool.clear()
+                null
+            }
             else -> onPluginCall.onMethodCall(call, result)
         }
     }
@@ -89,21 +97,11 @@ internal class ServiceChannel(
         result.success(null)
     }
 
-    private fun drainUsage(result: MethodChannel.Result) {
+    private fun usageCall(result: MethodChannel.Result, work: () -> Any?) {
         scope.launch(Dispatchers.IO) {
-            result.success(usage().pending().map { mapOf("file" to it.file, "batch" to it.batch) })
-        }
-    }
-
-    private fun dropUsage(call: MethodCall, result: MethodChannel.Result) {
-        val files = call.arguments as? List<*>
-        if (files == null) {
-            result.error("INVALID_ARGUMENT", "A drop names the files it drops", null)
-            return
-        }
-        scope.launch(Dispatchers.IO) {
-            usage().discard(files.filterIsInstance<String>())
-            result.success(null)
+            runCatching(work)
+                .onSuccess(result::success)
+                .onFailure { result.error("USAGE_SPOOL", it.message, null) }
         }
     }
 

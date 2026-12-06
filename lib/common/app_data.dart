@@ -4,8 +4,9 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/database/database.dart';
 import 'package:fl_clash/database/usage.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/plugins/service.dart';
 
-Future<void> clearAppData() async {
+Future<void> clearAppData({UsageSpool? usage}) async {
   await preferences.clearPreferences();
   try {
     await database.close();
@@ -33,4 +34,5 @@ Future<void> clearAppData() async {
     await File('$path-shm').safeDelete(recursive: true);
   }
   await Directory(await appPath.profilesPath).safeDelete(recursive: true);
+  await (usage ?? service)?.clearUsage();
 }

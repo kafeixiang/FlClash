@@ -26,6 +26,16 @@ class _RecordingSystemAction extends SystemAction {
   }
 }
 
+class _RecordingUsageAction extends UsageAction {
+  static final events = <String>[];
+
+  @override
+  Future<void> close() {
+    events.add('close');
+    return super.close();
+  }
+}
+
 class _TestProfiles extends Profiles {
   _TestProfiles(this._profiles);
 
@@ -58,6 +68,7 @@ void main() {
     when(() => mocks.api.clearEffect(any())).thenAnswer((_) async {});
     useTestDatabase();
     _RecordingSystemAction.exits.clear();
+    _RecordingUsageAction.events.clear();
     debouncer.cancel(FunctionTag.savePreferences);
 
     final profilesDir = Directory(await appPath.profilesPath);
@@ -69,6 +80,7 @@ void main() {
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
         systemActionProvider.overrideWith(_RecordingSystemAction.new),
+        usageActionProvider.overrideWith(_RecordingUsageAction.new),
         profilesProvider.overrideWith(() => _TestProfiles(profiles)),
       ],
     );
@@ -136,6 +148,14 @@ void main() {
       await container.read(storeActionProvider.notifier).handleClear();
 
       expect(await preferences.getVersion(), 0);
+    });
+
+    test('stops the traffic statistics collection before clearing', () async {
+      final container = buildContainer();
+
+      await container.read(storeActionProvider.notifier).handleClear();
+
+      expect(_RecordingUsageAction.events, ['close']);
     });
 
     test('removes the profiles directory', () async {

@@ -8,6 +8,7 @@ UsageSpool? usageSpool(Ref ref) => service;
 @Riverpod(keepAlive: true)
 class UsageAction extends _$UsageAction {
   Future<void> _queue = Future.value();
+  bool _closed = false;
 
   @override
   void build() {}
@@ -20,19 +21,25 @@ class UsageAction extends _$UsageAction {
       _enqueue(_takeTwice).timeout(usageLastTimeout, onTimeout: () {});
 
   Future<void> end() => _enqueue(() async {
-    await _takeTwice();
-    await ref.read(coreHandlerProvider).api.stopUsage();
+    try {
+      await _takeTwice(recording: true);
+    } finally {
+      await ref.read(coreHandlerProvider).api.stopUsage();
+    }
   });
 
+  Future<void> close() => _queue = _queue.then((_) => _closed = true);
+
   /// The first may only answer a batch left over from before.
-  Future<void> _takeTwice() async {
-    await _take();
-    await _take();
+  Future<void> _takeTwice({bool recording = false}) async {
+    await _take(recording: recording);
+    await _take(recording: recording);
   }
 
   Future<void> _enqueue(Future<void> Function() step) {
     return _queue = _queue.then((_) async {
-      if (!ref.mounted ||
+      if (_closed ||
+          !ref.mounted ||
           ref.read(coreStatusProvider) != CoreStatus.connected) {
         return;
       }
@@ -47,8 +54,12 @@ class UsageAction extends _$UsageAction {
     });
   }
 
-  Future<void> _take() async {
-    await _ingestSpooled();
+  /// The first take starts the Core's recording, so none follows a closed switch.
+  Future<void> _take({bool recording = false}) async {
+    await _storeKept();
+    if (!recording && !ref.read(appSettingProvider).trafficStatistics) {
+      return;
+    }
     final api = ref.read(coreHandlerProvider).api;
     final batch = await api.takeUsage();
     if (batch.id == 0) {
@@ -58,34 +69,27 @@ class UsageAction extends _$UsageAction {
     await api.ackUsage(batch.id);
   }
 
-  /// The ones stored before a failure are dropped too: a batch is told from
-  /// the last one stored only.
-  Future<void> _ingestSpooled() async {
+  /// The database tells a batch from the last stored one only, so each is dropped before the next is read.
+  Future<void> _storeKept() async {
     final spool = ref.read(usageSpoolProvider);
     if (spool == null) {
       return;
     }
-    final stored = <String>[];
-    try {
-      for (final kept in await spool.drainUsage()) {
-        final batch = _parse(kept);
-        if (batch != null) {
-          await _ingest(batch);
-        }
-        stored.add(kept.file);
+    for (var kept = await spool.headUsage(); kept != null;) {
+      final batch = await _parse(kept);
+      if (batch != null) {
+        await usageDatabase.ingest(batch.id, batch.samples);
       }
-    } finally {
-      if (stored.isNotEmpty) {
-        await spool.dropUsage(stored);
-      }
+      await spool.dropUsage(kept.file);
+      kept = await spool.headUsage();
     }
   }
 
-  UsageBatch? _parse(SpooledUsage kept) {
+  Future<_Kept?> _parse(SpooledUsage kept) async {
     try {
-      return UsageBatch.fromJson(
-        json.decode(kept.batch) as Map<String, Object?>,
-      );
+      return kept.batch.length < coreOffloadBytes
+          ? _decode(kept.batch)
+          : await Isolate.run(() => _decode(kept.batch));
     } catch (error) {
       commonPrint.log(
         'usage batch ${kept.file} dropped: ${compactError(error)}',
@@ -96,18 +100,27 @@ class UsageAction extends _$UsageAction {
   }
 
   Future<void> _ingest(UsageBatch batch) {
-    return usageDatabase.ingest(batch.id, [
-      for (final entry in batch.entries)
-        UsageSample(
-          slot: DateTime.fromMillisecondsSinceEpoch(entry.slot, isUtc: true),
-          app: entry.app,
-          domain: entry.domain,
-          host: entry.host,
-          node: entry.node,
-          direct: entry.direct,
-          up: entry.up,
-          down: entry.down,
-        ),
-    ]);
+    return usageDatabase.ingest(batch.id, _samples(batch));
   }
 }
+
+typedef _Kept = ({int id, List<UsageSample> samples});
+
+_Kept _decode(String text) {
+  final batch = UsageBatch.fromJson(json.decode(text) as Map<String, Object?>);
+  return (id: batch.id, samples: _samples(batch));
+}
+
+List<UsageSample> _samples(UsageBatch batch) => [
+  for (final entry in batch.entries)
+    UsageSample(
+      slot: DateTime.fromMillisecondsSinceEpoch(entry.slot, isUtc: true),
+      app: entry.app,
+      domain: entry.domain,
+      host: entry.host,
+      node: entry.node,
+      direct: entry.direct,
+      up: entry.up,
+      down: entry.down,
+    ),
+];

@@ -11,7 +11,7 @@ part 'generated/usage.g.dart';
 const _topCount = 5;
 
 /// Only Android records an app by package name, which has a label to show.
-@Riverpod(keepAlive: true)
+@riverpod
 Future<String?> appLabel(Ref ref, String name) async {
   if (name.isEmpty) {
     return null;

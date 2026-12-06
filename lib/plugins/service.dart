@@ -42,10 +42,12 @@ final class StopService extends ServiceCommand {
 typedef SpooledUsage = ({String file, String batch});
 
 abstract interface class UsageSpool {
-  /// Oldest first; nothing is removed until [dropUsage] names it.
-  Future<List<SpooledUsage>> drainUsage();
+  /// The oldest kept batch, which stays until [dropUsage] names it.
+  Future<SpooledUsage?> headUsage();
 
-  Future<void> dropUsage(List<String> files);
+  Future<void> dropUsage(String file);
+
+  Future<void> clearUsage();
 }
 
 abstract mixin class ServiceListener {
@@ -178,22 +180,20 @@ class Service implements UsageSpool {
   }
 
   @override
-  Future<List<SpooledUsage>> drainUsage() async {
-    final kept =
-        await methodChannel.invokeListMethod<Map<Object?, Object?>>(
-          'drainUsage',
-        ) ??
-        const [];
-    return [
-      for (final entry in kept)
-        (file: entry['file'] as String, batch: entry['batch'] as String),
-    ];
+  Future<SpooledUsage?> headUsage() async {
+    final head = await methodChannel.invokeMapMethod<String, String>(
+      'headUsage',
+    );
+    return head == null ? null : (file: head['file']!, batch: head['batch']!);
   }
 
   @override
-  Future<void> dropUsage(List<String> files) {
-    return methodChannel.invokeMethod<void>('dropUsage', files);
+  Future<void> dropUsage(String file) {
+    return methodChannel.invokeMethod<void>('dropUsage', file);
   }
+
+  @override
+  Future<void> clearUsage() => methodChannel.invokeMethod<void>('clearUsage');
 
   Future<bool> shutdown() async {
     return await methodChannel.invokeMethod<bool>('shutdown') ?? true;

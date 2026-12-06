@@ -80,6 +80,9 @@ internal object AndroidServiceStateHost : ServiceStateHost {
     @Volatile
     private var attachment: FlutterAttachment? = null
 
+    val engineAttached: Boolean
+        get() = attachment != null
+
     override val scope: CoroutineScope
         get() = GlobalState
 
@@ -94,13 +97,11 @@ internal object AndroidServiceStateHost : ServiceStateHost {
 
     fun attachFlutterEngine(engine: FlutterEngine) {
         attachment = FlutterAttachment(engine, engine.plugin<ServicePlugin>())
-        UsageCollector.spool.setEngineAttached(true)
     }
 
     fun detachFlutterEngine(engine: FlutterEngine) {
         if (attachment?.engine === engine) {
             attachment = null
-            UsageCollector.spool.setEngineAttached(false)
         }
     }
 

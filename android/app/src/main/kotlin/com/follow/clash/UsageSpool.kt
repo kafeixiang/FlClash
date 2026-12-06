@@ -11,69 +11,53 @@ internal interface UsageSource {
 
 internal data class SpooledUsage(val file: String, val batch: String)
 
-// A step under [lock] takes, writes and acks one batch, and reads the attachment flag inside it,
-// so a drain waits for a step already running and no step starts once an engine is attached.
-
+// A file is kept before its ack and dropped only once Dart has stored it; [lock] makes a step end before a reader looks.
 internal class UsageSpool(
     private val dir: File,
     private val source: UsageSource,
+    private val attached: () -> Boolean,
     private val log: (String) -> Unit,
-    private val now: () -> Long = System::currentTimeMillis,
-    private val limit: Int = SPOOL_LIMIT,
 ) {
     private val lock = Any()
 
-    @Volatile
-    private var engineAttached = false
-
-    private var lastId = 0L
-
-    fun setEngineAttached(attached: Boolean) {
-        engineAttached = attached
-    }
-
-    fun collect(): Boolean = synchronized(lock) {
-        if (engineAttached) return false
+    fun collect() = synchronized(lock) {
+        if (attached() || files().size >= LIMIT) return
         val batch = source.take()
         val id = JsonParser.parseString(batch).asJsonObject.get("id").asLong
-        if (id == 0L) return false
-        if (id != lastId) {
-            write(batch, id)
-            lastId = id
-        }
+        if (id == 0L) return
+        keep(File(dir, "$id.json"), batch)
         source.ack(id)
-        true
     }
 
-    fun pending(): List<SpooledUsage> = synchronized(lock) {
-        files().mapNotNull { file ->
-            runCatching { SpooledUsage(file.name, file.readText()) }
-                .onFailure { log("Unable to read $file: $it") }
-                .getOrNull()
-        }
+    fun head(): SpooledUsage? = synchronized(lock) {
+        files().firstOrNull()?.let { SpooledUsage(it.name, it.readText()) }
     }
 
-    fun discard(names: Collection<String>) = synchronized(lock) {
-        names.filter(NAME::matches).forEach { File(dir, it).delete() }
+    fun discard(name: String) = synchronized(lock) {
+        require(NAME.matches(name)) { "Not a kept batch: $name" }
+        val file = File(dir, name)
+        check(file.delete() || !file.exists()) { "Unable to drop $name" }
     }
 
-    private fun write(batch: String, id: Long) {
+    fun clear() = synchronized(lock) {
+        check(dir.deleteRecursively()) { "Unable to clear $dir" }
+    }
+
+    private fun keep(file: File, batch: String) {
         check(dir.isDirectory || dir.mkdirs()) { "Unable to create $dir" }
-        val name = "%013d-%d.json".format(now(), id)
-        val temporary = File(dir, "$name.tmp")
+        val temporary = File(dir, "${file.name}.tmp")
         temporary.writeText(batch)
-        check(temporary.renameTo(File(dir, name))) { "Unable to keep $name" }
-        files().let { kept -> kept.take((kept.size - limit).coerceAtLeast(0)) }.forEach { dropped ->
-            log("Dropped ${dropped.name}: more than $limit batches are waiting")
-            dropped.delete()
-        }
+        check(temporary.renameTo(file)) { "Unable to keep ${file.name}" }
     }
 
-    private fun files(): List<File> =
-        dir.listFiles { _, name -> NAME.matches(name) }.orEmpty().sortedBy(File::getName)
+    private fun files(): List<File> {
+        if (!dir.exists()) return emptyList()
+        val kept = checkNotNull(dir.listFiles { _, name -> NAME.matches(name) }) { "Unable to list $dir" }
+        return kept.sortedBy { it.name.removeSuffix(".json").toLong() }
+    }
 
     private companion object {
-        const val SPOOL_LIMIT = 2000
-        val NAME = Regex("""\d{13}-\d+\.json""")
+        const val LIMIT = 2000
+        val NAME = Regex("""[0-9]{1,18}\.json""")
     }
 }

@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/native.dart';
+import 'package:fl_clash/core/api/core_client.dart' show coreOffloadBytes;
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/database/usage.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/plugins/service.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
+import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,18 +39,30 @@ class _Spool implements UsageSpool {
   var kept = <SpooledUsage>[];
   final dropped = <String>[];
   final calls = <String>[];
+  Error? dropFailure;
+  Error? headFailure;
 
   @override
-  Future<List<SpooledUsage>> drainUsage() async {
-    calls.add('drain');
-    return kept;
+  Future<SpooledUsage?> headUsage() async {
+    calls.add('head');
+    if (headFailure != null) {
+      throw headFailure!;
+    }
+    return kept.isEmpty ? null : kept.first;
   }
 
   @override
-  Future<void> dropUsage(List<String> files) async {
+  Future<void> dropUsage(String file) async {
     calls.add('drop');
-    dropped.addAll(files);
+    if (dropFailure != null) {
+      throw dropFailure!;
+    }
+    dropped.add(file);
+    kept.removeWhere((entry) => entry.file == file);
   }
+
+  @override
+  Future<void> clearUsage() async => kept = [];
 }
 
 SpooledUsage _kept(String file, UsageBatch batch) => (
@@ -74,7 +88,7 @@ SpooledUsage _kept(String file, UsageBatch batch) => (
 class _FailingBatch extends UsageDatabase {
   _FailingBatch(this.failing) : super(NativeDatabase.memory());
 
-  final int failing;
+  int failing;
 
   @override
   Future<void> ingest(int batch, List<UsageSample> samples) {
@@ -221,10 +235,11 @@ void main() {
 
     expect(await stored(), 9);
     expect(spool.dropped, ['a.json']);
-    expect(spool.calls, ['drain', 'drop']);
+    expect(spool.calls, ['head', 'drop', 'head']);
   });
 
-  test('kept batches are stored oldest first and all dropped', () async {
+  test('kept batches are stored oldest first, each dropped before the next '
+      'is read', () async {
     spool.kept = [
       _kept('a.json', _batch(3, up: 1)),
       _kept('b.json', _batch(2, up: 2)),
@@ -234,6 +249,7 @@ void main() {
 
     expect(await stored(), 3);
     expect(spool.dropped, ['a.json', 'b.json']);
+    expect(spool.calls, ['head', 'drop', 'head', 'drop', 'head']);
   });
 
   test('a kept batch that cannot be stored stays kept', () async {
@@ -250,27 +266,172 @@ void main() {
     verifyNever(() => mocks.api.takeUsage());
   });
 
-  test('the kept batches stored before a failure are dropped', () async {
-    await usageDatabase.close();
-    usageDatabase = _FailingBatch(5);
+  test(
+    'a restart in the middle of the kept batches counts each once',
+    () async {
+      await usageDatabase.close();
+      final failing = _FailingBatch(5);
+      usageDatabase = failing;
+      spool.kept = [
+        _kept('a.json', _batch(4, up: 1)),
+        _kept('b.json', _batch(5, up: 2)),
+        _kept('c.json', _batch(6, up: 4)),
+      ];
+
+      await action().collect();
+
+      expect(spool.dropped, ['a.json']);
+      verifyNever(() => mocks.api.takeUsage());
+      failing.failing = 0;
+      container.dispose();
+      container = ProviderContainer(
+        overrides: [
+          coreHandlerProvider.overrideWithValue(mocks.controller),
+          usageSpoolProvider.overrideWithValue(spool),
+        ],
+      );
+      container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+      await action().collect();
+
+      expect(spool.dropped, ['a.json', 'b.json', 'c.json']);
+      expect(await stored(), 7);
+    },
+  );
+
+  test('a batch stored but not dropped is not counted again', () async {
+    spool.kept = [_kept('a.json', _batch(3, up: 4))];
+    spool.dropFailure = StateError('not deleted');
+
+    await action().collect();
+
+    expect(await stored(), 4);
+    verifyNever(() => mocks.api.takeUsage());
+    spool.dropFailure = null;
+    await action().collect();
+
+    expect(await stored(), 4);
+    expect(spool.dropped, ['a.json']);
+  });
+
+  test(
+    'a drop that fails does not let the next batch or the Core in',
+    () async {
+      spool.kept = [_kept('a.json', _batch(3)), _kept('b.json', _batch(4))];
+      spool.dropFailure = StateError('not deleted');
+
+      await action().collect();
+
+      expect(spool.calls, ['head', 'drop']);
+      verifyNever(() => mocks.api.takeUsage());
+    },
+  );
+
+  test(
+    'a batch that cannot be read from the service holds the Core back',
+    () async {
+      spool.headFailure = StateError('unreadable');
+      waiting = [_batch(7)];
+
+      await action().collect();
+
+      verifyNever(() => mocks.api.takeUsage());
+    },
+  );
+
+  test('a kept batch nobody can read is dropped', () async {
     spool.kept = [
-      _kept('a.json', _batch(4)),
-      _kept('b.json', _batch(5)),
-      _kept('c.json', _batch(6)),
+      (file: 'a.json', batch: 'not json'),
+      (file: 'b.json', batch: '{"id":"x","entries":3}'),
     ];
 
     await action().collect();
 
-    expect(spool.dropped, ['a.json']);
-    verifyNever(() => mocks.api.takeUsage());
+    expect(spool.dropped, ['a.json', 'b.json']);
   });
 
-  test('a kept batch nobody can read is dropped', () async {
-    spool.kept = [(file: 'a.json', batch: 'not json')];
+  test('a kept batch too large to decode in a frame is stored', () async {
+    final entries = [
+      for (var i = 0; i < 700; i++)
+        UsageEntry(
+          slot: _slot.millisecondsSinceEpoch,
+          app: 'browser',
+          domain: 'site$i.example.com',
+          host: 'host$i.example.com',
+          node: 'HK',
+          direct: false,
+          up: 1,
+          down: 2,
+        ),
+    ];
+    final large = _kept('a.json', UsageBatch(id: 3, entries: entries));
+    expect(large.batch.length, greaterThan(coreOffloadBytes));
+    spool.kept = [large];
 
     await action().collect();
 
-    expect(spool.dropped, ['a.json']);
+    expect(await stored(), 700);
+  });
+
+  test(
+    'the switch off keeps the Core from being asked, not the kept ones',
+    () async {
+      container.read(appSettingProvider.notifier).value = container
+          .read(appSettingProvider)
+          .copyWith(trafficStatistics: false);
+      spool.kept = [_kept('a.json', _batch(3, up: 4))];
+      waiting = [_batch(7, up: 5)];
+
+      await action().collect();
+      await action().collectLast();
+
+      expect(await stored(), 4);
+      verifyNever(() => mocks.api.takeUsage());
+    },
+  );
+
+  test(
+    'closing the switch takes a last time and stops whatever came of it',
+    () async {
+      container.read(appSettingProvider.notifier).value = container
+          .read(appSettingProvider)
+          .copyWith(trafficStatistics: false);
+      waiting = [_batch(7, up: 5)];
+
+      await action().end();
+
+      expect(await stored(), 5);
+      verifyInOrder([() => mocks.api.ackUsage(7), () => mocks.api.stopUsage()]);
+
+      await usageDatabase.close();
+      usageDatabase = _FailingBatch(8);
+      waiting = [_batch(8)];
+      clearInteractions(mocks.api);
+
+      await action().end();
+
+      verify(() => mocks.api.stopUsage()).called(1);
+    },
+  );
+
+  test('a step in flight ends before the data is cleared, and no later one '
+      'starts', () async {
+    final answer = Completer<UsageBatch>();
+    when(() => mocks.api.takeUsage()).thenAnswer((_) => answer.future);
+    final step = action().collect();
+    await pumpEventQueue();
+
+    var closed = false;
+    final closing = action().close().then((_) => closed = true);
+    await pumpEventQueue();
+    expect(closed, isFalse);
+    answer.complete(_batch(7, up: 5));
+    await step;
+    await closing;
+    clearInteractions(mocks.api);
+    await action().collect();
+
+    expect(await stored(), 5);
+    verifyNever(() => mocks.api.takeUsage());
   });
 
   test('without a service the Core is asked as it was', () async {
