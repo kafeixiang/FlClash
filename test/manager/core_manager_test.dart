@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:drift/native.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
+import 'package:fl_clash/database/usage.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/manager/core_manager.dart';
 import 'package:fl_clash/models/models.dart';
@@ -174,6 +176,51 @@ Future<ProviderContainer> _pumpCoreManager(
   return container;
 }
 
+class _CoreLedger {
+  _CoreLedger(MockCoreApi api) {
+    when(() => api.takeUsage()).thenAnswer((_) {
+      recording = true;
+      final held = this.held;
+      if (held != null) {
+        this.held = null;
+        return held.future;
+      }
+      return Future.value(
+        pending == 0
+            ? const UsageBatch()
+            : UsageBatch(
+                id: 100 + acks,
+                entries: [
+                  UsageEntry(
+                    slot: DateTime(2026, 3, 1, 12).millisecondsSinceEpoch,
+                    app: 'browser',
+                    domain: 'example.com',
+                    host: 'a.example.com',
+                    node: 'HK',
+                    direct: false,
+                    up: pending,
+                    down: 0,
+                  ),
+                ],
+              ),
+      );
+    });
+    when(() => api.ackUsage(any())).thenAnswer((_) async {
+      acks++;
+      pending = 0;
+    });
+    when(() => api.stopUsage()).thenAnswer((_) async {
+      recording = false;
+      pending = 0;
+    });
+  }
+
+  var recording = false;
+  var pending = 0;
+  var acks = 0;
+  Completer<UsageBatch>? held;
+}
+
 Future<ProviderContainer> _pumpConnected(
   WidgetTester tester,
   _Harness harness, {
@@ -305,6 +352,69 @@ void main() {
     verifyNever(() => api.takeUsage());
     expect(recording, isFalse);
     await tester.pump(const Duration(seconds: 2));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a close made while disconnected counts nothing from the time '
+      'it was closed, though a step still holds the queue', (tester) async {
+    usageDatabase = UsageDatabase(NativeDatabase.memory());
+    addTearDown(() => usageDatabase.close());
+    final harness = _harness();
+    final ledger = _CoreLedger(harness.mocks.api);
+    final container = await _pumpConnected(tester, harness);
+    final held = Completer<UsageBatch>();
+    ledger.held = held;
+    unawaited(container.read(usageActionProvider.notifier).collect());
+    await tester.pump();
+
+    container.read(coreStatusProvider.notifier).value = CoreStatus.connecting;
+    await tester.pump();
+    container
+        .read(appSettingProvider.notifier)
+        .update((state) => state.copyWith(trafficStatistics: false));
+    await tester.pump();
+    ledger.pending = 40;
+    container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+    await tester.pump();
+    held.complete(const UsageBatch());
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+
+    expect(ledger.pending, 0);
+    expect(ledger.recording, isFalse);
+    expect(ledger.acks, 0);
+    expect(
+      await tester.runAsync(
+        () => usageDatabase.nameCount(UsageDimension.app, 0, 99999999),
+      ),
+      0,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a close made while connected takes what was counted, then '
+      'stops', (tester) async {
+    usageDatabase = UsageDatabase(NativeDatabase.memory());
+    addTearDown(() => usageDatabase.close());
+    final harness = _harness();
+    final ledger = _CoreLedger(harness.mocks.api);
+    final container = await _pumpConnected(tester, harness);
+    ledger.pending = 40;
+
+    container
+        .read(appSettingProvider.notifier)
+        .update((state) => state.copyWith(trafficStatistics: false));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+
+    expect(ledger.acks, 1);
+    expect(ledger.recording, isFalse);
+    expect(
+      await tester.runAsync(
+        () => usageDatabase.nameCount(UsageDimension.app, 0, 99999999),
+      ),
+      1,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

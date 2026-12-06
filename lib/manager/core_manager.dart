@@ -105,7 +105,7 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
       appSettingProvider.select((state) => state.trafficStatistics),
       (_, enabled) {
         _syncUsage();
-        if (!enabled) {
+        if (!enabled && ref.read(coreStatusProvider) == CoreStatus.connected) {
           unawaited(ref.read(usageActionProvider.notifier).end());
         }
       },
