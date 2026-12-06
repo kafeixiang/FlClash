@@ -127,19 +127,6 @@ be checked against the new SDK with a plain `diff` of that file between the two 
   `flutter test --enable-impeller` it passes without the band offset's `save` on both 3.47.9 and 3.50.0. The slot's
   `save` also scopes its `clipRect`, so it stays whatever the engine does.
 
-## AOT compiler crash on a local assigned in a switch
-
-- **Bug:** on 3.50.1 (Dart 3.14.0) `gen_snapshot` exits with `linearscan.cc: 3013: error: unreachable code`, which broke
-  the macOS release builds (Android's compiled), while debug builds, `flutter analyze` and tests pass. It takes all four
-  of: a `final` local declared without a value, assigned inside a case of a `switch` statement over a sealed class,
-  captured by a closure, and an `await` later in the same function. A non-final local, an `if` with a type test, or no
-  capture compiles.
-- **Workaround:** `_SetupConfigApplier.apply` in `lib/providers/actions/setup_apply.dart` hands the admitted session to
-  `_applyAdmitted` as a parameter instead of binding a local in the switch.
-- **Finding the function:** run the engine's `gen_snapshot` on the build's `app.dill` with `--trace_compiler`; the last
-  function it names before the error is the one.
-- **Remove when:** a release build on the new SDK compiles with the two methods merged back.
-
 ## Removed before their check ran
 
 A workaround here is gone from the tree, removed by the maintainer's decision before its removal check had run, so a
