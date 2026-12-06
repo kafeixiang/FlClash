@@ -32,18 +32,18 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
-/// Waits until [holds], failing once it has not in many turns.
+// Drift answers on real async time while the view advances on the test
+// clock, so each turn yields to both.
 Future<void> _until(WidgetTester tester, bool Function() holds) async {
-  for (var turn = 0; turn < 100; turn++) {
-    if (holds()) {
-      return;
+  for (var turn = 0; !holds(); turn++) {
+    if (turn == 100) {
+      fail('the expected state never came');
     }
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 10)),
     );
     await tester.pump(const Duration(milliseconds: 50));
   }
-  fail('the expected state never came');
 }
 
 bool _shows(Finder finder) => finder.evaluate().isNotEmpty;
@@ -285,7 +285,12 @@ void main() {
         RegExp('^${DateFormat.MMMd('en').format(noon)} 12:00'),
       ),
     );
-    await tester.pump();
+    await _until(
+      tester,
+      () =>
+          _shows(find.text('browser')) &&
+          _shows(find.textContaining('Today, all day')),
+    );
     await tester.tap(find.text('browser'));
     final sheet = find.byType(UsageDetailSheet);
     Finder inSheet(String text) =>
@@ -327,14 +332,6 @@ void main() {
       await _until(tester, () => _shows(find.text('chat')));
       await tester.tap(find.text('browser'));
       final sheet = find.byType(UsageDetailSheet);
-      await _until(
-        tester,
-        () => _shows(
-          find.descendant(of: sheet, matching: find.text('browser.example')),
-        ),
-      );
-
-      expect(sheet, findsOneWidget);
       Map<String, UsageRankRow> underneath() => {
         for (final element
             in find.byType(UsageRankRow, skipOffstage: false).evaluate())
@@ -346,8 +343,30 @@ void main() {
                     '${(element.widget as UsageRankRow).rank.name}':
                 element.widget as UsageRankRow,
       };
+      const expected = {
+        'app browser',
+        'app mail',
+        'app chat',
+        'domain browser.example',
+        'domain mail.example',
+        'domain chat.example',
+        'node HK',
+      };
+      await _until(
+        tester,
+        () =>
+            _shows(
+              find.descendant(
+                of: sheet,
+                matching: find.text('browser.example'),
+              ),
+            ) &&
+            underneath().keys.toSet().containsAll(expected),
+      );
+
+      expect(sheet, findsOneWidget);
       final before = underneath();
-      expect(before, hasLength(7));
+      expect(before.keys.toSet(), expected);
 
       await tester.runAsync(
         () => usageDatabase.ingest(2, [
@@ -363,7 +382,14 @@ void main() {
           ),
         ]),
       );
-      await _until(tester, () => underneath().containsKey('node JP'));
+      bool grew(Map<String, UsageRankRow> rows, String key) =>
+          rows[key]?.rank.up == before[key]!.rank.up + 1;
+      await _until(tester, () {
+        final rows = underneath();
+        return rows.containsKey('node JP') &&
+            grew(rows, 'app mail') &&
+            grew(rows, 'domain mail.example');
+      });
 
       final after = underneath();
       expect(after.keys, containsAll(before.keys));
