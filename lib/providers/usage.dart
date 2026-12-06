@@ -17,7 +17,8 @@ Future<String?> appLabel(Ref ref, String name) async {
     return null;
   }
   try {
-    return await app?.getPackageLabel(name);
+    final label = (await app?.getPackageLabel(name))?.trim();
+    return label == null || label.isEmpty ? null : label;
   } on PlatformException {
     return null;
   }

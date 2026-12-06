@@ -83,6 +83,7 @@ void main() {
       () => usageDatabase.ingest(1, [
         _sample(noon, 'com.example.mail'),
         _sample(noon, 'com.example.gone'),
+        _sample(noon, ''),
       ]),
     );
 
@@ -105,6 +106,7 @@ void main() {
     expect(find.text('Mail'), findsOneWidget);
     expect(find.text('com.example.mail'), findsNothing);
     expect(find.text('com.example.gone'), findsOneWidget);
+    expect(find.text('Unknown'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.runAsync(usageDatabase.close);
