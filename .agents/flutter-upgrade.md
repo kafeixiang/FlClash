@@ -110,10 +110,9 @@ be checked against the new SDK with a plain `diff` of that file between the two 
   `plugins/rust_api/rust/src/window/linux.rs`), which runs once the surface exists, queues a resize of every widget
   under the Flutter view, so the renderer is allocated again even at an unchanged size.
 - **Remove when:** `fl_view_renderer_subsurface.cc` finds the new parent surface without an allocation. 3.50.2
-  rewrote that file to present without waiting on GTK, but still looks for the new surface only from `map` and
-  `size_allocate`. Check in a
-  GNOME Wayland session without the workaround: close the window to the tray, show it from the tray at the same size;
-  it must draw.
+  rewrote that file to present without waiting on GTK, but when a realized window is shown again it still looks for
+  the new surface only from `map` and `size_allocate`. Check in a GNOME Wayland session without the workaround: close
+  the window to the tray, show it from the tray at the same size; it must draw.
 
 ## Liquid glass saves around the transform of a blurring layer
 
