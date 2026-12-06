@@ -71,33 +71,40 @@ class UsageDetailSheet extends ConsumerWidget {
             : detail == null
             ? const SizedBox.shrink()
             : Builder(
-                builder: (context) => ArrivalCacheExtentBuilder(
-                  builder: (cacheExtent) => CustomScrollView(
-                    scrollCacheExtent: cacheExtent,
-                    slivers: [
-                      SliverPadding(
-                        padding: context.listInsets.page(
-                          top: context.contentTopPadding,
-                          bottom: 16 + context.bottomInset,
+                builder: (context) {
+                  final content = SliverPadding(
+                    padding: context.listInsets.page(
+                      top: context.contentTopPadding,
+                      bottom: 16 + context.bottomInset,
+                    ),
+                    sliver: SliverMainAxisGroup(
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: _Head(
+                            dimension: dimension,
+                            name: name,
+                            scope: scope,
+                            sum: detail.sum,
+                          ),
                         ),
-                        sliver: SliverMainAxisGroup(
-                          slivers: [
-                            SliverToBoxAdapter(
-                              child: _Head(
-                                dimension: dimension,
-                                name: name,
-                                scope: scope,
-                                sum: detail.sum,
-                              ),
-                            ),
-                            for (final (other, rows) in detail.parts)
-                              _part(context, other, rows),
-                          ],
+                        NextFrame.sliver(
+                          child: SliverMainAxisGroup(
+                            slivers: [
+                              for (final (other, rows) in detail.parts)
+                                _part(context, other, rows),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
+                      ],
+                    ),
+                  );
+                  return ArrivalCacheExtentBuilder(
+                    builder: (cacheExtent) => CustomScrollView(
+                      scrollCacheExtent: cacheExtent,
+                      slivers: [content],
+                    ),
+                  );
+                },
               ),
       ),
     );

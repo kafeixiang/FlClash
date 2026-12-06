@@ -253,58 +253,48 @@ class UsageRankRow extends ConsumerWidget {
     final total = rank.up + rank.down;
     final name = usageItemName(context, ref, dimension, rank.name);
     final inset = DashboardColors.of(context).tone2;
-    final row = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-      child: Row(
+    final row = ListRow(
+      horizontalTitleGap: 12,
+      minVerticalPadding: 11,
+      leading: dimension == UsageDimension.domain
+          ? null
+          : UsageItemMark(dimension: dimension, name: rank.name, shown: name),
+      title: Row(
         spacing: 12,
         children: [
-          if (dimension != UsageDimension.domain)
-            UsageItemMark(dimension: dimension, name: rank.name, shown: name),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 7,
-              children: [
-                Row(
-                  spacing: 12,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyle.body.of(context),
-                      ),
-                    ),
-                    Text(
-                      dashboardTraffic(total),
-                      style: AppTextStyle.subheadline
-                          .of(context)
-                          .toTabular
-                          .copyWith(
-                            color: context.colorScheme.onSurfaceVariant,
-                          ),
-                    ),
-                  ],
-                ),
-                ClipRSuperellipse(
-                  borderRadius: AppRadius.full,
-                  child: SizedBox(
-                    height: 4,
-                    child: ColoredBox(
-                      color: inset,
-                      child: FractionallySizedBox(
-                        alignment: AlignmentDirectional.centerStart,
-                        widthFactor: (total / largest).clamp(0.02, 1),
-                        child: ColoredBox(color: context.colorScheme.primary),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyle.body.of(context),
             ),
           ),
+          Text(
+            dashboardTraffic(total),
+            style: AppTextStyle.subheadline
+                .of(context)
+                .toTabular
+                .copyWith(color: context.colorScheme.onSurfaceVariant),
+          ),
         ],
+      ),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 7),
+        child: ClipRSuperellipse(
+          borderRadius: AppRadius.full,
+          child: SizedBox(
+            height: 4,
+            child: ColoredBox(
+              color: inset,
+              child: FractionallySizedBox(
+                alignment: AlignmentDirectional.centerStart,
+                widthFactor: (total / largest).clamp(0.02, 1),
+                child: ColoredBox(color: context.colorScheme.primary),
+              ),
+            ),
+          ),
+        ),
       ),
     );
     final onTap = this.onTap;
