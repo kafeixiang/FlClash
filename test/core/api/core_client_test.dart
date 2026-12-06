@@ -751,6 +751,150 @@ void main() {
       expect(client.watchCount, 0);
     });
 
+    group('after a connection that ended', () {
+      Stream<WatchFrame<JsonMap, int>> listen() => client.watch<JsonMap, int>(
+        'traffic.watch',
+        decodeSnapshot: _object,
+        decodeEvent: (event) => event['n'] as int,
+      );
+
+      Future<void> hello() async {
+        await settle();
+        channel.answerHello();
+        await settle();
+      }
+
+      Future<void> opened(int sub) async {
+        await hello();
+        channel.answer(channel.lastCall('traffic.watch')['id'], {
+          'sub': sub,
+          'snapshot': {'total': 1},
+        });
+        await settle();
+      }
+
+      test(
+        'a replacement seen first ends the old stream, and the new one '
+        'with the same sub keeps its events when the old is cancelled',
+        () async {
+          await connect();
+          final aFrames = <WatchFrame<JsonMap, int>>[];
+          final aErrors = <Object>[];
+          final a = listen().listen(aFrames.add, onError: aErrors.add);
+          await opened(1);
+          channel.replaceSilently();
+          final bFrames = <WatchFrame<JsonMap, int>>[];
+          final b = listen().listen(bFrames.add);
+          await opened(1);
+
+          expect(aErrors.single, isA<CoreMethodException>());
+          channel.event(1, [
+            {'n': 5},
+          ]);
+          await a.cancel();
+          channel.event(1, [
+            {'n': 6},
+          ]);
+
+          expect(aFrames, hasLength(1));
+          expect(bFrames.map((frame) => frame.events).skip(1), [
+            [5],
+            [6],
+          ]);
+          expect(client.watchCount, 1);
+          await b.cancel();
+        },
+      );
+
+      test('a cancel made before the replacement is seen leaves the new '
+          'stream its events', () async {
+        await connect();
+        final a = listen().listen((_) {});
+        await opened(1);
+        await a.cancel();
+        channel.replaceSilently();
+        final bFrames = <WatchFrame<JsonMap, int>>[];
+        final b = listen().listen(bFrames.add);
+        await opened(1);
+        channel.event(1, [
+          {'n': 8},
+        ]);
+
+        expect(bFrames.last.events, [8]);
+        await b.cancel();
+      });
+
+      test('an open still waiting for its answer fails, and its late answer '
+          'takes no sub', () async {
+        await connect();
+        final aErrors = <Object>[];
+        final aFrames = <WatchFrame<JsonMap, int>>[];
+        listen().listen(aFrames.add, onError: aErrors.add);
+        await hello();
+        final late = channel.lastCall('traffic.watch')['id'];
+        channel.replaceSilently();
+        final bFrames = <WatchFrame<JsonMap, int>>[];
+        final b = listen().listen(bFrames.add);
+        await settle();
+        channel.answer(late, {
+          'sub': 1,
+          'snapshot': {'total': 1},
+        });
+        await opened(1);
+        channel.event(1, [
+          {'n': 3},
+        ]);
+
+        expect(aErrors.single, isA<CoreMethodException>());
+        expect(aFrames, isEmpty);
+        expect(bFrames.last.events, [3]);
+        await b.cancel();
+      });
+
+      test('a stream waiting to open again after a resync ends and does not '
+          'open on the next connection', () async {
+        await connect();
+        final errors = <Object>[];
+        listen().listen((_) {}, onError: errors.add);
+        await opened(7);
+        channel.push({
+          'jsonrpc': '2.0',
+          'method': r'$/event',
+          'params': {'sub': 7, 'resync': true},
+        });
+        channel.replaceSilently();
+        final second = client.ready();
+        await hello();
+        await second;
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+
+        expect(errors.single, isA<CoreMethodException>());
+        expect(channel.calls('traffic.watch'), hasLength(1));
+        expect(client.watchCount, 0);
+      });
+
+      test('a listener still waiting for a connection is not ended by the '
+          'end of the one before, and opens on the next', () async {
+        await connect();
+        final aErrors = <Object>[];
+        listen().listen((_) {}, onError: aErrors.add);
+        await opened(1);
+        channel.disconnect();
+        final bErrors = <Object>[];
+        final b = listen().listen((_) {}, onError: bErrors.add);
+        await settle();
+        expect(aErrors, hasLength(1));
+        expect(bErrors, isEmpty);
+
+        channel.connect();
+        await opened(1);
+
+        expect(bErrors, isEmpty);
+        expect(channel.calls('traffic.watch'), hasLength(2));
+        await b.cancel();
+      });
+    });
+
     test('skips an event it cannot read and still gives the credit '
         'back', () async {
       final (stream, _) = await open();

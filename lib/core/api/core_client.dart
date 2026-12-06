@@ -146,8 +146,10 @@ final class CoreClient {
       );
     }
     if (_helloGeneration != generation || _hello == null) {
+      if (_helloGeneration != null && _helloGeneration != generation) {
+        _retire(_unavailable('Core connection $_helloGeneration was replaced'));
+      }
       _helloGeneration = generation;
-      _session = null;
       _hello = _sayHello(generation);
     }
     return _hello!;
@@ -531,10 +533,7 @@ final class CoreClient {
         if (generation != _helloGeneration) {
           return;
         }
-        _helloGeneration = null;
-        _hello = null;
-        _session = null;
-        _failAll(
+        _retire(
           error == null
               ? _unavailable('Core transport disconnected')
               : CoreMethodException(
@@ -546,7 +545,12 @@ final class CoreClient {
     }
   }
 
-  void _failAll(CoreMethodException error) {
+  /// What belongs to the connection that ended ends with it; a listener still
+  /// waiting for its first hello belongs to none and waits on.
+  void _retire(CoreMethodException error) {
+    _helloGeneration = null;
+    _hello = null;
+    _session = null;
     final pending = List.of(_pending.values);
     _pending.clear();
     for (final entry in pending) {
@@ -556,7 +560,9 @@ final class CoreClient {
       }
     }
     for (final watch in List.of(_watches)) {
-      watch.fail(error);
+      if (watch._bound) {
+        watch.fail(error);
+      }
     }
   }
 
@@ -565,7 +571,11 @@ final class CoreClient {
       return;
     }
     _closed = true;
-    _failAll(_unavailable('Core client is closed'));
+    final error = _unavailable('Core client is closed');
+    _retire(error);
+    for (final watch in List.of(_watches)) {
+      watch.fail(error);
+    }
     await _frameSubscription.cancel();
     await _eventSubscription.cancel();
   }
