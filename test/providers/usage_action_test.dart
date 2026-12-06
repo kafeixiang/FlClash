@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:drift/native.dart';
 import 'package:fl_clash/core/api/core_client.dart' show coreOffloadBytes;
-import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/database/usage.dart';
 import 'package:fl_clash/enum/enum.dart';
@@ -108,6 +107,11 @@ class _FailingBatch extends UsageDatabase {
   }
 }
 
+class _SpoolAction extends UsageAction {
+  @override
+  Service? get spool => Service();
+}
+
 class _ExitSystemAction extends SystemAction {
   Future<void> endCore() => closeCore();
 }
@@ -133,7 +137,6 @@ void main() {
     waiting = [];
     events.clear();
     spool = _Spool();
-    system.androidOverride = true;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(Service().methodChannel, spool.handle);
     when(() => mocks.api.takeUsage()).thenAnswer((_) async {
@@ -157,13 +160,13 @@ void main() {
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
         systemActionProvider.overrideWith(_ExitSystemAction.new),
+        usageActionProvider.overrideWith(_SpoolAction.new),
       ],
     );
     container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
   });
 
   tearDown(() async {
-    system.androidOverride = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(Service().methodChannel, null);
     container.dispose();
@@ -373,7 +376,10 @@ void main() {
       failing.failing = 0;
       container.dispose();
       container = ProviderContainer(
-        overrides: [coreHandlerProvider.overrideWithValue(mocks.controller)],
+        overrides: [
+          coreHandlerProvider.overrideWithValue(mocks.controller),
+          usageActionProvider.overrideWith(_SpoolAction.new),
+        ],
       );
       container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
       await action().collect();
@@ -508,13 +514,34 @@ void main() {
   });
 
   test('without a service the Core is asked as it was', () async {
-    system.androidOverride = false;
+    final bare = ProviderContainer(
+      overrides: [coreHandlerProvider.overrideWithValue(mocks.controller)],
+    );
+    addTearDown(bare.dispose);
+    bare.read(coreStatusProvider.notifier).value = CoreStatus.connected;
     waiting = [_batch(7, up: 5)];
 
-    await action().collect();
+    await bare.read(usageActionProvider.notifier).collect();
 
     expect(await stored(), 5);
     expect(spool.calls, isEmpty);
+  });
+
+  test('the switch is read after the kept batches are asked for, so a close '
+      'made meanwhile keeps the Core untouched', () async {
+    waiting = [_batch(7, up: 5)];
+
+    final step = action().collect();
+    scheduleMicrotask(
+      () => container
+          .read(appSettingProvider.notifier)
+          .update((state) => state.copyWith(trafficStatistics: false)),
+    );
+    await step;
+
+    verifyNever(() => mocks.api.takeUsage());
+    verifyNever(() => mocks.api.ackUsage(any()));
+    expect(await stored(), 0);
   });
 
   test('a stop is sent without taking, even with the switch off', () async {
@@ -548,7 +575,10 @@ void main() {
     spool.dropFailure = null;
     container.dispose();
     container = ProviderContainer(
-      overrides: [coreHandlerProvider.overrideWithValue(mocks.controller)],
+      overrides: [
+        coreHandlerProvider.overrideWithValue(mocks.controller),
+        usageActionProvider.overrideWith(_SpoolAction.new),
+      ],
     );
     container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
     await action().collect();

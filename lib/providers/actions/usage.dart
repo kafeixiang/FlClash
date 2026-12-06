@@ -11,15 +11,15 @@ class UsageAction extends _$UsageAction {
   void build() {}
 
   /// One answer holds only part of what the Core has, and a moving connection never empties it.
-  Future<void> collect() => _enqueue(_take);
+  Future<void> collect() => _enqueue(_collect);
 
   Future<void> collectLast() =>
       _enqueue(_takeTwice).timeout(usageLastTimeout, onTimeout: () {});
 
   Future<void> end() => _enqueue(() async {
     try {
-      await _collect(live: true);
-      await _collect(live: true);
+      await _collect(closing: true);
+      await _collect(closing: true);
     } finally {
       await _stop();
     }
@@ -31,8 +31,8 @@ class UsageAction extends _$UsageAction {
 
   /// The first may only answer a batch left over from before.
   Future<void> _takeTwice() async {
-    await _take();
-    await _take();
+    await _collect();
+    await _collect();
   }
 
   Future<void> _enqueue(Future<void> Function() step) {
@@ -53,16 +53,19 @@ class UsageAction extends _$UsageAction {
     });
   }
 
-  Future<void> _take() =>
-      _collect(live: ref.read(appSettingProvider).trafficStatistics);
+  @visibleForTesting
+  Service? get spool => service;
 
-  /// The head read waits out a native step begun before the engine attached. The take
-  /// opens the Core's recording, but its batch waits until the kept ones are stored:
-  /// the database tells a batch from the last stored one only.
-  Future<void> _collect({required bool live}) async {
-    final first = await service?.headUsage();
+  /// The head read waits out a native step begun before the engine attached, and the switch
+  /// is read after it, since it can close meanwhile. The take opens the Core's recording,
+  /// but its batch waits until the kept ones are stored: the database tells a batch from
+  /// the last stored one only.
+  Future<void> _collect({bool closing = false}) async {
+    final first = await spool?.headUsage();
     final api = ref.read(coreHandlerProvider).api;
-    final batch = live ? await api.takeUsage() : null;
+    final batch = closing || ref.read(appSettingProvider).trafficStatistics
+        ? await api.takeUsage()
+        : null;
     await _storeKept(first);
     if (batch != null && batch.id != 0) {
       await usageDatabase.ingest(batch.id, _samples(batch));
@@ -73,7 +76,7 @@ class UsageAction extends _$UsageAction {
   Future<void> _stop() => ref.read(coreHandlerProvider).api.stopUsage();
 
   Future<void> _storeKept(SpooledUsage? first) async {
-    final spool = service;
+    final spool = this.spool;
     if (spool == null) {
       return;
     }
