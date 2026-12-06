@@ -11,11 +11,14 @@ line built around the Go core, is frozen and takes nothing new.
 ## Version Notes
 
 - Flutter stays on the 3.50.x line. Release CI pins 3.50.2 and is the source
-  of truth for release builds; local SDKs may sit on another 3.50
-  patch. The pin never goes below 3.50.1: 3.50.0's Linux engine draws the window
+  of truth for release builds. A release build needs 3.50.2 or later, which
+  `test/tool/flutter_pin_test.dart` guards: 3.50.0's Linux engine draws the window
   shifted by half its size on drivers without `glBlitFramebuffer`, all NVIDIA
   ones included ([flutter/flutter#195885](https://github.com/flutter/flutter/issues/195885)),
-  which `test/tool/flutter_pin_test.dart` guards. `pubspec.yaml` requires Flutter 3.50.0, because the app imports
+  and Dart 3.14.0 in 3.50.0 and 3.50.1 fails AOT compilation of
+  `_SetupConfigApplier.apply` with `linearscan.cc: 3013: error: unreachable code`, so a
+  release build on them never finishes. Local SDKs for debug builds and tests may sit
+  on any 3.50 patch: `pubspec.yaml` requires Flutter 3.50.0, because the app imports
   `ScrollCacheExtent` through `package:flutter/widgets.dart`, which re-exports it
   only from 3.50.
 - Before moving the pin, walk `flutter-upgrade.md`: it lists the workarounds tied to
