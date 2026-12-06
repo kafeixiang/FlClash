@@ -13,6 +13,7 @@ import androidx.core.graphics.drawable.toBitmap
 import com.follow.clash.common.GlobalState
 import com.follow.clash.models.SharedState
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodChannel
@@ -25,11 +26,20 @@ import java.io.IOException
 val Application.sharedState: SharedState
     get() = try {
         val preferences = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
-        val json = preferences.getString("flutter.sharedState", null)
-        Gson().fromJson(json, SharedState::class.java) ?: SharedState()
+        sharedStateFrom(preferences.getString("flutter.sharedState", null), preferences.getString("flutter.config", null))
     } catch (_: Exception) {
         SharedState()
     }
+
+// A snapshot written before the switch existed takes the user's own choice, which is on unless turned off.
+internal fun sharedStateFrom(snapshot: String?, config: String?): SharedState {
+    val state = Gson().fromJson(snapshot, SharedState::class.java) ?: return SharedState()
+    if (JsonParser.parseString(snapshot).asJsonObject.has("trafficStatistics")) return state
+    val chosen = runCatching {
+        JsonParser.parseString(config).asJsonObject.getAsJsonObject("appSettingProps")?.get("trafficStatistics")?.asBoolean
+    }.getOrNull()
+    return state.copy(trafficStatistics = chosen ?: true)
+}
 
 private var lastToast: Toast? = null
 
@@ -43,11 +53,8 @@ fun Application.showToast(text: String?) {
     }
 }
 
-suspend fun PackageManager.getPackageLabel(packageName: String): String? =
-    withContext(Dispatchers.IO) {
-        runCatching { getPackageInfo(packageName, 0).applicationInfo?.loadLabel(this@getPackageLabel)?.toString() }
-            .getOrNull()
-    }
+fun PackageManager.getPackageLabel(packageName: String): String? =
+    runCatching { getPackageInfo(packageName, 0).applicationInfo?.loadLabel(this)?.toString() }.getOrNull()
 
 // A directory per package, so a new version replaces only that package's icon
 // file; `icons` holds the flat layout of earlier releases.

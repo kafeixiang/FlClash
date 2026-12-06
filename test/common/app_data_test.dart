@@ -11,19 +11,6 @@ import 'package:path/path.dart';
 import '../helpers/app_paths.dart';
 import '../helpers/preferences.dart';
 
-class _Spool implements UsageSpool {
-  var cleared = false;
-
-  @override
-  Future<void> clearUsage() async => cleared = true;
-
-  @override
-  Future<SpooledUsage?> headUsage() async => null;
-
-  @override
-  Future<void> dropUsage(String file) async {}
-}
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -67,10 +54,21 @@ void main() {
   });
   test('clears what the service kept of the traffic statistics', () async {
     await mockPreferences();
-    final spool = _Spool();
+    final calls = <String>[];
+    onAndroid = () => true;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(Service().methodChannel, (call) async {
+          calls.add(call.method);
+          return null;
+        });
+    addTearDown(() {
+      onAndroid = () => system.isAndroid;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(Service().methodChannel, null);
+    });
 
-    await clearAppData(usage: spool);
+    await clearAppData();
 
-    expect(spool.cleared, isTrue);
+    expect(calls, ['clearUsage']);
   });
 }

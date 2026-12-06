@@ -3,9 +3,6 @@ part of '../action.dart';
 const usageLastTimeout = Duration(seconds: 1);
 
 @Riverpod(keepAlive: true)
-UsageSpool? usageSpool(Ref ref) => service;
-
-@Riverpod(keepAlive: true)
 class UsageAction extends _$UsageAction {
   Future<void> _queue = Future.value();
   bool _closed = false;
@@ -13,8 +10,7 @@ class UsageAction extends _$UsageAction {
   @override
   void build() {}
 
-  /// One batch holds all the Core has, and a connection that is moving bytes
-  /// never leaves it empty, so this does not take until it is.
+  /// One answer holds only part of what the Core has, and a moving connection never empties it.
   Future<void> collect() => _enqueue(_take);
 
   Future<void> collectLast() =>
@@ -22,18 +18,22 @@ class UsageAction extends _$UsageAction {
 
   Future<void> end() => _enqueue(() async {
     try {
-      await _takeTwice(recording: true);
+      await _storeKept();
+      await _takeLive();
+      await _takeLive();
     } finally {
-      await ref.read(coreHandlerProvider).api.stopUsage();
+      await _stop();
     }
   });
+
+  Future<void> stop() => _enqueue(_stop);
 
   Future<void> close() => _queue = _queue.then((_) => _closed = true);
 
   /// The first may only answer a batch left over from before.
-  Future<void> _takeTwice({bool recording = false}) async {
-    await _take(recording: recording);
-    await _take(recording: recording);
+  Future<void> _takeTwice() async {
+    await _take();
+    await _take();
   }
 
   Future<void> _enqueue(Future<void> Function() step) {
@@ -55,23 +55,28 @@ class UsageAction extends _$UsageAction {
   }
 
   /// The first take starts the Core's recording, so none follows a closed switch.
-  Future<void> _take({bool recording = false}) async {
+  Future<void> _take() async {
     await _storeKept();
-    if (!recording && !ref.read(appSettingProvider).trafficStatistics) {
-      return;
+    if (ref.read(appSettingProvider).trafficStatistics) {
+      await _takeLive();
     }
+  }
+
+  Future<void> _takeLive() async {
     final api = ref.read(coreHandlerProvider).api;
     final batch = await api.takeUsage();
     if (batch.id == 0) {
       return;
     }
-    await _ingest(batch);
+    await usageDatabase.ingest(batch.id, _samples(batch));
     await api.ackUsage(batch.id);
   }
 
+  Future<void> _stop() => ref.read(coreHandlerProvider).api.stopUsage();
+
   /// The database tells a batch from the last stored one only, so each is dropped before the next is read.
   Future<void> _storeKept() async {
-    final spool = ref.read(usageSpoolProvider);
+    final spool = service;
     if (spool == null) {
       return;
     }
@@ -90,17 +95,16 @@ class UsageAction extends _$UsageAction {
       return kept.batch.length < coreOffloadBytes
           ? _decode(kept.batch)
           : await Isolate.run(() => _decode(kept.batch));
-    } catch (error) {
+    } on Object catch (error) {
+      if (error is! FormatException && error is! TypeError) {
+        rethrow;
+      }
       commonPrint.log(
         'usage batch ${kept.file} dropped: ${compactError(error)}',
         logLevel: LogLevel.error,
       );
       return null;
     }
-  }
-
-  Future<void> _ingest(UsageBatch batch) {
-    return usageDatabase.ingest(batch.id, _samples(batch));
   }
 }
 

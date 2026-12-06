@@ -3,7 +3,6 @@ package com.follow.clash.plugins
 import com.follow.clash.ServiceStateMachine
 import com.follow.clash.StartFailure
 import com.follow.clash.UsageCollector
-import com.follow.clash.UsageSpool
 import com.follow.clash.common.Components
 import com.follow.clash.models.RunObservation
 import com.follow.clash.models.SharedState

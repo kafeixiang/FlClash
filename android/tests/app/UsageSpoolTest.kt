@@ -23,12 +23,26 @@ private class FakeSource(vararg batches: Long) : UsageSource {
     val waiting = batches.toMutableList()
     val acked = mutableListOf<Long>()
     var takes = 0
+    var stops = 0
+    var recording = false
     var failAck = false
     var onTake: () -> Unit = {}
     var onAck: (Long) -> Unit = {}
 
+    // A Core counts from its first take on and forgets what it held when it is stopped.
+    fun traffic(id: Long) {
+        if (recording) waiting += id
+    }
+
+    override fun stop() {
+        stops++
+        recording = false
+        waiting.clear()
+    }
+
     override fun take(): String {
         takes++
+        recording = true
         onTake()
         return batch(waiting.firstOrNull() ?: 0)
     }
@@ -49,7 +63,7 @@ class UsageSpoolTest {
     private val dir get() = File(folder.root, "spool")
 
     private fun spool(source: UsageSource, dir: File = this.dir) =
-        UsageSpool(dir, source, attached = { attached }, log = {})
+        UsageSpool(dir, source, attached = { attached })
 
     private fun UsageSpool.batches(): List<String> = generateSequence { head()?.also { discard(it.file) } }
         .map { it.batch }
@@ -192,19 +206,25 @@ class UsageSpoolTest {
     }
 
     @Test
-    fun `a full spool leaves the Core holding what it counts`() {
-        val source = FakeSource(7)
+    fun `a full spool still starts a new Core counting and keeps what it holds`() {
+        val source = FakeSource()
         val spool = spool(source)
         dir.mkdirs()
-        repeat(2000) { File(dir, "${it + 1}.json").writeText(batch(it + 1L)) }
+        repeat(2000) { File(dir, "${it + 100}.json").writeText(batch(it + 100L)) }
 
         spool.collect()
+        assertTrue(source.recording)
+        source.traffic(7)
+        spool.collect()
 
-        assertEquals(0, source.takes)
         assertEquals(listOf(7L), source.waiting)
+        assertTrue(source.acked.isEmpty())
+        assertEquals(2000, dir.list()!!.size)
+        assertTrue(File(dir, "100.json").exists())
         spool.discard(spool.head()!!.file)
         spool.collect()
         assertEquals(listOf(7L), source.acked)
+        assertEquals(2000, dir.list()!!.size)
     }
 
     @Test
@@ -228,14 +248,50 @@ class UsageSpoolTest {
         val source = FakeSource(7)
         val spool = spool(source)
         spool.collect()
-        File(dir, "9.json.tmp").writeText("{")
+        File(dir, "kept.tmp").writeText("{")
         File(dir, "10.json").writeText("not json")
 
         spool.clear()
-        source.waiting += 8
+        spool.collect()
+        source.traffic(8)
         spool.collect()
 
         assertEquals(setOf("8.json"), dir.list()!!.toSet())
+    }
+
+    @Test
+    fun `a clear leaves the Core nothing from before it, taken or not`() {
+        val source = FakeSource()
+        val spool = spool(source)
+        spool.collect()
+        source.traffic(7)
+        spool.collect()
+        source.failAck = true
+        source.traffic(8)
+        runCatching { spool.collect() }
+        source.failAck = false
+        source.traffic(9)
+
+        spool.clear()
+        spool.collect()
+
+        assertEquals(1, source.stops)
+        assertEquals(0, source.waiting.size)
+        assertNull(spool.head())
+    }
+
+    @Test
+    fun `a clear that cannot stop the Core removes nothing`() {
+        val source = FakeSource(7)
+        val spool = spool(source)
+        spool.collect()
+        val failing = object : UsageSource by source {
+            override fun stop() = error("the Core did not answer")
+        }
+
+        assertThrows(IllegalStateException::class.java) { UsageSpool(dir, failing, attached = { false }).clear() }
+
+        assertEquals(batch(7), spool.head()?.batch)
     }
 }
 
@@ -249,7 +305,7 @@ class UsageCollectorTest {
     private val source = FakeSource()
 
     private fun collector() = UsageCollector(
-        spool = UsageSpool(File(folder.root, "spool"), source, attached = { false }, log = {}),
+        spool = UsageSpool(File(folder.root, "spool"), source, attached = { false }),
         runState = state,
         enabled = { enabled },
         log = {},

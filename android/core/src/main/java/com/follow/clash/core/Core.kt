@@ -51,6 +51,15 @@ object Core {
         client.call("usage.ack", mapOf("id" to id))
     }
 
+    /** Ends the Core's recording and drops what it holds; no Core running holds nothing. */
+    fun stopUsage() {
+        try {
+            client.call("usage.stop")
+        } catch (error: CoreCallException) {
+            if (error.kind != "unavailable") throw error
+        }
+    }
+
     fun updateDns(servers: List<String>) = client.send("network.update", mapOf("dnsServers" to servers))
 
     fun resetNetwork() = client.send("network.update", mapOf("interfaceChanged" to true))

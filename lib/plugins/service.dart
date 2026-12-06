@@ -220,4 +220,7 @@ class Service implements UsageSpool {
   }
 }
 
-Service? get service => system.isAndroid ? Service() : null;
+@visibleForTesting
+bool Function() onAndroid = () => system.isAndroid;
+
+Service? get service => onAndroid() ? Service() : null;

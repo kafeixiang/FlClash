@@ -835,47 +835,6 @@ abstract class _$UpdatingAction extends $Notifier<void> {
   }
 }
 
-@ProviderFor(usageSpool)
-final usageSpoolProvider = UsageSpoolProvider._();
-
-final class UsageSpoolProvider
-    extends $FunctionalProvider<UsageSpool?, UsageSpool?, UsageSpool?>
-    with $Provider<UsageSpool?> {
-  UsageSpoolProvider._()
-    : super(
-        from: null,
-        argument: null,
-        retry: null,
-        name: r'usageSpoolProvider',
-        isAutoDispose: false,
-        dependencies: null,
-        $allTransitiveDependencies: null,
-      );
-
-  @override
-  String debugGetCreateSourceHash() => _$usageSpoolHash();
-
-  @$internal
-  @override
-  $ProviderElement<UsageSpool?> $createElement($ProviderPointer pointer) =>
-      $ProviderElement(pointer);
-
-  @override
-  UsageSpool? create(Ref ref) {
-    return usageSpool(ref);
-  }
-
-  /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(UsageSpool? value) {
-    return $ProviderOverride(
-      origin: this,
-      providerOverride: $SyncValueProvider<UsageSpool?>(value),
-    );
-  }
-}
-
-String _$usageSpoolHash() => r'd1dd7d3834151948e24df896ceaf5eeb50dacccb';
-
 @ProviderFor(UsageAction)
 final usageActionProvider = UsageActionProvider._();
 
@@ -907,7 +866,7 @@ final class UsageActionProvider extends $NotifierProvider<UsageAction, void> {
   }
 }
 
-String _$usageActionHash() => r'5c18ba6e4dc245beb47230b624d0c6b5e3f7163f';
+String _$usageActionHash() => r'0b45c7620dada0e9f65e8c78e78eb2f7ae67caa7';
 
 abstract class _$UsageAction extends $Notifier<void> {
   void build();

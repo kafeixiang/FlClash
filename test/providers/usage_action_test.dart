@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:drift/native.dart';
 import 'package:fl_clash/core/api/core_client.dart' show coreOffloadBytes;
+import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/database/usage.dart';
 import 'package:fl_clash/enum/enum.dart';
@@ -11,6 +12,7 @@ import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/core.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -35,34 +37,37 @@ UsageBatch _batch(int id, {int up = 1}) => UsageBatch(
   ],
 );
 
-class _Spool implements UsageSpool {
+class _Spool {
   var kept = <SpooledUsage>[];
   final dropped = <String>[];
   final calls = <String>[];
-  Error? dropFailure;
-  Error? headFailure;
+  var cleared = false;
+  String? dropFailure;
+  var headFailure = false;
 
-  @override
-  Future<SpooledUsage?> headUsage() async {
-    calls.add('head');
-    if (headFailure != null) {
-      throw headFailure!;
+  Future<Object?> handle(MethodCall call) async {
+    calls.add(call.method);
+    switch (call.method) {
+      case 'headUsage':
+        if (headFailure) {
+          throw PlatformException(code: 'USAGE_SPOOL');
+        }
+        return kept.isEmpty
+            ? null
+            : {'file': kept.first.file, 'batch': kept.first.batch};
+      case 'dropUsage':
+        final file = call.arguments as String;
+        if (dropFailure == file) {
+          throw PlatformException(code: 'USAGE_SPOOL');
+        }
+        dropped.add(file);
+        kept.removeWhere((entry) => entry.file == file);
+      case 'clearUsage':
+        cleared = true;
+        kept = [];
     }
-    return kept.isEmpty ? null : kept.first;
+    return null;
   }
-
-  @override
-  Future<void> dropUsage(String file) async {
-    calls.add('drop');
-    if (dropFailure != null) {
-      throw dropFailure!;
-    }
-    dropped.add(file);
-    kept.removeWhere((entry) => entry.file == file);
-  }
-
-  @override
-  Future<void> clearUsage() async => kept = [];
 }
 
 SpooledUsage _kept(String file, UsageBatch batch) => (
@@ -104,6 +109,8 @@ class _ExitSystemAction extends SystemAction {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   late CoreMocks mocks;
   late ProviderContainer container;
   late List<UsageBatch> waiting;
@@ -121,6 +128,9 @@ void main() {
     mocks = coreMocks();
     waiting = [];
     spool = _Spool();
+    onAndroid = () => true;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(Service().methodChannel, spool.handle);
     when(() => mocks.api.takeUsage()).thenAnswer(
       (_) async => waiting.isEmpty ? const UsageBatch() : waiting.first,
     );
@@ -139,7 +149,6 @@ void main() {
     container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
-        usageSpoolProvider.overrideWithValue(spool),
         systemActionProvider.overrideWith(_ExitSystemAction.new),
       ],
     );
@@ -147,6 +156,9 @@ void main() {
   });
 
   tearDown(() async {
+    onAndroid = () => system.isAndroid;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(Service().methodChannel, null);
     container.dispose();
     await usageDatabase.close();
   });
@@ -235,7 +247,7 @@ void main() {
 
     expect(await stored(), 9);
     expect(spool.dropped, ['a.json']);
-    expect(spool.calls, ['head', 'drop', 'head']);
+    expect(spool.calls, ['headUsage', 'dropUsage', 'headUsage']);
   });
 
   test('kept batches are stored oldest first, each dropped before the next '
@@ -249,7 +261,13 @@ void main() {
 
     expect(await stored(), 3);
     expect(spool.dropped, ['a.json', 'b.json']);
-    expect(spool.calls, ['head', 'drop', 'head', 'drop', 'head']);
+    expect(spool.calls, [
+      'headUsage',
+      'dropUsage',
+      'headUsage',
+      'dropUsage',
+      'headUsage',
+    ]);
   });
 
   test('a kept batch that cannot be stored stays kept', () async {
@@ -285,10 +303,7 @@ void main() {
       failing.failing = 0;
       container.dispose();
       container = ProviderContainer(
-        overrides: [
-          coreHandlerProvider.overrideWithValue(mocks.controller),
-          usageSpoolProvider.overrideWithValue(spool),
-        ],
+        overrides: [coreHandlerProvider.overrideWithValue(mocks.controller)],
       );
       container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
       await action().collect();
@@ -300,7 +315,7 @@ void main() {
 
   test('a batch stored but not dropped is not counted again', () async {
     spool.kept = [_kept('a.json', _batch(3, up: 4))];
-    spool.dropFailure = StateError('not deleted');
+    spool.dropFailure = 'a.json';
 
     await action().collect();
 
@@ -317,11 +332,11 @@ void main() {
     'a drop that fails does not let the next batch or the Core in',
     () async {
       spool.kept = [_kept('a.json', _batch(3)), _kept('b.json', _batch(4))];
-      spool.dropFailure = StateError('not deleted');
+      spool.dropFailure = 'a.json';
 
       await action().collect();
 
-      expect(spool.calls, ['head', 'drop']);
+      expect(spool.calls, ['headUsage', 'dropUsage']);
       verifyNever(() => mocks.api.takeUsage());
     },
   );
@@ -329,7 +344,7 @@ void main() {
   test(
     'a batch that cannot be read from the service holds the Core back',
     () async {
-      spool.headFailure = StateError('unreadable');
+      spool.headFailure = true;
       waiting = [_batch(7)];
 
       await action().collect();
@@ -435,18 +450,52 @@ void main() {
   });
 
   test('without a service the Core is asked as it was', () async {
-    final bare = ProviderContainer(
-      overrides: [
-        coreHandlerProvider.overrideWithValue(mocks.controller),
-        usageSpoolProvider.overrideWithValue(null),
-      ],
-    );
-    addTearDown(bare.dispose);
-    bare.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+    onAndroid = () => false;
     waiting = [_batch(7, up: 5)];
 
-    await bare.read(usageActionProvider.notifier).collect();
+    await action().collect();
 
     expect(await stored(), 5);
+    expect(spool.calls, isEmpty);
+  });
+
+  test('a stop is sent without taking, even with the switch off', () async {
+    container.read(appSettingProvider.notifier).value = container
+        .read(appSettingProvider)
+        .copyWith(trafficStatistics: false);
+    waiting = [_batch(7, up: 5)];
+
+    await action().stop();
+
+    verify(() => mocks.api.stopUsage()).called(1);
+    verifyNever(() => mocks.api.takeUsage());
+    container.read(coreStatusProvider.notifier).value = CoreStatus.connecting;
+    clearInteractions(mocks.api);
+    await action().stop();
+    verifyNever(() => mocks.api.stopUsage());
+  });
+
+  test('two batches stored, the second not yet dropped, count once after a '
+      'restart', () async {
+    spool.kept = [
+      _kept('a.json', _batch(3, up: 1)),
+      _kept('b.json', _batch(4, up: 2)),
+    ];
+    spool.dropFailure = 'b.json';
+
+    await action().collect();
+
+    expect(spool.dropped, ['a.json']);
+    expect(await stored(), 3);
+    spool.dropFailure = null;
+    container.dispose();
+    container = ProviderContainer(
+      overrides: [coreHandlerProvider.overrideWithValue(mocks.controller)],
+    );
+    container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+    await action().collect();
+
+    expect(spool.dropped, ['a.json', 'b.json']);
+    expect(await stored(), 3);
   });
 }

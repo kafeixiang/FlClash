@@ -62,9 +62,10 @@ internal class UsageCollector(
                     override fun take() = Core.takeUsage()
 
                     override fun ack(id: Long) = Core.ackUsage(id)
+
+                    override fun stop() = Core.stopUsage()
                 },
                 attached = { AndroidServiceStateHost.engineAttached },
-                log = GlobalState::log,
             )
         }
     }

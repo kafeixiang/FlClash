@@ -113,6 +113,9 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
     ref.listenManual(coreStatusProvider, (prev, next) {
       if (next == CoreStatus.connected && prev != CoreStatus.connected) {
         _openFeeds();
+        if (!ref.read(appSettingProvider).trafficStatistics) {
+          unawaited(ref.read(usageActionProvider.notifier).stop());
+        }
       } else if (next != CoreStatus.connected) {
         _closeFeeds();
       }

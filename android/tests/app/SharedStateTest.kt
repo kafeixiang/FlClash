@@ -1,6 +1,7 @@
 package com.follow.clash.models
 
 import com.follow.clash.common.AccessControlMode
+import com.follow.clash.sharedStateFrom
 import com.google.gson.Gson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -107,6 +108,26 @@ class SharedStateTest {
         assertEquals(false, gson.fromJson("{}", SharedState::class.java).trafficStatistics)
         val on = gson.fromJson("""{"trafficStatistics":true}""", SharedState::class.java)
         assertEquals(true, on.trafficStatistics)
+    }
+
+    @Test
+    fun `a snapshot from before the switch takes the user's own choice`() {
+        val old = """{"currentProfileName":"Work"}"""
+        fun config(value: String) = """{"appSettingProps":{"trafficStatistics":$value}}"""
+
+        assertEquals(true, sharedStateFrom(old, config("true")).trafficStatistics)
+        assertEquals(false, sharedStateFrom(old, config("false")).trafficStatistics)
+        assertEquals(true, sharedStateFrom(old, """{"appSettingProps":{}}""").trafficStatistics)
+        assertEquals(true, sharedStateFrom(old, null).trafficStatistics)
+        assertEquals("Work", sharedStateFrom(old, config("false")).currentProfileName)
+    }
+
+    @Test
+    fun `a snapshot with the switch keeps it whatever the user config says`() {
+        val config = """{"appSettingProps":{"trafficStatistics":true}}"""
+
+        assertEquals(false, sharedStateFrom("""{"trafficStatistics":false}""", config).trafficStatistics)
+        assertEquals(false, sharedStateFrom(null, config).trafficStatistics)
     }
 
     @Test

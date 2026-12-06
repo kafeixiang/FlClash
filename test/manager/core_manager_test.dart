@@ -275,6 +275,39 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('a Core still recording after a reconnect is stopped when the '
+      'switch was closed meanwhile', (tester) async {
+    final harness = _harness();
+    final api = harness.mocks.api;
+    var recording = false;
+    when(() => api.takeUsage()).thenAnswer((_) async {
+      recording = true;
+      return const UsageBatch();
+    });
+    when(() => api.stopUsage()).thenAnswer((_) async => recording = false);
+    final container = await _pumpConnected(tester, harness);
+    expect(recording, isTrue);
+
+    container.read(coreStatusProvider.notifier).value = CoreStatus.connecting;
+    await tester.pump();
+    container
+        .read(appSettingProvider.notifier)
+        .update((state) => state.copyWith(trafficStatistics: false));
+    await tester.pump();
+    verifyNever(() => api.stopUsage());
+    expect(recording, isTrue, reason: 'the Core knows nothing of the switch');
+
+    clearInteractions(api);
+    container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+    await tester.pump();
+
+    verify(() => api.stopUsage()).called(1);
+    verifyNever(() => api.takeUsage());
+    expect(recording, isFalse);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('duplicate crash reports disconnect the core only once', (
     tester,
   ) async {
