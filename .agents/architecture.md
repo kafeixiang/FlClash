@@ -1999,7 +1999,8 @@ load when the frames are FFI, and Dart opens the library only after `init`.
 `android/core/build.gradle.kts` registers `cargoCore`, which per ABI runs `cargo build --release --locked -p
 concord-android` in the Concord workspace, then builds `android/core/jni` against it in the same target directory, and
 copies `libconcord.so` and `libcore_jni.so` into `build/cargo/jniLibs`, handed to every variant through
-`variant.sources.jniLibs.addGeneratedSourceDirectory`. The glue pins its own toolchain and lockfile; the Kotlin
+`variant.sources.jniLibs.addGeneratedSourceDirectory`. The glue pins its own toolchain and lockfile; only `open.rs`, which says what `openSession` answers from what Concord
+answered at load (0 only for a core known not to have started), builds on the host, where `cargo test --lib` runs it; the Kotlin
 sources, `Mobile` included, are in `android/core/src/main/java`. Gradle runs the cargo build before any task that needs the
 library, in every variant and whether or not Flutter started the build, and the task's up-to-date check over the
 workspace (`target/` left out) stands in for the hook's cache.

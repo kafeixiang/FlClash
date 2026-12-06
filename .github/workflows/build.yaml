@@ -291,6 +291,7 @@ jobs:
         run: |
           cargo test --manifest-path services/helper/Cargo.toml
           cargo test --manifest-path plugins/rust_api/rust/Cargo.toml
+          cargo test --manifest-path android/core/jni/Cargo.toml --lib
 
   rust-core:
     name: Rust core

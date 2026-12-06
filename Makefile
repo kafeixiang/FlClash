@@ -115,12 +115,13 @@ plugins-check: ## Analyze and test every plugin package, as CI does
 setup-hooks-test: ## Test the setup_hooks package with dart test
 	cd plugins/setup/setup_hooks && dart test
 
-rust-check: ## Format check and test the Helper and rust_api crates, as CI does
+rust-check: ## Format check and test the Helper, rust_api and Android JNI glue crates, as CI does
 	$(CARGO) fmt --manifest-path services/helper/Cargo.toml -- --check
 	$(CARGO) fmt --manifest-path plugins/rust_api/rust/Cargo.toml -- --check
 	$(CARGO) fmt --manifest-path android/core/jni/Cargo.toml -- --check
 	$(CARGO) test --manifest-path services/helper/Cargo.toml
 	$(CARGO) test --manifest-path plugins/rust_api/rust/Cargo.toml
+	$(CARGO) test --manifest-path android/core/jni/Cargo.toml --lib
 
 changelog-verify: ## Check changelog.json and CHANGELOG.md against the commits
 	dart run tool/changelog.dart verify
