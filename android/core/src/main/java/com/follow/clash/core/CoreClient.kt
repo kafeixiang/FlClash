@@ -97,12 +97,9 @@ class CoreClient(
     ): JsonElement? = await(begin(method, params), method, timeoutMillis)
 
     /** Passes a Core that is not running, and no other failure. */
-    fun callIfRunning(
-        method: String,
-        params: Any? = null,
-    ) {
+    fun callIfRunning(method: String) {
         try {
-            call(method, params)
+            call(method)
         } catch (error: CoreCallException) {
             if (error.kind != CoreCallException.NOT_RUNNING) throw error
         }
