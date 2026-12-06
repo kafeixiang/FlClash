@@ -95,10 +95,7 @@ class UsageAction extends _$UsageAction {
       return kept.batch.length < coreOffloadBytes
           ? _decode(kept.batch)
           : await Isolate.run(() => _decode(kept.batch));
-    } on Object catch (error) {
-      if (error is! FormatException && error is! TypeError) {
-        rethrow;
-      }
+    } catch (error) {
       commonPrint.log(
         'usage batch ${kept.file} dropped: ${compactError(error)}',
         logLevel: LogLevel.error,
