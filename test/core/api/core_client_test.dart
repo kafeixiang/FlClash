@@ -851,6 +851,39 @@ void main() {
         await b.cancel();
       });
 
+      for (final (size, text) in [
+        ('small', 'x'),
+        ('large', 'x' * coreOffloadBytes),
+      ]) {
+        test('an open answered but not yet taken in when its connection ends '
+            'ends with it, whatever the $size answer', () async {
+          await connect();
+          final aFrames = <WatchFrame<JsonMap, int>>[];
+          final aErrors = <Object>[];
+          final a = listen().listen(aFrames.add, onError: aErrors.add);
+          await hello();
+          channel.answer(channel.lastCall('traffic.watch')['id'], {
+            'sub': 1,
+            'snapshot': {'text': text},
+          });
+          channel.disconnect();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          channel.connect();
+          final bFrames = <WatchFrame<JsonMap, int>>[];
+          final b = listen().listen(bFrames.add);
+          await opened(1);
+          await a.cancel();
+          channel.event(1, [
+            {'n': 4},
+          ]);
+
+          expect(aErrors, hasLength(1));
+          expect(aFrames, isEmpty);
+          expect(bFrames.last.events, [4]);
+          await b.cancel();
+        });
+      }
+
       test('a stream waiting to open again after a resync ends and does not '
           'open on the next connection', () async {
         await connect();

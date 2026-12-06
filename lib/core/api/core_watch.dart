@@ -35,7 +35,7 @@ final class _Watch<S, E> {
 
   Stream<WatchFrame<S, E>> get stream => _controller.stream;
 
-  bool get _bound => _sub != null || _resyncing;
+  bool get _bound => _requestId != null || _resyncing;
 
   void _start() {
     _active = true;
