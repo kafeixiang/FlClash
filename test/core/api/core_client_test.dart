@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:fl_clash/core/api/core_client.dart';
 import 'package:fl_clash/core/api/dto.dart';
 import 'package:fl_clash/core/api/errors.dart';
+import 'package:fl_clash/core/api/frame_channel.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -32,6 +33,32 @@ Future<void> _runMicrotasks() async {
   for (var turn = 0; turn < 20; turn++) {
     await Future<void>.value();
   }
+}
+
+/// A channel that cannot write to one connection in particular, as the Android ones cannot.
+class _Plain implements FrameChannel {
+  _Plain(this.inner);
+
+  final FakeFrameChannel inner;
+
+  @override
+  Stream<Uint8List> get frames => inner.frames;
+
+  @override
+  Stream<ChannelEvent> get events => inner.events;
+
+  @override
+  int? get generation => inner.generation;
+
+  @override
+  Future<int> waitUntilConnected(Duration timeout) =>
+      inner.waitUntilConnected(timeout);
+
+  @override
+  void send(List<int> frame) => inner.send(frame);
+
+  @override
+  Future<void> close() => inner.close();
 }
 
 void main() {
@@ -765,5 +792,97 @@ void main() {
       expect(await result, 42);
       expect(channel.lastCall(r'$/cancel')['params'], {'id': id});
     });
+  });
+
+  group('a call for the session that is ready', () {
+    Future<void> hello(CoreClient from) async {
+      final ready = from.ready();
+      await settle();
+      channel.answerHello();
+      await ready;
+    }
+
+    test(
+      'fails unsent where no connection is, and does not wait for one',
+      () async {
+        final result = client.callReady<Object?>(
+          'usage.take',
+          decode: (result) => result,
+        );
+        channel.connect();
+
+        await expectLater(result, throwsA(isA<CoreMethodException>()));
+        await settle();
+        expect(channel.sent, isEmpty);
+      },
+    );
+
+    test(
+      'fails unsent where the hello is not done, and does not start it',
+      () async {
+        await connect();
+        final pending = client.ready();
+        await settle();
+
+        final result = client.callReady<Object?>(
+          'usage.take',
+          decode: (result) => result,
+        );
+        final failed = expectLater(result, throwsA(isA<CoreMethodException>()));
+        channel.answerHello();
+        await pending;
+
+        await failed;
+        expect(channel.calls('usage.take'), isEmpty);
+        expect(client.readyGeneration, 1);
+      },
+    );
+
+    test('is sent to the session that is ready', () async {
+      await connect();
+      await hello(client);
+
+      final result = client.callReady<Object?>(
+        'usage.take',
+        decode: (result) => result,
+      );
+      await settle();
+      channel.answer(channel.lastCall('usage.take')['id'], 'batch');
+
+      expect(await result, 'batch');
+    });
+
+    for (final targeted in [true, false]) {
+      test(
+        '${targeted ? 'a targeted' : 'a plain'} channel does not write a '
+        'call that waited to be encoded to the connection that came after',
+        () async {
+          final used = targeted ? channel : _Plain(channel);
+          final plain = CoreClient(used);
+          addTearDown(plain.close);
+          await connect();
+          await hello(plain);
+          final large = plain.callReady<Object?>(
+            'usage.take',
+            params: {'text': 'x' * coreOffloadBytes},
+            decode: (result) => result,
+          );
+          await _runMicrotasks();
+          channel.replaceSilently();
+
+          await expectLater(
+            large,
+            throwsA(
+              isA<CoreMethodException>().having(
+                (error) => error.code,
+                'code',
+                'session_superseded',
+              ),
+            ),
+          );
+          expect(channel.calls('usage.take'), isEmpty);
+        },
+      );
+    }
   });
 }

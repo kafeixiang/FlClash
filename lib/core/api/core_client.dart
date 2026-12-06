@@ -175,45 +175,67 @@ final class CoreClient {
     }
   }
 
-  /// With [generation], a call the connection has moved past fails unsent. With
-  /// [reconnect] false, one made while there is no session fails unsent, rather than
-  /// waiting for the next, which is not the session it was made for.
+  /// With [generation], a call the connection has moved past fails unsent.
   Future<T> call<T>(
     String method, {
     Object? params,
     required Decoder<T> decode,
     Duration? timeout,
     int? generation,
-    bool reconnect = true,
   }) async {
     final write = generation == null ? null : _targetedWriter(generation);
     final wait = timeout ?? _defaultTimeout;
-    await ready(
-      !reconnect
-          ? Duration.zero
-          : wait < connectTimeout
-          ? wait
-          : connectTimeout,
-    );
+    await ready(wait < connectTimeout ? wait : connectTimeout);
     return _begin<T>(method, params, decode, wait, write: write).result;
+  }
+
+  int? get readyGeneration {
+    final generation = _channel.generation;
+    return !_closed &&
+            generation != null &&
+            _helloGeneration == generation &&
+            _session != null
+        ? generation
+        : null;
+  }
+
+  /// Fails unsent where no session is ready, rather than wait for one that was not there.
+  Future<T> callReady<T>(
+    String method, {
+    Object? params,
+    required Decoder<T> decode,
+    Duration? timeout,
+  }) {
+    final generation = readyGeneration;
+    if (generation == null) {
+      return Future.error(
+        _unavailable('Core is not ready', 'core_unavailable'),
+      );
+    }
+    return _begin<T>(
+      method,
+      params,
+      decode,
+      timeout ?? _defaultTimeout,
+      write: _targetedWriter(generation),
+    ).result;
   }
 
   _FrameWriter _targetedWriter(int generation) {
     final channel = _channel;
-    if (channel is! TargetedFrameChannel) {
-      throw ArgumentError.value(
-        generation,
-        'generation',
-        'Channel is not targeted',
-      );
-    }
     return (frame) {
-      if (!channel.sendTo(frame, generation)) {
-        throw _unavailable(
-          'Core connection $generation was replaced',
-          'session_superseded',
-        );
+      if (channel is TargetedFrameChannel) {
+        if (channel.sendTo(frame, generation)) {
+          return;
+        }
+      } else if (channel.generation == generation) {
+        channel.send(frame);
+        return;
       }
+      throw _unavailable(
+        'Core connection $generation was replaced',
+        'session_superseded',
+      );
     };
   }
 

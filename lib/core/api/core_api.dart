@@ -296,9 +296,13 @@ abstract interface class CoreApi {
 
   /// The traffic counted and not yet acked, the empty batch when there is none.
   /// A batch comes again until acked, and the first call starts the recording.
-  /// It asks the session there is, and fails when there is none, rather than
-  /// waiting for the next: what that session counts is for the settings of its time.
+  /// It asks the session that is ready as it is called, and fails when there is
+  /// none, rather than waiting for the next: what that session counts is for the
+  /// settings of its time.
   Future<UsageBatch> takeUsage();
+
+  /// The session [takeUsage] would ask, null while none is ready.
+  int? get readySession;
 
   Future<void> ackUsage(int id);
 

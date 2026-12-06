@@ -178,6 +178,7 @@ Future<ProviderContainer> _pumpCoreManager(
 
 class _CoreLedger {
   _CoreLedger(MockCoreApi api) {
+    when(() => api.readySession).thenReturn(1);
     when(() => api.takeUsage()).thenAnswer((_) {
       recording = true;
       final held = this.held;

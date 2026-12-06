@@ -16,14 +16,18 @@ class UsageAction extends _$UsageAction {
   Future<void> collectLast() =>
       _enqueue(_takeTwice).timeout(usageLastTimeout, onTimeout: () {});
 
-  Future<void> end() => _enqueue(() async {
-    try {
-      await _collect(closing: true);
-      await _collect(closing: true);
-    } finally {
-      await _stop();
-    }
-  });
+  /// The two takes are for the session ready as the close is accepted, and end with it.
+  Future<void> end() {
+    final session = ref.read(coreHandlerProvider).api.readySession;
+    return _enqueue(() async {
+      try {
+        await _collect(session: session);
+        await _collect(session: session);
+      } finally {
+        await _stop();
+      }
+    });
+  }
 
   Future<void> stop() => _enqueue(_stop);
 
@@ -57,12 +61,13 @@ class UsageAction extends _$UsageAction {
   /// is read after it, since it can close meanwhile. The take opens the Core's recording,
   /// but its batch waits until the kept ones are stored: the database tells a batch from
   /// the last stored one only.
-  Future<void> _collect({bool closing = false}) async {
+  Future<void> _collect({int? session}) async {
     final first = await service?.headUsage();
     final api = ref.read(coreHandlerProvider).api;
-    final batch = closing || ref.read(appSettingProvider).trafficStatistics
-        ? await api.takeUsage()
-        : null;
+    final live = session == null
+        ? ref.read(appSettingProvider).trafficStatistics
+        : api.readySession == session;
+    final batch = live ? await api.takeUsage() : null;
     await _storeKept(first);
     if (batch != null && batch.id != 0) {
       await usageDatabase.ingest(batch.id, _samples(batch));

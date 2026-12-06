@@ -146,6 +146,7 @@ void main() {
       );
     });
     when(() => mocks.api.stopUsage()).thenAnswer((_) async {});
+    when(() => mocks.api.readySession).thenReturn(1);
     when(() => mocks.backend.close()).thenAnswer(
       (_) async => const CoreLifecycleResult(
         revision: 1,
