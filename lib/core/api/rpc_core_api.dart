@@ -32,6 +32,7 @@ final class RpcCoreApi implements CoreApi {
     Object? params,
     Duration? timeout,
     int? generation,
+    bool reconnect = true,
   }) {
     return client.call<T>(
       method,
@@ -39,6 +40,7 @@ final class RpcCoreApi implements CoreApi {
       decode: decode,
       timeout: timeout,
       generation: generation,
+      reconnect: reconnect,
     );
   }
 
@@ -425,8 +427,11 @@ final class RpcCoreApi implements CoreApi {
   Future<void> resetTraffic() => _command('traffic.reset');
 
   @override
-  Future<UsageBatch> takeUsage() =>
-      _call('usage.take', (r) => UsageBatch.fromJson(_object(r)));
+  Future<UsageBatch> takeUsage() => _call(
+    'usage.take',
+    (r) => UsageBatch.fromJson(_object(r)),
+    reconnect: false,
+  );
 
   @override
   Future<void> ackUsage(int id) => _command('usage.ack', params: {'id': id});

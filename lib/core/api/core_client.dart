@@ -175,17 +175,26 @@ final class CoreClient {
     }
   }
 
-  /// With [generation], a call the connection has moved past fails unsent.
+  /// With [generation], a call the connection has moved past fails unsent. With
+  /// [reconnect] false, one made while there is no session fails unsent, rather than
+  /// waiting for the next, which is not the session it was made for.
   Future<T> call<T>(
     String method, {
     Object? params,
     required Decoder<T> decode,
     Duration? timeout,
     int? generation,
+    bool reconnect = true,
   }) async {
     final write = generation == null ? null : _targetedWriter(generation);
     final wait = timeout ?? _defaultTimeout;
-    await ready(wait < connectTimeout ? wait : connectTimeout);
+    await ready(
+      !reconnect
+          ? Duration.zero
+          : wait < connectTimeout
+          ? wait
+          : connectTimeout,
+    );
     return _begin<T>(method, params, decode, wait, write: write).result;
   }
 
