@@ -1613,8 +1613,11 @@ so `CoreManager` has `UsageAction` collect on connect, on return to the foregrou
 collected once more before it is restarted or closed. Each collection takes one batch: a moving connection never leaves
 the Core with nothing to give. The switch decides every take: only `UsageAction` asks, in its queue, so the stats page,
 the timer, the foreground, a restart and an exit never reopen a recording that was stopped, and the closing of the
-switch takes its last batch and always sends `usage.stop`; a close made while disconnected takes none, and the
-connect event sends the `usage.stop` instead. Backups of the system leave `usage.sqlite` and its files out
+switch takes its last batch and always sends `usage.stop`. A close made while disconnected takes none and leaves its
+stop owed in the queue: the first collection after the reconnect delivers it before it takes anything, even when the
+switch was turned on again meanwhile, and the connect event sends it at once if the switch is still off. A collection
+takes only from the session that was ready when it was accepted, so a connection that replaced it is not taken from
+past a close accepted after it. Backups of the system leave `usage.sqlite` and its files out
 (`res/xml/backup_rules.xml`, `data_extraction_rules.xml`), and the Android spool lives in `noBackupFilesDir`.
 
 On Android the Core outlives the engine, so while no engine is attached and a run is up `UsageCollector` (`android/app`,
