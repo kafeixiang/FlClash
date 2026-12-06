@@ -227,6 +227,8 @@ class UsageDatabase extends _$UsageDatabase {
     return (await query.getSingle()).read(count)!;
   }
 
+  static final _likeWildcard = RegExp(r'[\\%_]');
+
   GeneratedColumn<String> _nameOf(UsageDimension dimension) {
     return switch (dimension) {
       UsageDimension.app => usageRecords.app,
@@ -236,12 +238,14 @@ class UsageDatabase extends _$UsageDatabase {
     };
   }
 
-  /// Largest first; the unknown name, if any, comes last.
+  /// Largest first; the unknown name, if any, comes last. A name kept holds
+  /// every one of [terms], ASCII case aside.
   Future<List<UsageRank>> ranking(
     UsageDimension dimension,
     int from,
     int to, {
     UsageItem? within,
+    List<String> terms = const [],
     int? limit,
   }) async {
     final name = _nameOf(dimension);
@@ -258,6 +262,13 @@ class UsageDatabase extends _$UsageDatabase {
       ]);
     if (within != null) {
       query.where(_nameOf(within.dimension).equals(within.name));
+    }
+    for (final term in terms) {
+      final literal = term.replaceAllMapped(
+        _likeWildcard,
+        (match) => '\\${match[0]}',
+      );
+      query.where(name.like('%$literal%', escapeChar: r'\'));
     }
     if (limit != null) {
       query.limit(limit);

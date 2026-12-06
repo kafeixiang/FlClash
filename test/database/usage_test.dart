@@ -159,6 +159,43 @@ void main() {
     );
   });
 
+  test(
+    'a search keeps the names holding every term, wildcards as text',
+    () async {
+      await database.ingest(1, [
+        _sample(first, domain: 'mail.example.com', up: 3),
+        _sample(first, domain: 'Maps.example.org', up: 2),
+        _sample(first, domain: 'mail_box.example.net'),
+        _sample(first, domain: 'mailxbox.example.net'),
+        _sample(first, domain: '100%.example.net'),
+        _sample(first, domain: '1000.example.net'),
+      ]);
+      Future<List<String>> search(List<String> terms) async => [
+        for (final row in await database.ranking(
+          UsageDimension.domain,
+          20260301,
+          20260301,
+          terms: terms,
+        ))
+          row.name,
+      ];
+
+      expect(await search(['ma', 'example']), [
+        'mail.example.com',
+        'Maps.example.org',
+        'mail_box.example.net',
+        'mailxbox.example.net',
+      ]);
+      expect(await search(['mail', 'net']), [
+        'mail_box.example.net',
+        'mailxbox.example.net',
+      ]);
+      expect(await search(['l_b']), ['mail_box.example.net']);
+      expect(await search(['0%']), ['100%.example.net']);
+      expect(await search([r'\']), isEmpty);
+    },
+  );
+
   test('a finished day keeps only its largest host names', () async {
     await database.ingest(1, [
       _sample(first, host: 'big.example.com', up: 100),

@@ -97,6 +97,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String usageLargestShown(Object count) {
+    return '仅显示用量最大的 $count 项';
+  }
+
+  @override
   String get trafficUsage => '流量统计';
 
   @override

@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
+import 'usage_all.dart';
 import 'usage_detail.dart';
 import 'usage_summary.dart';
 
@@ -176,9 +177,8 @@ class _Ranking extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final rows =
-        ref.watch(usageTopProvider(dimension, from, to)).value?.rows ??
-        const <UsageRank>[];
+    final top = ref.watch(usageTopProvider(dimension, from, to)).value;
+    final rows = top?.rows ?? const <UsageRank>[];
     if (rows.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -205,6 +205,17 @@ class _Ranking extends ConsumerWidget {
               ),
             ),
           ),
+        if (top!.count > rows.length)
+          ListItem.open(
+            title: Text(context.appLocalizations.viewAll),
+            trailing: Text('${top.count}'),
+            widget: UsageAllView(
+              dimension: dimension,
+              scope: scope,
+              from: from,
+              to: to,
+            ),
+          ),
       ],
     );
   }
@@ -221,17 +232,14 @@ String usageItemName(
   UsageDimension dimension,
   String name,
 ) {
-  final l = context.appLocalizations;
-  if (name.isEmpty) {
-    return dimension == UsageDimension.app ? l.unknown : l.other;
-  }
-  if (dimension == UsageDimension.node && name == 'DIRECT') {
-    return l.direct;
-  }
-  if (dimension == UsageDimension.app) {
-    return ref.watch(appLabelProvider(name)).value ?? name;
-  }
-  return name;
+  return usageShownName(
+    context.appLocalizations,
+    dimension,
+    name,
+    label: dimension == UsageDimension.app && name.isNotEmpty
+        ? ref.watch(appLabelProvider(name)).value
+        : null,
+  );
 }
 
 class UsageRankRow extends ConsumerWidget {

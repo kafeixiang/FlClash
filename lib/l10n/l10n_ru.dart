@@ -97,6 +97,11 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
+  String usageLargestShown(Object count) {
+    return 'Показаны только $count с наибольшим расходом';
+  }
+
+  @override
   String get trafficUsage => 'Статистика трафика';
 
   @override

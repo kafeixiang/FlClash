@@ -27,6 +27,7 @@
   "usageNodes": "Узлы",
   "usageAllDay": "{period}, весь день",
   "usageProxyShare": "Через прокси: {percent}%",
+  "usageLargestShown": "Показаны только {count} с наибольшим расходом",
   "trafficUsage": "Статистика трафика",
   "networkSpeed": "Скорость сети",
   "outboundMode": "Режим исходящего трафика",

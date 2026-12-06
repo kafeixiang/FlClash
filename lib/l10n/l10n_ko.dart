@@ -97,6 +97,11 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String usageLargestShown(Object count) {
+    return '사용량이 많은 상위 $count개만 표시';
+  }
+
+  @override
   String get trafficUsage => '트래픽 사용량';
 
   @override

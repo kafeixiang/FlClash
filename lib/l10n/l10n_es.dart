@@ -97,6 +97,11 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
+  String usageLargestShown(Object count) {
+    return 'Solo se muestran los $count de mayor uso';
+  }
+
+  @override
   String get trafficUsage => 'Uso de tráfico';
 
   @override

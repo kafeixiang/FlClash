@@ -27,6 +27,7 @@
   "usageNodes": "ノード",
   "usageAllDay": "{period}の終日",
   "usageProxyShare": "プロキシ {percent}%",
+  "usageLargestShown": "使用量の多い上位 {count} 件のみ表示",
   "trafficUsage": "トラフィック統計",
   "networkSpeed": "ネットワーク速度",
   "outboundMode": "アウトバウンドモード",

@@ -276,6 +276,12 @@ abstract class AppLocalizations {
   /// **'{percent}% proxied'**
   String usageProxyShare(Object percent);
 
+  /// No description provided for @usageLargestShown.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the largest {count} are shown'**
+  String usageLargestShown(Object count);
+
   /// No description provided for @trafficUsage.
   ///
   /// In en, this message translates to:

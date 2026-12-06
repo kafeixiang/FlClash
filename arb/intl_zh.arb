@@ -27,6 +27,7 @@
   "usageNodes": "节点",
   "usageAllDay": "{period}全天",
   "usageProxyShare": "代理占 {percent}%",
+  "usageLargestShown": "仅显示用量最大的 {count} 项",
   "trafficUsage": "流量统计",
   "networkSpeed": "网络速度",
   "outboundMode": "出站模式",

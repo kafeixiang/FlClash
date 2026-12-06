@@ -1,7 +1,10 @@
 import 'dart:async';
 
+import 'package:fl_clash/common/app_localizations.dart';
+import 'package:fl_clash/common/search.dart';
 import 'package:fl_clash/database/usage.dart';
 import 'package:fl_clash/features/usage/usage_period.dart';
+import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/plugins/app.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show PlatformException;
@@ -10,6 +13,8 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 part 'generated/usage.g.dart';
 
 const _topCount = 5;
+
+const usageAllLimit = 2000;
 
 /// A label with nothing to show is no label, so the package name stands.
 @visibleForTesting
@@ -29,6 +34,21 @@ Future<String?> appLabel(Ref ref, String name) async {
   } on PlatformException {
     return null;
   }
+}
+
+String usageShownName(
+  AppLocalizations l,
+  UsageDimension dimension,
+  String name, {
+  String? label,
+}) {
+  if (name.isEmpty) {
+    return dimension == UsageDimension.app ? l.unknown : l.other;
+  }
+  if (dimension == UsageDimension.node && name == 'DIRECT') {
+    return l.direct;
+  }
+  return label ?? name;
 }
 
 typedef UsageTop = ({List<UsageRank> rows, int count});
@@ -118,5 +138,67 @@ Stream<UsageDetail> usageDetail(
       ].wait,
     ).wait;
     return (sum: sum, parts: parts);
+  });
+}
+
+typedef UsageAll = ({List<UsageRank> rows, bool more});
+
+/// Domains are searched in the database, which keeps their many names off the
+/// UI isolate; apps and nodes are few, and are searched by how they are shown.
+@riverpod
+Stream<List<UsageRank>> usageNames(
+  Ref ref,
+  UsageDimension dimension,
+  int from,
+  int to,
+  String query,
+) {
+  final terms = SearchQuery(query).terms;
+  return _watched(
+    () => usageDatabase.ranking(
+      dimension,
+      from,
+      to,
+      terms: terms,
+      limit: dimension == UsageDimension.domain ? usageAllLimit + 1 : null,
+    ),
+  );
+}
+
+@riverpod
+AsyncValue<UsageAll> usageAll(
+  Ref ref,
+  UsageDimension dimension,
+  int from,
+  int to,
+  String query,
+) {
+  final search = SearchQuery(query);
+  final inDatabase = dimension == UsageDimension.domain || search.isEmpty;
+  final names = ref.watch(
+    usageNamesProvider(dimension, from, to, inDatabase ? query : ''),
+  );
+  return names.whenData((rows) {
+    final kept = inDatabase
+        ? rows
+        : [
+            for (final row in rows)
+              if (search.matches([
+                row.name,
+                usageShownName(
+                  currentAppLocalizations,
+                  dimension,
+                  row.name,
+                  label: dimension == UsageDimension.app && row.name.isNotEmpty
+                      ? ref.watch(appLabelProvider(row.name)).value
+                      : null,
+                ),
+              ]))
+                row,
+          ];
+    return (
+      rows: kept.length > usageAllLimit ? kept.sublist(0, usageAllLimit) : kept,
+      more: kept.length > usageAllLimit,
+    );
   });
 }

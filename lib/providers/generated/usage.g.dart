@@ -326,3 +326,205 @@ final class UsageDetailFamily extends $Family
   @override
   String toString() => r'usageDetailProvider';
 }
+
+/// Domains are searched in the database, which keeps their many names off the
+/// UI isolate; apps and nodes are few, and are searched by how they are shown.
+
+@ProviderFor(usageNames)
+final usageNamesProvider = UsageNamesFamily._();
+
+/// Domains are searched in the database, which keeps their many names off the
+/// UI isolate; apps and nodes are few, and are searched by how they are shown.
+
+final class UsageNamesProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<List<UsageRank>>,
+          List<UsageRank>,
+          Stream<List<UsageRank>>
+        >
+    with $FutureModifier<List<UsageRank>>, $StreamProvider<List<UsageRank>> {
+  /// Domains are searched in the database, which keeps their many names off the
+  /// UI isolate; apps and nodes are few, and are searched by how they are shown.
+  UsageNamesProvider._({
+    required UsageNamesFamily super.from,
+    required (UsageDimension, int, int, String) super.argument,
+  }) : super(
+         retry: null,
+         name: r'usageNamesProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$usageNamesHash();
+
+  @override
+  String toString() {
+    return r'usageNamesProvider'
+        ''
+        '$argument';
+  }
+
+  @$internal
+  @override
+  $StreamProviderElement<List<UsageRank>> $createElement(
+    $ProviderPointer pointer,
+  ) => $StreamProviderElement(pointer);
+
+  @override
+  Stream<List<UsageRank>> create(Ref ref) {
+    final argument = this.argument as (UsageDimension, int, int, String);
+    return usageNames(ref, argument.$1, argument.$2, argument.$3, argument.$4);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is UsageNamesProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$usageNamesHash() => r'578c4579d6c02cb3c6f744c4386d18d592199dd9';
+
+/// Domains are searched in the database, which keeps their many names off the
+/// UI isolate; apps and nodes are few, and are searched by how they are shown.
+
+final class UsageNamesFamily extends $Family
+    with
+        $FunctionalFamilyOverride<
+          Stream<List<UsageRank>>,
+          (UsageDimension, int, int, String)
+        > {
+  UsageNamesFamily._()
+    : super(
+        retry: null,
+        name: r'usageNamesProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// Domains are searched in the database, which keeps their many names off the
+  /// UI isolate; apps and nodes are few, and are searched by how they are shown.
+
+  UsageNamesProvider call(
+    UsageDimension dimension,
+    int from,
+    int to,
+    String query,
+  ) => UsageNamesProvider._(argument: (dimension, from, to, query), from: this);
+
+  @override
+  String toString() => r'usageNamesProvider';
+}
+
+/// Every name of [dimension] holding the terms of [query], up to
+/// [usageAllLimit].
+
+@ProviderFor(usageAll)
+final usageAllProvider = UsageAllFamily._();
+
+/// Every name of [dimension] holding the terms of [query], up to
+/// [usageAllLimit].
+
+final class UsageAllProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<UsageAll>,
+          AsyncValue<UsageAll>,
+          AsyncValue<UsageAll>
+        >
+    with $Provider<AsyncValue<UsageAll>> {
+  /// Every name of [dimension] holding the terms of [query], up to
+  /// [usageAllLimit].
+  UsageAllProvider._({
+    required UsageAllFamily super.from,
+    required (UsageDimension, int, int, String) super.argument,
+  }) : super(
+         retry: null,
+         name: r'usageAllProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$usageAllHash();
+
+  @override
+  String toString() {
+    return r'usageAllProvider'
+        ''
+        '$argument';
+  }
+
+  @$internal
+  @override
+  $ProviderElement<AsyncValue<UsageAll>> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  AsyncValue<UsageAll> create(Ref ref) {
+    final argument = this.argument as (UsageDimension, int, int, String);
+    return usageAll(ref, argument.$1, argument.$2, argument.$3, argument.$4);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(AsyncValue<UsageAll> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<AsyncValue<UsageAll>>(value),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is UsageAllProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$usageAllHash() => r'2d6af264ffa96dca21e3a41967b18ee7f80562ed';
+
+/// Every name of [dimension] holding the terms of [query], up to
+/// [usageAllLimit].
+
+final class UsageAllFamily extends $Family
+    with
+        $FunctionalFamilyOverride<
+          AsyncValue<UsageAll>,
+          (UsageDimension, int, int, String)
+        > {
+  UsageAllFamily._()
+    : super(
+        retry: null,
+        name: r'usageAllProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// Every name of [dimension] holding the terms of [query], up to
+  /// [usageAllLimit].
+
+  UsageAllProvider call(
+    UsageDimension dimension,
+    int from,
+    int to,
+    String query,
+  ) => UsageAllProvider._(argument: (dimension, from, to, query), from: this);
+
+  @override
+  String toString() => r'usageAllProvider';
+}

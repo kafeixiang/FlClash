@@ -27,6 +27,7 @@
   "usageNodes": "Nodos",
   "usageAllDay": "{period}, todo el día",
   "usageProxyShare": "{percent} % por proxy",
+  "usageLargestShown": "Solo se muestran los {count} de mayor uso",
   "trafficUsage": "Uso de tráfico",
   "networkSpeed": "Velocidad de red",
   "outboundMode": "Modo de salida",

@@ -308,7 +308,7 @@ void main() {
   });
 
   testWidgets(
-    'a write under an open detail rebuilds only the rows it changed',
+    'a write under an open detail keeps the widgets of the rows it left alone',
     (tester) async {
       tester.view.physicalSize = const Size(400, 1600);
       tester.view.devicePixelRatio = 1;
