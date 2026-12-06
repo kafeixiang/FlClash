@@ -424,14 +424,8 @@ final class UsageNamesFamily extends $Family
   String toString() => r'usageNamesProvider';
 }
 
-/// Every name of [dimension] holding the terms of [query], up to
-/// [usageAllLimit].
-
 @ProviderFor(usageAll)
 final usageAllProvider = UsageAllFamily._();
-
-/// Every name of [dimension] holding the terms of [query], up to
-/// [usageAllLimit].
 
 final class UsageAllProvider
     extends
@@ -441,8 +435,6 @@ final class UsageAllProvider
           AsyncValue<UsageAll>
         >
     with $Provider<AsyncValue<UsageAll>> {
-  /// Every name of [dimension] holding the terms of [query], up to
-  /// [usageAllLimit].
   UsageAllProvider._({
     required UsageAllFamily super.from,
     required (UsageDimension, int, int, String) super.argument,
@@ -495,10 +487,7 @@ final class UsageAllProvider
   }
 }
 
-String _$usageAllHash() => r'2d6af264ffa96dca21e3a41967b18ee7f80562ed';
-
-/// Every name of [dimension] holding the terms of [query], up to
-/// [usageAllLimit].
+String _$usageAllHash() => r'f30b28ced38d3c662f8dbfbd0eb4439833808c95';
 
 final class UsageAllFamily extends $Family
     with
@@ -514,9 +503,6 @@ final class UsageAllFamily extends $Family
         $allTransitiveDependencies: null,
         isAutoDispose: true,
       );
-
-  /// Every name of [dimension] holding the terms of [query], up to
-  /// [usageAllLimit].
 
   UsageAllProvider call(
     UsageDimension dimension,

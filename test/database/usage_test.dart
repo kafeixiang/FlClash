@@ -169,6 +169,8 @@ void main() {
         _sample(first, domain: 'mailxbox.example.net'),
         _sample(first, domain: '100%.example.net'),
         _sample(first, domain: '1000.example.net'),
+        _sample(first, domain: r'back\slash.example'),
+        _sample(first, domain: 'backslash.example'),
       ]);
       Future<List<String>> search(List<String> terms) async => [
         for (final row in await database.ranking(
@@ -192,7 +194,7 @@ void main() {
       ]);
       expect(await search(['l_b']), ['mail_box.example.net']);
       expect(await search(['0%']), ['100%.example.net']);
-      expect(await search([r'\']), isEmpty);
+      expect(await search([r'k\s']), [r'back\slash.example']);
     },
   );
 

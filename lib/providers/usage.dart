@@ -53,19 +53,22 @@ String usageShownName(
 
 typedef UsageTop = ({List<UsageRank> rows, int count});
 
-/// [read] now and after every stored batch.
-Stream<T> _watched<T>(Future<T> Function() read) async* {
-  final changes = StreamController<void>();
-  final updates = usageDatabase.tableUpdates().listen((_) => changes.add(null));
-  try {
-    yield await read();
-    await for (final _ in changes.stream) {
-      yield await read();
-    }
-  } finally {
-    await updates.cancel();
-    unawaited(changes.close());
-  }
+/// [read] now and after every stored batch, one read at a time.
+Stream<T> _watched<T>(Future<T> Function() read) {
+  StreamSubscription<void>? updates;
+  late final StreamController<void> changes;
+  changes = StreamController<void>(
+    onListen: () {
+      updates = usageDatabase.tableUpdates().listen((_) => changes.add(null));
+      changes.add(null);
+    },
+    onCancel: () {
+      final cancelled = updates?.cancel();
+      unawaited(changes.close());
+      return cancelled;
+    },
+  );
+  return changes.stream.asyncMap((_) => read());
 }
 
 /// One sum for each bar of [range].
@@ -176,7 +179,12 @@ AsyncValue<UsageAll> usageAll(
   final search = SearchQuery(query);
   final inDatabase = dimension == UsageDimension.domain || search.isEmpty;
   final names = ref.watch(
-    usageNamesProvider(dimension, from, to, inDatabase ? query : ''),
+    usageNamesProvider(
+      dimension,
+      from,
+      to,
+      dimension == UsageDimension.domain ? search.terms.join(' ') : '',
+    ),
   );
   return names.whenData((rows) {
     final kept = inDatabase
