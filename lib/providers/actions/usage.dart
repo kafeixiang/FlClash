@@ -53,15 +53,12 @@ class UsageAction extends _$UsageAction {
     });
   }
 
-  @visibleForTesting
-  Service? get spool => service;
-
   /// The head read waits out a native step begun before the engine attached, and the switch
   /// is read after it, since it can close meanwhile. The take opens the Core's recording,
   /// but its batch waits until the kept ones are stored: the database tells a batch from
   /// the last stored one only.
   Future<void> _collect({bool closing = false}) async {
-    final first = await spool?.headUsage();
+    final first = await service?.headUsage();
     final api = ref.read(coreHandlerProvider).api;
     final batch = closing || ref.read(appSettingProvider).trafficStatistics
         ? await api.takeUsage()
@@ -76,7 +73,7 @@ class UsageAction extends _$UsageAction {
   Future<void> _stop() => ref.read(coreHandlerProvider).api.stopUsage();
 
   Future<void> _storeKept(SpooledUsage? first) async {
-    final spool = this.spool;
+    final spool = service;
     if (spool == null) {
       return;
     }
