@@ -6,6 +6,8 @@ const usageLastTimeout = Duration(seconds: 1);
 class UsageAction extends _$UsageAction {
   Future<void> _queue = Future.value();
   bool _closed = false;
+
+  /// A close accepted and not yet delivered: no take is sent before it.
   bool _stopOwed = false;
 
   @override
@@ -23,17 +25,25 @@ class UsageAction extends _$UsageAction {
     if (session == null) {
       return stop();
     }
+    var ran = false;
     return _enqueue(() async {
+      ran = true;
       try {
         await _collect(session: session);
         await _collect(session: session);
       } finally {
+        _stopOwed = true;
         await _deliverStop();
       }
-    }, owes: true);
+    }).whenComplete(() {
+      _stopOwed = _stopOwed || !ran;
+    });
   }
 
-  Future<void> stop() => _enqueue(_deliverStop, owes: true);
+  Future<void> stop() {
+    _stopOwed = true;
+    return _enqueue(_deliverStop);
+  }
 
   Future<void> close() => _queue = _queue.then((_) => _closed = true);
 
@@ -43,13 +53,11 @@ class UsageAction extends _$UsageAction {
     await _collect();
   }
 
-  /// A step that [owes] a stop and cannot run leaves it for the next collection.
-  Future<void> _enqueue(Future<void> Function() step, {bool owes = false}) {
+  Future<void> _enqueue(Future<void> Function() step) {
     return _queue = _queue.then((_) async {
       if (_closed ||
           !ref.mounted ||
           ref.read(coreStatusProvider) != CoreStatus.connected) {
-        _stopOwed |= owes;
         return;
       }
       try {
@@ -68,10 +76,8 @@ class UsageAction extends _$UsageAction {
   /// but its batch waits until the kept ones are stored: the database tells a batch from
   /// the last stored one only.
   Future<void> _collect({int? session}) async {
-    if (session == null && _stopOwed) {
-      await _deliverStop();
-    }
     final first = await service?.headUsage();
+    await _deliverStop();
     final api = ref.read(coreHandlerProvider).api;
     final live = session == null
         ? ref.read(appSettingProvider).trafficStatistics
@@ -85,6 +91,9 @@ class UsageAction extends _$UsageAction {
   }
 
   Future<void> _deliverStop() async {
+    if (!_stopOwed) {
+      return;
+    }
     _stopOwed = false;
     try {
       await ref.read(coreHandlerProvider).api.stopUsage();

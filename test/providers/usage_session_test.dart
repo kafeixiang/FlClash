@@ -260,6 +260,109 @@ void main() {
     });
   }
 
+  test('a collection already queued behind another does not take past a '
+      'close accepted while offline', () async {
+    await connectReady();
+    gated.hold();
+    final first = action().collect();
+    await pumpEventQueue();
+    expect(gated.waiting, isTrue);
+    final queued = action().collect();
+    channel.disconnect();
+    setStatus(CoreStatus.connecting);
+    await pumpEventQueue();
+    closeSwitch();
+    final end = action().end();
+    setSwitch(true);
+    leftover = _batch(9, 99, domain: 'closed.example');
+    channel.connect();
+    setStatus(CoreStatus.connected);
+    await client.ready();
+    gated.release();
+    await first;
+    await queued;
+    await end;
+    await pumpEventQueue();
+
+    final methods = usageMethods();
+    expect(
+      methods.indexOf('usage.stop'),
+      lessThan(methods.lastIndexOf('usage.take')),
+    );
+    expect([
+      for (final call in channel.calls('usage.ack'))
+        (call['params'] as Map)['id'],
+    ], isNot(contains(9)));
+    expect(
+      await usageDatabase.nameCount(UsageDimension.domain, 0, 99999999),
+      1,
+    );
+  });
+
+  test('an end for a session ready when it is accepted, and gone when its '
+      'turn comes, leaves its close owed', () async {
+    await connectReady();
+    gated.hold();
+    final first = action().collect();
+    await pumpEventQueue();
+    final end = action().end();
+    channel.disconnect();
+    setStatus(CoreStatus.connecting);
+    gated.release();
+    await first;
+    await end;
+    setSwitch(true);
+    leftover = _batch(9, 99, domain: 'closed.example');
+    channel.connect();
+    setStatus(CoreStatus.connected);
+    await client.ready();
+
+    await action().collect();
+
+    final methods = usageMethods();
+    expect(
+      methods.indexOf('usage.stop'),
+      lessThan(methods.lastIndexOf('usage.take')),
+    );
+    expect([
+      for (final call in channel.calls('usage.ack'))
+        (call['params'] as Map)['id'],
+    ], isNot(contains(9)));
+    expect(
+      await usageDatabase.nameCount(UsageDimension.domain, 0, 99999999),
+      1,
+    );
+  });
+
+  test('an end made online after a stop failed still has that stop first, '
+      'and takes nothing from the closed account', () async {
+    channel.sentListener = (message) {
+      if (message['method'] == 'usage.stop' &&
+          channel.calls('usage.stop').length == 1) {
+        channel.fail(message['id'], {'code': -32000, 'message': 'no'});
+        return;
+      }
+      answerUsage(message);
+    };
+    await closedAndReopenedOffline();
+    await action().collect();
+    closeSwitch();
+
+    await action().end();
+
+    final methods = usageMethods();
+    expect(methods.take(3), ['usage.stop', 'usage.stop', 'usage.take']);
+    expect(methods.last, 'usage.stop');
+    expect(
+      await usageDatabase.nameCount(UsageDimension.domain, 0, 99999999),
+      lessThanOrEqualTo(1),
+    );
+    expect([
+      for (final call in channel.calls('usage.ack'))
+        (call['params'] as Map)['id'],
+    ], isNot(contains(9)));
+  });
+
   test('a close made while offline and still in force when the Core is back '
       'only stops it', () async {
     await connectReady();

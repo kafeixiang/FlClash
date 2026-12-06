@@ -45,6 +45,7 @@ class _Spool {
   var cleared = false;
   String? dropFailure;
   var headFailure = false;
+  Completer<void>? headGate;
   void Function(String file)? onDrop;
 
   Future<Object?> handle(MethodCall call) async {
@@ -52,6 +53,7 @@ class _Spool {
     events.add(call.method);
     switch (call.method) {
       case 'headUsage':
+        await headGate?.future;
         if (headFailure) {
           throw PlatformException(code: 'USAGE_SPOOL');
         }
@@ -390,6 +392,28 @@ void main() {
     verifyNever(() => mocks.api.takeUsage());
     verifyNever(() => mocks.api.ackUsage(any()));
     expect(await stored(), 0);
+  });
+
+  test('a collection waiting for the service head does not take past a close '
+      'accepted and undone meanwhile', () async {
+    waiting = [_batch(7, up: 5)];
+    when(() => mocks.api.readySession).thenReturn(null);
+    spool.headGate = Completer<void>();
+
+    final step = action().collect();
+    await pumpEventQueue();
+    final end = action().end();
+    container
+        .read(appSettingProvider.notifier)
+        .update((state) => state.copyWith(trafficStatistics: false));
+    container
+        .read(appSettingProvider.notifier)
+        .update((state) => state.copyWith(trafficStatistics: true));
+    spool.headGate!.complete();
+    await step;
+    await end;
+
+    verifyInOrder([() => mocks.api.stopUsage(), () => mocks.api.takeUsage()]);
   });
 
   test('two batches stored, the second not yet dropped, count once after a '
