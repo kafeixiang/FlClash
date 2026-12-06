@@ -189,6 +189,12 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
                 )
             }
 
+            "getPackageLabel" -> reply(result) {
+                GlobalState.application.packageManager.getPackageLabel(
+                    call.argument<String>("packageName") ?: "",
+                )
+            }
+
             "tip" -> {
                 GlobalState.application.showToast(call.argument<String>("message"))
                 result.success(true)

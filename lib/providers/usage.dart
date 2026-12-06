@@ -2,11 +2,26 @@ import 'dart:async';
 
 import 'package:fl_clash/database/usage.dart';
 import 'package:fl_clash/features/usage/usage_period.dart';
+import 'package:fl_clash/plugins/app.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'generated/usage.g.dart';
 
 const _topCount = 5;
+
+/// Only Android records an app by package name, which has a label to show.
+@Riverpod(keepAlive: true)
+Future<String?> appLabel(Ref ref, String name) async {
+  if (name.isEmpty) {
+    return null;
+  }
+  try {
+    return await app?.getPackageLabel(name);
+  } on PlatformException {
+    return null;
+  }
+}
 
 typedef UsageTop = ({List<UsageRank> rows, int count});
 

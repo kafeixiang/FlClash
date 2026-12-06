@@ -835,17 +835,12 @@ abstract class _$UpdatingAction extends $Notifier<void> {
   }
 }
 
-/// Only Android has one: its service takes the counts while the engine is away.
-
 @ProviderFor(usageSpool)
 final usageSpoolProvider = UsageSpoolProvider._();
-
-/// Only Android has one: its service takes the counts while the engine is away.
 
 final class UsageSpoolProvider
     extends $FunctionalProvider<UsageSpool?, UsageSpool?, UsageSpool?>
     with $Provider<UsageSpool?> {
-  /// Only Android has one: its service takes the counts while the engine is away.
   UsageSpoolProvider._()
     : super(
         from: null,

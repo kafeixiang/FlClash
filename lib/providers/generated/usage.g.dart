@@ -8,6 +8,84 @@ part of '../usage.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
+/// Only Android records an app by package name, which has a label to show.
+
+@ProviderFor(appLabel)
+final appLabelProvider = AppLabelFamily._();
+
+/// Only Android records an app by package name, which has a label to show.
+
+final class AppLabelProvider
+    extends $FunctionalProvider<AsyncValue<String?>, String?, FutureOr<String?>>
+    with $FutureModifier<String?>, $FutureProvider<String?> {
+  /// Only Android records an app by package name, which has a label to show.
+  AppLabelProvider._({
+    required AppLabelFamily super.from,
+    required String super.argument,
+  }) : super(
+         retry: null,
+         name: r'appLabelProvider',
+         isAutoDispose: false,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$appLabelHash();
+
+  @override
+  String toString() {
+    return r'appLabelProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<String?> $createElement($ProviderPointer pointer) =>
+      $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<String?> create(Ref ref) {
+    final argument = this.argument as String;
+    return appLabel(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is AppLabelProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$appLabelHash() => r'cb8fa359e7749a0d250f3ba5eca4f468b4f24abd';
+
+/// Only Android records an app by package name, which has a label to show.
+
+final class AppLabelFamily extends $Family
+    with $FunctionalFamilyOverride<FutureOr<String?>, String> {
+  AppLabelFamily._()
+    : super(
+        retry: null,
+        name: r'appLabelProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: false,
+      );
+
+  /// Only Android records an app by package name, which has a label to show.
+
+  AppLabelProvider call(String name) =>
+      AppLabelProvider._(argument: name, from: this);
+
+  @override
+  String toString() => r'appLabelProvider';
+}
+
 /// One sum for each bar of [range].
 
 @ProviderFor(usageBars)

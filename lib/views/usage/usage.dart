@@ -191,7 +191,7 @@ class _Ranking extends ConsumerWidget {
   }
 }
 
-class UsageRankRow extends StatelessWidget {
+class UsageRankRow extends ConsumerWidget {
   const UsageRankRow({
     super.key,
     required this.dimension,
@@ -206,14 +206,17 @@ class UsageRankRow extends StatelessWidget {
   final int largest;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l = context.appLocalizations;
     final total = rank.up + rank.down;
+    final label = dimension == UsageDimension.app
+        ? ref.watch(appLabelProvider(rank.name)).value
+        : null;
     final name = rank.name.isEmpty
         ? (dimension == UsageDimension.app ? l.unknown : l.other)
         : rank.name == 'DIRECT' && dimension == UsageDimension.node
         ? l.direct
-        : rank.name;
+        : label ?? rank.name;
     final inset = DashboardColors.of(context).tone2;
     final mark = Container(
       width: _markSize,

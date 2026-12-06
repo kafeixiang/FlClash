@@ -1,8 +1,10 @@
 import 'package:drift/native.dart';
 import 'package:fl_clash/database/usage.dart';
 import 'package:fl_clash/providers/providers.dart';
+import 'package:fl_clash/providers/usage.dart';
 import 'package:fl_clash/views/usage/usage.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/test_app.dart';
@@ -65,6 +67,44 @@ void main() {
 
     expect(find.text('This week'), findsOneWidget);
     expect(find.text('browser'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(usageDatabase.close);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('names an app by its label where it has one', (tester) async {
+    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final now = DateTime.now();
+    final noon = DateTime(now.year, now.month, now.day, 12);
+    await tester.runAsync(
+      () => usageDatabase.ingest(1, [
+        _sample(noon, 'com.example.mail'),
+        _sample(noon, 'com.example.gone'),
+      ]),
+    );
+
+    await tester.pumpWidget(
+      TestApp(
+        overrides: [
+          packageIconSourceProvider.overrideWithValue(null),
+          appLabelProvider(
+            'com.example.mail',
+          ).overrideWithValue(const AsyncData('Mail')),
+          appLabelProvider(
+            'com.example.gone',
+          ).overrideWithValue(const AsyncData(null)),
+        ],
+        child: const UsageView(),
+      ),
+    );
+    await _settle(tester);
+
+    expect(find.text('Mail'), findsOneWidget);
+    expect(find.text('com.example.mail'), findsNothing);
+    expect(find.text('com.example.gone'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.runAsync(usageDatabase.close);
