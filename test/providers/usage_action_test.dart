@@ -246,6 +246,16 @@ void main() {
     verifyInOrder([() => mocks.api.ackUsage(7), () => mocks.api.stopUsage()]);
   });
 
+  test('ending takes twice, since the first may only answer a batch left '
+      'over', () async {
+    waiting = [_batch(7, up: 5), _batch(8, up: 6)];
+
+    await action().end();
+
+    expect(await stored(), 11);
+    verify(() => mocks.api.stopUsage()).called(1);
+  });
+
   test('what the service kept is stored before the Core\'s batch is, which '
       'the Core is asked for first', () async {
     spool.kept = [_kept('a.json', _batch(3, up: 4))];
