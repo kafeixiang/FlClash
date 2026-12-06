@@ -9,7 +9,7 @@ mod logcat;
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use jni::errors::{Error, ErrorPolicy};
+use jni::errors::{Error, ErrorPolicy, ThrowRuntimeExAndDefault};
 use jni::objects::{JByteArray, JObject, JString};
 use jni::refs::{Global, LoaderContext};
 use jni::sys::{JNI_VERSION_1_6, jboolean, jint, jlong};
@@ -199,9 +199,14 @@ pub fn open_session<'local>(
         let session = unsafe {
             concord::concord_open_callback(deliver, context.cast(), Some(release_receiver))
         };
+        // Later calls of `concord_start` only report whether the core runs.
+        let running = unsafe { concord::concord_start(None, std::ptr::null_mut()) } == 0;
+        if session == 0 && running {
+            return Err(Error::ParseFailed("the core runs but opened no session".into()));
+        }
         Ok(session as jlong)
     })
-    .resolve::<Logcat>()
+    .resolve::<ThrowRuntimeExAndDefault>()
 }
 
 #[jni_mangle("com.follow.clash.core.mobile.Mobile")]

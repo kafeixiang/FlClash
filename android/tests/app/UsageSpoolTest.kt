@@ -1,12 +1,16 @@
 package com.follow.clash
 
 import com.follow.clash.core.CoreCallException
+import com.follow.clash.core.CoreClient
+import com.follow.clash.core.FrameReceiver
+import com.follow.clash.core.FrameTransport
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -19,6 +23,17 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 private fun batch(id: Long) = """{"id":$id,"entries":[]}"""
+
+private class Transport(
+    private val open: () -> Long,
+    private val send: Boolean = true,
+) : FrameTransport {
+    override fun open(receiver: FrameReceiver) = open()
+
+    override fun send(session: Long, frame: ByteArray) = send
+
+    override fun close(session: Long) = Unit
+}
 
 private class FakeSource(vararg batches: Long) : UsageSource {
     val waiting = batches.toMutableList()
@@ -279,6 +294,31 @@ class UsageSpoolTest {
         assertEquals(1, source.stops)
         assertEquals(0, source.waiting.size)
         assertNull(spool.head())
+    }
+
+    @Test
+    fun `a clear through a real client removes the files only where no Core is known to be absent`() {
+        fun cleared(transport: FrameTransport): Boolean {
+            val source = FakeSource(7)
+            val spool = spool(source)
+            spool.collect()
+            val client = CoreClient(transport)
+            val stopping = object : UsageSource by source {
+                override fun stop() = client.callIfRunning("usage.stop")
+            }
+            return try {
+                UsageSpool(dir, stopping, attached = { false }).clear()
+                !dir.exists()
+            } catch (error: CoreCallException) {
+                assertEquals("unavailable", error.kind)
+                assertEquals(batch(7), spool.head()?.batch)
+                false
+            }
+        }
+
+        assertTrue(cleared(Transport(open = { 0 })))
+        assertFalse(cleared(Transport(open = { throw IllegalStateException("no reference to the receiver") })))
+        assertFalse(cleared(Transport(open = { 1 }, send = false)))
     }
 
     @Test

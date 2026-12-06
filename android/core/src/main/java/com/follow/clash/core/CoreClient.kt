@@ -290,7 +290,12 @@ class CoreClient(
         synchronized(lock) {
             session.get()?.let { return it }
             val opening = Session()
-            val opened = transport.open { frame -> onFrame(opening, frame) }
+            val opened =
+                try {
+                    transport.open { frame -> onFrame(opening, frame) }
+                } catch (error: Exception) {
+                    throw CoreCallException("unavailable", "the core did not open a session: ${error.message}", error)
+                }
             if (opened == 0L) throw CoreCallException(CoreCallException.NOT_RUNNING, "the core is not running")
             opening.handle = opened
             val id = ids.incrementAndGet()

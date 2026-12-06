@@ -32,6 +32,7 @@ private class FakeCore(
     val closed = CopyOnWriteArrayList<Long>()
     var opened = 0
     var refuseOpen = false
+    var openFailure: Exception? = null
     var refuseSend = false
     var hello: String? = helloAnswer()
     var loseAfterAnswering: String? = null
@@ -42,6 +43,7 @@ private class FakeCore(
     private val receivers = ConcurrentHashMap<Long, FrameReceiver>()
 
     override fun open(receiver: FrameReceiver): Long {
+        openFailure?.let { throw it }
         if (refuseOpen) return 0
         opened++
         receivers[opened.toLong()] = receiver
@@ -157,18 +159,22 @@ class CoreClientTest {
     }
 
     @Test
-    fun `a call for a Core that may not run passes where none does and nowhere else`() {
+    fun `a call for a Core that may not run passes where none is known to run and nowhere else`() {
         val absent = FakeCore().apply { refuseOpen = true }
         CoreClient(absent).callIfRunning("usage.stop")
         assertTrue(absent.sent.isEmpty())
 
-        val refusing = FakeCore().apply { hello = RESULT }
-        val greeting = assertThrows(CoreCallException::class.java) { CoreClient(refusing).callIfRunning("usage.stop") }
-        assertEquals("unavailable", greeting.kind)
-
-        val lost = FakeCore().apply { onSend = { method -> method != "usage.stop" } }
-        val dropped = assertThrows(CoreCallException::class.java) { CoreClient(lost).callIfRunning("usage.stop") }
-        assertEquals("unavailable", dropped.kind)
+        val failures =
+            listOf(
+                FakeCore().apply { openFailure = IllegalStateException("no reference to the receiver") },
+                FakeCore().apply { openFailure = RuntimeException("the core runs but opened no session") },
+                FakeCore().apply { hello = RESULT },
+                FakeCore().apply { onSend = { method -> method != "usage.stop" } },
+            )
+        failures.forEach { core ->
+            val error = assertThrows(CoreCallException::class.java) { CoreClient(core).callIfRunning("usage.stop") }
+            assertEquals("unavailable", error.kind)
+        }
     }
 
     @Test
