@@ -1,5 +1,6 @@
 package com.follow.clash
 
+import com.follow.clash.core.CoreCallException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceTimeBy
@@ -281,15 +282,15 @@ class UsageSpoolTest {
     }
 
     @Test
-    fun `a clear that cannot stop the Core removes nothing`() {
+    fun `a clear whose stop met a failed session removes nothing`() {
         val source = FakeSource(7)
         val spool = spool(source)
         spool.collect()
         val failing = object : UsageSource by source {
-            override fun stop() = error("the Core did not answer")
+            override fun stop() = throw CoreCallException("unavailable", "the core did not greet: timed out")
         }
 
-        assertThrows(IllegalStateException::class.java) { UsageSpool(dir, failing, attached = { false }).clear() }
+        assertThrows(CoreCallException::class.java) { UsageSpool(dir, failing, attached = { false }).clear() }
 
         assertEquals(batch(7), spool.head()?.batch)
     }

@@ -20,7 +20,11 @@ class CoreCallException(
     val kind: String?,
     message: String,
     cause: Throwable? = null,
-) : Exception(message, cause)
+) : Exception(message, cause) {
+    companion object {
+        const val NOT_RUNNING = "not_running"
+    }
+}
 
 private const val INITIAL_CREDIT = 4
 private const val PROTOCOL_VERSION = 1
@@ -91,6 +95,18 @@ class CoreClient(
         params: Any? = null,
         timeoutMillis: Long = this.timeoutMillis,
     ): JsonElement? = await(begin(method, params), method, timeoutMillis)
+
+    /** Passes a Core that is not running, and no other failure. */
+    fun callIfRunning(
+        method: String,
+        params: Any? = null,
+    ) {
+        try {
+            call(method, params)
+        } catch (error: CoreCallException) {
+            if (error.kind != CoreCallException.NOT_RUNNING) throw error
+        }
+    }
 
     /** Opens a stream method for its snapshot alone and unsubscribes at once. */
     fun snapshot(
@@ -275,7 +291,7 @@ class CoreClient(
             session.get()?.let { return it }
             val opening = Session()
             val opened = transport.open { frame -> onFrame(opening, frame) }
-            if (opened == 0L) throw CoreCallException("unavailable", "the core is not running")
+            if (opened == 0L) throw CoreCallException(CoreCallException.NOT_RUNNING, "the core is not running")
             opening.handle = opened
             val id = ids.incrementAndGet()
             val hello = CompletableFuture<JsonElement?>()

@@ -152,8 +152,23 @@ class CoreClientTest {
 
         val error = assertThrows(CoreCallException::class.java) { CoreClient(core).call("a") }
 
-        assertEquals("unavailable", error.kind)
+        assertEquals(CoreCallException.NOT_RUNNING, error.kind)
         assertTrue(core.sent.isEmpty())
+    }
+
+    @Test
+    fun `a call for a Core that may not run passes where none does and nowhere else`() {
+        val absent = FakeCore().apply { refuseOpen = true }
+        CoreClient(absent).callIfRunning("usage.stop")
+        assertTrue(absent.sent.isEmpty())
+
+        val refusing = FakeCore().apply { hello = RESULT }
+        val greeting = assertThrows(CoreCallException::class.java) { CoreClient(refusing).callIfRunning("usage.stop") }
+        assertEquals("unavailable", greeting.kind)
+
+        val lost = FakeCore().apply { onSend = { method -> method != "usage.stop" } }
+        val dropped = assertThrows(CoreCallException::class.java) { CoreClient(lost).callIfRunning("usage.stop") }
+        assertEquals("unavailable", dropped.kind)
     }
 
     @Test
