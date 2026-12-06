@@ -1623,10 +1623,11 @@ first seen and every minute after. A step always takes, since the first take sta
 files in the spool it writes and acks no new one: the batch stays with the Core, which keeps counting and merging. A file
 is written as `<batch id>.json` before its ack. The Core gives one batch at a time and the database tells a batch from the
 last stored one only, so `UsageAction` works the spool one file at a time: `headUsage` the oldest (which also waits out a
-native step begun before the engine attached), take from the Core to start its recording, hold that batch, store each
+native step begun before the engine attached), read the switch and take from the Core to start its recording, hold that batch, store each
 file and `dropUsage` it, and only then store and ack the held batch. Only that side deletes. Clearing app data
 stops the Core's recording, then clears the spool, after `UsageAction.close` has waited for the step in flight; a Core
-that is not running holds nothing to stop, while a session that failed fails the clear and leaves the spool. The service
+that did not start holds nothing to stop (the JNI open answers 0 for that alone), while a session that failed to open, greet or
+send fails the clear and leaves the spool. The service
 learns the switch from `SharedState.trafficStatistics`; a snapshot written before that field existed takes the user's choice from the config. `ingest` builds its statements `usageIngestSlice` entries at a time, so a batch of tens of thousands never holds
 the UI isolate for a frame. Counts of a process the system kills are lost with the Core's memory.
 

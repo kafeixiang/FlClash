@@ -36,10 +36,7 @@ class System {
 
   bool get isMacOS => Platform.isMacOS;
 
-  @visibleForTesting
-  bool? androidOverride;
-
-  bool get isAndroid => androidOverride ?? Platform.isAndroid;
+  bool get isAndroid => Platform.isAndroid;
 
   bool get isLinux => Platform.isLinux;
 

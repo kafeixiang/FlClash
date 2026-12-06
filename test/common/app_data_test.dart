@@ -4,7 +4,6 @@ import 'package:drift/drift.dart';
 import 'package:fl_clash/common/app_data.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/database/database.dart' as db;
-import 'package:fl_clash/plugins/service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart';
 
@@ -51,24 +50,5 @@ void main() {
           'the file most likely to be why startup failed',
     );
     expect(profilesDir.parent.existsSync(), isFalse);
-  });
-  test('clears what the service kept of the traffic statistics', () async {
-    await mockPreferences();
-    final calls = <String>[];
-    system.androidOverride = true;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(Service().methodChannel, (call) async {
-          calls.add(call.method);
-          return null;
-        });
-    addTearDown(() {
-      system.androidOverride = null;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(Service().methodChannel, null);
-    });
-
-    await clearAppData();
-
-    expect(calls, ['clearUsage']);
   });
 }

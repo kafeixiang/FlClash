@@ -3,12 +3,20 @@ import 'dart:async';
 import 'package:fl_clash/database/usage.dart';
 import 'package:fl_clash/features/usage/usage_period.dart';
 import 'package:fl_clash/plugins/app.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'generated/usage.g.dart';
 
 const _topCount = 5;
+
+/// A label with nothing to show is no label, so the package name stands.
+@visibleForTesting
+String? usableLabel(String? label) {
+  final text = label?.trim();
+  return text == null || text.isEmpty ? null : text;
+}
 
 /// Only Android records an app by package name, which has a label to show.
 @riverpod
@@ -17,8 +25,7 @@ Future<String?> appLabel(Ref ref, String name) async {
     return null;
   }
   try {
-    final label = (await app?.getPackageLabel(name))?.trim();
-    return label == null || label.isEmpty ? null : label;
+    return usableLabel(await app?.getPackageLabel(name));
   } on PlatformException {
     return null;
   }
