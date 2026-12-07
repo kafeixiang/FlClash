@@ -17,7 +17,6 @@ const _baseDownload = 5;
 const _baseMicros = 6;
 const _stride = 7;
 
-/// Typed only, so sending it to the isolate that decodes the next poll is cheap.
 final class TrackerSamples {
   final Int64List ids;
   final Int64List details;
@@ -65,19 +64,6 @@ typedef ConnectionPoll = ({
   Int32List freshAt,
   TrackerSamples samples,
 });
-
-ConnectionPoll Function(List<TrackerInfo>, {Int64List? details}) pollAfter(
-  TrackerSamples previous,
-  Int32List generations,
-) {
-  return (trackerInfos, {details}) => pollTrackerInfos(
-    trackerInfos,
-    previous,
-    DateTime.now(),
-    generations: generations,
-    details: details,
-  );
-}
 
 ConnectionPoll pollTrackerInfos(
   List<TrackerInfo> trackerInfos,

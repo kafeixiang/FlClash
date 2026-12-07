@@ -1,4 +1,3 @@
-import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:fl_clash/models/models.dart';
@@ -176,19 +175,5 @@ void main() {
     );
 
     expect(ids(second), [2]);
-  });
-
-  test('polls in another isolate from what the last poll kept', () async {
-    final first = placed(
-      pollTrackerInfos([_tracker(1)], TrackerSamples.empty, t0),
-    );
-    final poll = pollAfter(first.samples, Int32List(1));
-
-    final second = await Isolate.run(
-      () => poll([_tracker(1, download: 10), _tracker(2)]),
-    );
-
-    expect(ids(second), [2]);
-    expect(second.samples.downloadAt(0), 10);
   });
 }

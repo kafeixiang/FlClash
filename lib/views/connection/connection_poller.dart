@@ -18,7 +18,6 @@ class ConnectionPoller {
     final read = ++_reads;
     final log = ref.read(requestsProvider);
     final lineage = log.lineage;
-    final poll = pollAfter(log.samples, log.slotGenerations);
     final requestedAt = DateTime.now();
     try {
       final open = reader != null
@@ -26,7 +25,13 @@ class ConnectionPoller {
           : ref.read(coreStatusProvider) == CoreStatus.connected
           ? ref.read(connectionBookProvider).read()
           : (trackers: const <TrackerInfo>[], details: null);
-      final polled = poll(open.trackers, details: open.details);
+      final polled = pollTrackerInfos(
+        open.trackers,
+        log.samples,
+        DateTime.now(),
+        generations: log.slotGenerations,
+        details: open.details,
+      );
       // A refresh after closing a connection can overlap a poll.
       if (read < _shownRead ||
           !mounted() ||

@@ -32,17 +32,14 @@ class CounterDemand extends ChangeNotifier {
 }
 
 class ConnectionBook {
-  final _open = <int, TrackerInfo>{};
-  final _details = <int, int>{};
+  /// Each hash taken as the connection opened; only its counters move after.
+  final _open = <int, ({TrackerInfo tracker, int detail})>{};
 
   final demand = CounterDemand();
 
   int get count => _open.length;
 
-  void clear() {
-    _open.clear();
-    _details.clear();
-  }
+  void clear() => _open.clear();
 
   /// A snapshot replaces the set; only the connections new to the book are
   /// reported as opened, so a resync does not repeat the ones already seen,
@@ -51,24 +48,18 @@ class ConnectionBook {
     switch (update) {
       case ConnectionsReset(:final snapshot):
         final previous = Map.of(_open);
-        final previousDetails = Map.of(_details);
         _open.clear();
-        _details.clear();
         final opened = <TrackerInfo>[];
         final counters = <int, RequestTraffic>{};
         for (final info in snapshot.connections) {
           final known = previous[info.id];
           if (known != null) {
-            _details[info.id] = previousDetails[info.id]!;
-            if (known.upload == info.upload &&
-                known.download == info.download) {
+            if (known.tracker.upload == info.upload &&
+                known.tracker.download == info.download) {
               _open[info.id] = known;
               continue;
             }
-            _open[info.id] = known.copyWith(
-              upload: info.upload,
-              download: info.download,
-            );
+            _count(known, info.upload, info.download);
             counters[info.id] = (upload: info.upload, download: info.download);
             continue;
           }
@@ -100,17 +91,13 @@ class ConnectionBook {
         upload: counter.upload,
         download: counter.download,
       );
-      final tracker = _open[counter.id];
-      if (tracker != null) {
-        _open[counter.id] = tracker.copyWith(
-          upload: counter.upload,
-          download: counter.download,
-        );
+      final known = _open[counter.id];
+      if (known != null) {
+        _count(known, counter.upload, counter.download);
       }
     }
     for (final id in delta.closed) {
       _open.remove(id);
-      _details.remove(id);
     }
     return (
       opened: opened,
@@ -126,10 +113,11 @@ class ConnectionBook {
     void take(int id, int upload, int download) {
       final known = _open[id];
       if (known == null ||
-          known.upload == upload && known.download == download) {
+          known.tracker.upload == upload &&
+              known.tracker.download == download) {
         return;
       }
-      _open[id] = known.copyWith(upload: upload, download: download);
+      _count(known, upload, download);
       counters[id] = (upload: upload, download: download);
     }
 
@@ -147,20 +135,32 @@ class ConnectionBook {
   }
 
   void _opened(TrackerInfo tracker, List<TrackerInfo> opened) {
-    _open[tracker.id] = tracker;
-    _details[tracker.id] = trackerDetailHash(tracker);
+    _open[tracker.id] = (tracker: tracker, detail: trackerDetailHash(tracker));
     opened.add(tracker);
   }
 
-  List<TrackerInfo> list() => _open.values.toList(growable: false);
+  void _count(
+    ({TrackerInfo tracker, int detail}) known,
+    int upload,
+    int download,
+  ) {
+    _open[known.tracker.id] = (
+      tracker: known.tracker.copyWith(upload: upload, download: download),
+      detail: known.detail,
+    );
+  }
 
-  /// Hashes taken as each connection opened; only its counters move after.
+  List<TrackerInfo> list() => [for (final open in _open.values) open.tracker];
+
   ({List<TrackerInfo> trackers, Int64List details}) read() {
-    final trackers = list();
-    final details = Int64List(trackers.length);
-    for (final (index, tracker) in trackers.indexed) {
-      details[index] = _details[tracker.id]!;
+    final opens = _open.values.toList(growable: false);
+    final details = Int64List(opens.length);
+    for (final (index, open) in opens.indexed) {
+      details[index] = open.detail;
     }
-    return (trackers: trackers, details: details);
+    return (
+      trackers: [for (final open in opens) open.tracker],
+      details: details,
+    );
   }
 }
