@@ -1,12 +1,7 @@
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 use std::process::{Command, Stdio};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProxyCommand {
-    pub program: String,
-    pub args: Vec<String>,
-    pub optional: bool,
-}
+pub use crate::api::proxy::ProxyCommand;
 
 impl ProxyCommand {
     pub fn new<I, S>(program: &str, args: I) -> Self
@@ -23,7 +18,9 @@ impl ProxyCommand {
 }
 
 /// Runs `commands` in order until a required one fails. A list with nothing in
-/// it configured nothing, so it fails too.
+/// it configured nothing, so it fails too. On Linux the app runs them the same
+/// way (`lib/common/proxy.dart`).
+#[cfg(any(target_os = "macos", test))]
 pub fn run_all(
     commands: impl IntoIterator<Item = ProxyCommand>,
     mut succeeds: impl FnMut(&ProxyCommand) -> bool,
@@ -38,17 +35,15 @@ pub fn run_all(
     executed
 }
 
+#[cfg(target_os = "macos")]
 pub fn spawn(command: &ProxyCommand) -> bool {
-    #[cfg(target_os = "linux")]
-    let status = crate::child::status(&command.program, &command.args);
-    #[cfg(not(target_os = "linux"))]
-    let status = Command::new(&command.program)
+    Command::new(&command.program)
         .args(&command.args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status();
-    status.is_ok_and(|status| status.success())
+        .status()
+        .is_ok_and(|status| status.success())
 }
 
 #[cfg(test)]
@@ -94,6 +89,7 @@ mod tests {
         assert_eq!(ran, ["a", "b"]);
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn a_program_that_cannot_launch_fails() {
         assert!(!super::spawn(&ProxyCommand::new(

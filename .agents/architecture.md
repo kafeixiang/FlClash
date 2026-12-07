@@ -2301,11 +2301,15 @@ UTF-8 bytes rather than a `String` so that decoding them stays off the UI isolat
   that holds the queue only delays the answer. The SSID comes from CoreWLAN, and from macOS 14 only once location is
   authorized. Windows loads `wlanapi.dll` at run time, since an install without the Wireless LAN feature has none
   and a load-time import would stop the app from starting, and from build 26100 (24H2) asks for the `wiFiControl`
-  capability through WinRT. Linux asks NetworkManager, iwd and ConnMan over the system D-Bus with `zbus`, then
-  `nmcli`, and needs no permission. Android reads the SSID in the app's `WifiSsidPlugin`; `lib/plugins/wifi_ssid.dart`
+  capability through WinRT. Linux asks NetworkManager, iwd and ConnMan over the system D-Bus with `zbus` and needs
+  no permission; `nmcli` is not asked, being a client of the same NetworkManager D-Bus service. Android reads the SSID in the app's `WifiSsidPlugin`; `lib/plugins/wifi_ssid.dart`
   picks the host.
 - `proxy/` sets the desktop system proxy: `networksetup` for every macOS network service, `gsettings` (GNOME, MATE)
-  or `kwriteconfig6`/`kwriteconfig5` (KDE) on Linux, and WinINet for the LAN and every RAS entry on Windows. With
+  or `kwriteconfig6`/`kwriteconfig5` (KDE) on Linux, and WinINet for the LAN and every RAS entry on Windows. On Linux
+  it only plans the commands (`plan_start_system_proxy`, `plan_stop_system_proxy`) and `_LinuxSystemProxy` in
+  `lib/common/proxy.dart` runs them with `Process.run`: while any `dart:io` child is alive, the Dart VM's exit code
+  thread (`process_linux.cc`) loops on `wait()` and reaps every child of the app, so a command rust_api started
+  itself lost its exit status to `ECHILD`. rust_api starts no child process on Linux for that reason. With
   `NetworkProps.pacMode` on it points the system at a PAC URL instead: `pac` serves `NetworkProps.pacScript`, with
   `%mixed-port%` replaced, from a loopback listener on an ephemeral port that lives as long as the app process, and
   each start adds a new `?v=` query so a system that caches PAC files by URL fetches the edited script. On

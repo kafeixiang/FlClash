@@ -161,17 +161,6 @@ async fn connman(connection: &Connection) -> Option<String> {
     })
 }
 
-fn nmcli() -> Option<String> {
-    let output = crate::child::output(
-        "nmcli",
-        &["--terse", "--fields", "active,ssid", "device", "wifi"],
-        &[("LC_ALL", "C")],
-    )
-    .ok()
-    .filter(|output| output.status.success())?;
-    super::nmcli::active_ssid(&String::from_utf8_lossy(&output.stdout))
-}
-
 pub async fn ssid() -> Result<Option<String>, String> {
     if let Ok(Ok(connection)) = timeout(CALL_TIMEOUT, Connection::system()).await {
         for ssid in [
@@ -184,10 +173,7 @@ pub async fn ssid() -> Result<Option<String>, String> {
             }
         }
     }
-    let ssid = tokio::task::spawn_blocking(nmcli)
-        .await
-        .map_err(|error| error.to_string())?;
-    Ok(super::non_empty(ssid))
+    Ok(None)
 }
 
 pub async fn check_permission() -> WifiSsidPermission {

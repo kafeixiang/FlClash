@@ -278,10 +278,13 @@ which is a subscription.
   `WifiSsidPlugin`.
 - No SSID implementation may answer `getSsid` on the platform thread. Android resolves through a network callback with
   a timeout. The desktop reads come from rust_api's `wifi` module through async bridge calls, which run on the
-  flutter_rust_bridge runtime and do the blocking part (CoreWLAN, `WlanQueryInterface`, `nmcli`) in
+  flutter_rust_bridge runtime and do the blocking part (CoreWLAN, `WlanQueryInterface`) in
   `spawn_blocking`. On macOS only the location work hops to the main queue: the `CLLocationManager`, its delegate and
   the pending requests live there, and the SSID read waits for that answer before it asks CoreWLAN, which reaches
   `wifid` over XPC, so a wedged daemon would freeze the window.
+- rust_api starts no child process on Linux. While a `dart:io` child is alive the Dart VM reaps every child of the app
+  with `wait()`, so the library's own `waitpid` gets `ECHILD`. A command the library needs is planned in Rust and run
+  from Dart with `Process.run`, as `_LinuxSystemProxy` in `lib/common/proxy.dart` runs `plan_start_system_proxy`.
 - Android's `system` nameserver resolves only through the DNS `NetworkObserver` reports; the Core's `system` client
   (`SystemServers` in `concord/crates/dns/src/system.rs`) falls back only to `default-nameserver`, so with no list
   every other lookup through it fails at once. The Core tests delays and updates providers with no
