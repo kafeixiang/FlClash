@@ -1878,9 +1878,10 @@ What the hook protocol forces:
   run, so nothing in the hook branches on debug versus release. It cannot tell `flutter test` from a build either; the
   `build_assets: false` user-define in the root `pubspec.yaml` is the one switch (see `.agents/commands.md`), and
   `tool/package.dart` refuses to package while it is set.
-- The hook declares the files it read but the *directory* it published: `hooks_runner` hashes a file by content and a
-  directory by child names, so the set directory catches a removed member without MD5-ing a 55 MB Core on every
-  build. A rebuild touches those directories after the runner's cutoff, so the next build runs the hook once more and
+- The hook declares the files it read, the *directory* it published and the `current` file: `hooks_runner` hashes a
+  file by content and a directory by child names, so the set directory catches a removed member without MD5-ing a
+  55 MB Core on every build, and `current`, which installers read to choose the set, reruns the hook when it is
+  removed or changed. A rebuild touches those directories after the runner's cutoff, so the next build runs the hook once more and
   Cargo answers it; that extra run is expected. It also declares every directory dist lists as read, so a source file
   added to one, such as a new `.go` file in a vendored package, reruns the hook.
 - The runner discards hook output on success, even under `-v`, so the hook mirrors it into
@@ -1907,8 +1908,8 @@ when the bytes match, and `dist.json` names both files, their hashes and every f
 packaging checks the bundled Core still names the bundled library's hash:
 
 - Android: nothing. The hook returns without building, because the `:core` Gradle module runs dist for every ABI in
-  one `cargoCore` task, builds `libcore_jni.so` against it, and syncs exactly the three named files of this run's ABIs
-  into its output, so an ABI left out of a later build leaves nothing behind. The library is unpinned there: the APK
+  one `cargoCore` task, builds `libcore_jni.so` against it, and copies exactly the three named files of this run's ABIs
+  into its cleared output, failing on a missing one, so an ABI left out of a later build leaves nothing behind. The library is unpinned there: the APK
   signature and the app-private library directory protect it.
 - macOS: a standalone `FlClashCore` and the library, both in `Contents/MacOS`, from the set `libclash/macos/current`
   names; its `manifest.json` lists the two and stays out of the bundle. dist signs the
@@ -2036,14 +2037,16 @@ load when the frames are FFI, and Dart opens the library only after `init`.
 
 #### Android Core Build
 
-`android/core/build.gradle.kts` registers `cargoCore`, which per ABI runs `cargo build --release --locked -p
-concord-android` in the Concord workspace, then builds `android/core/jni` against it in the same target directory, and
-copies `libconcord.so` and `libcore_jni.so` into `build/cargo/jniLibs`, handed to every variant through
-`variant.sources.jniLibs.addGeneratedSourceDirectory`. The glue pins its own toolchain and lockfile; only `open.rs`, which says what `openSession` answers from what Concord
+`android/core/build.gradle.kts` registers `cargoCore`, which per ABI runs Concord's `xtask dist` for the Android triple
+into the task's temporary directory, then builds `android/core/jni` against the Core dist published there
+(`CONCORD_LIB_DIR`) in the same target directory. It then clears `build/cargo/jniLibs` and copies, by name, each ABI's
+Core and Tailscale library as `dist.json` names them (`libconcord.so`, `libconcord_tsnet.so`) and its
+`libcore_jni.so`; a source missing by then fails the task, and an ABI this run did not build leaves nothing behind.
+The directory reaches every variant through `variant.sources.jniLibs.addGeneratedSourceDirectory`. The glue pins its own toolchain and lockfile; only `open.rs`, which says what `openSession` answers from what Concord
 answered at load (0 only for a core known not to have started), builds on the host, where `cargo test --lib` runs it; the Kotlin
 sources, `Mobile` included, are in `android/core/src/main/java`. Gradle runs the cargo build before any task that needs the
-library, in every variant and whether or not Flutter started the build, and the task's up-to-date check over the
-workspace (`target/` left out) stands in for the hook's cache.
+library, in every variant and whether or not Flutter started the build. The task is never up to date
+(`outputs.upToDateWhen { false }`): dist and Cargo decide what to rebuild, as they do for the hook.
 
 - `cargo` is found on `PATH` or in `~/.cargo/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, which Android Studio's GUI
   `PATH` leaves out; the build fails with a message when it is missing.

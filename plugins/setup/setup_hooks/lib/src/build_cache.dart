@@ -20,7 +20,7 @@ class BuildCache {
         'v1',
       );
 
-  static const int schemaVersion = 1;
+  static const int schemaVersion = 2;
   static final Map<String, _AsyncLock> _processLocks = {};
 
   final String rootDir;
@@ -79,7 +79,7 @@ class BuildCache {
     _writeRecord(
       recordFile: recordFile,
       fingerprint: currentFingerprint.hash,
-      outputs: [_outputMetadata(primaryOutput)],
+      output: _outputMetadata(primaryOutput),
     );
     return currentFingerprint.inputs;
   }
@@ -100,24 +100,12 @@ class BuildCache {
       if (record['schema'] != schemaVersion) return 'cache schema changed';
       if (record['fingerprint'] != fingerprint) return 'build inputs changed';
 
-      final rawOutputs = record['outputs'];
-      if (rawOutputs is! List || rawOutputs.isEmpty) {
-        return 'cached output list is missing';
-      }
-      final outputs = rawOutputs
-          .whereType<Map>()
-          .map((entry) => Map<String, dynamic>.from(entry))
-          .toList();
-      final primaryPath = _storedPath(primaryOutput);
-      if (!outputs.any((output) => output['path'] == primaryPath)) {
+      final output = record['output'];
+      if (output is! Map<String, dynamic>) return 'cached output is missing';
+      if (output['path'] != _storedPath(primaryOutput)) {
         return 'primary output is not cached';
       }
-
-      for (final output in outputs) {
-        final reason = _validateOutput(output);
-        if (reason != null) return reason;
-      }
-      return null;
+      return _validateOutput(output);
     } on FormatException {
       return 'invalid cache record';
     } on FileSystemException {
@@ -176,7 +164,7 @@ class BuildCache {
   void _writeRecord({
     required File recordFile,
     required String fingerprint,
-    required List<Map<String, Object>> outputs,
+    required Map<String, Object> output,
   }) {
     final temporaryFile = File(
       '${recordFile.path}.$pid.${DateTime.now().microsecondsSinceEpoch}.tmp',
@@ -185,7 +173,7 @@ class BuildCache {
       jsonEncode({
         'schema': schemaVersion,
         'fingerprint': fingerprint,
-        'outputs': outputs,
+        'output': output,
       }),
       flush: true,
     );

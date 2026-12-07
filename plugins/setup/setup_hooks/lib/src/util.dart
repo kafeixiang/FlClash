@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
@@ -39,7 +38,6 @@ ProcessResult runCommand(
   List<String> arguments, {
   String? workingDirectory,
   Map<String, String>? environment,
-  bool includeParentEnvironment = true,
 }) {
   _log.finer('Running: $executable ${arguments.join(' ')}');
   if (environment != null && environment.isNotEmpty) {
@@ -50,7 +48,6 @@ ProcessResult runCommand(
     arguments,
     workingDirectory: workingDirectory,
     environment: _withToolSearchPath(environment),
-    includeParentEnvironment: includeParentEnvironment,
     stdoutEncoding: systemEncoding,
     stderrEncoding: systemEncoding,
   );
@@ -131,15 +128,6 @@ Future<void> runCommandStream(
       stderr: '',
     );
   }
-}
-
-Future<String> calcSha256(String filePath) async {
-  final file = File(filePath);
-  if (!await file.exists()) {
-    throw BuildException('File not found: $filePath');
-  }
-  final hash = await sha256.bind(file.openRead()).first;
-  return hash.toString();
 }
 
 void ensureDir(String dirPath) {
