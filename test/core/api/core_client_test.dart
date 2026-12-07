@@ -227,6 +227,7 @@ void main() {
       final result = waiting.call<void>(
         'engine.state',
         decode: (_) {},
+        timeout: const Duration(seconds: 1),
         abort: abort.future,
       );
       final failed = expectLater(result, throwsA(isA<CoreMethodException>()));
