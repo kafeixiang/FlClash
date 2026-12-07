@@ -100,6 +100,7 @@ mod tests {
         assert!(!result);
         assert_eq!(ran, ["a", "b", "c"]);
         assert!(!run_each([], |_| panic!("nothing to run")));
+        assert!(run_each([ProxyCommand::new("a", ["1"])], |_| true));
     }
 
     #[test]

@@ -193,6 +193,19 @@ void main() {
       },
     );
 
+    test(
+      'a stop whose required commands all succeed reports nothing',
+      () async {
+        final fake = runner({'a': 0});
+        final failure = await runEveryProxyCommand([
+          command('b', const [], true),
+          command('a'),
+        ], fake.run);
+        expect(failure, isNull);
+        expect(fake.ran, ['b', 'a']);
+      },
+    );
+
     test('a stop with nothing to run fails', () async {
       final fake = runner({});
       expect(await runEveryProxyCommand(null, fake.run), isNotNull);

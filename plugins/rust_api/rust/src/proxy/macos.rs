@@ -29,8 +29,7 @@ fn stop_services(services: &[String], mut run: impl FnMut(&ProxyCommand) -> bool
     })
 }
 
-/// A service that refuses leaves the others to be set all the same, so none
-/// stays pointed at a listener this app no longer has.
+/// A service that refuses does not keep the others from being set.
 fn each_service(services: &[String], mut apply: impl FnMut(&str) -> bool) -> bool {
     let mut all = true;
     for service in services {
@@ -166,6 +165,7 @@ mod tests {
             .flat_map(|service| stop_commands(service))
             .collect();
         assert_eq!(ran, flags(every));
+        assert!(stop_services(&services(), |_| true));
     }
 
     #[test]
