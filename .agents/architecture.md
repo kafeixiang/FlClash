@@ -1878,8 +1878,8 @@ What the hook protocol forces:
   run, so nothing in the hook branches on debug versus release. It cannot tell `flutter test` from a build either; the
   `build_assets: false` user-define in the root `pubspec.yaml` is the one switch (see `.agents/commands.md`), and
   `tool/package.dart` refuses to package while it is set.
-- The hook declares the files it read but the *directory* it wrote: `hooks_runner` hashes a file by content and a
-  directory by child names, so `libclash/macos/` catches a deleted set without MD5-ing a 55 MB Core on every
+- The hook declares the files it read but the *directory* it published: `hooks_runner` hashes a file by content and a
+  directory by child names, so the set directory catches a removed member without MD5-ing a 55 MB Core on every
   build. A rebuild touches those directories after the runner's cutoff, so the next build runs the hook once more and
   Cargo answers it; that extra run is expected. It also declares every directory dist lists as read, so a source file
   added to one, such as a new `.go` file in a vendored package, reruns the hook.
@@ -1887,15 +1887,20 @@ What the hook protocol forces:
   `.dart_tool/setup_build_cache/hook.log` (rotated at 512 KB), one `===` header per invocation.
 
 Platform projects copy the artifacts out of `libclash/`; application code must not import `plugins/setup`. The hook
-publishes each target's artifacts as one set: a directory under `libclash/<target>/` named by the files' content, written
-in full and never written again, then a one-line `current` naming it, renamed over the old one. CMake's `install(CODE)`
-and Xcode's `Stage Core` read `current` once and copy everything in that set, so an interrupted publish or a failed
-Helper build leaves the last whole set installed, and a build running beside a publish copies one set or fails on a set
-removed under it. The rename is `MoveFileExW` with `MOVEFILE_REPLACE_EXISTING` on Windows, which fails while an install
-holds `current` open; the hook then fails and the build is rerun. After publishing, the hook removes every other entry
-in the target's directory, leaving one that Windows keeps open for the next publish. The file names are fixed:
-`FlClashCore` (`coreFileName` in `lib/common/release_asset.dart`) and `FlClashHelperService` (`appHelperService`),
-which `artifact_set.dart` repeats and `test/core/desktop/helper_service_key_test.dart` ties together. Every
+publishes each target's artifacts as one set: a directory under `libclash/<target>/` named by the files' content and
+modes, written in full under `.partial/` and renamed into place, then a one-line `current` naming it, renamed over the
+old one. The set's `manifest.json` lists its members; CMake's `install(CODE)` (CMake 3.19 or later, for
+`string(JSON)`; it says so and stops on an older one) and Xcode's `Stage Core` read `current` once and copy exactly
+those members, failing on a missing one and leaving anything else in the directory behind. An interrupted publish or a
+failed Helper build therefore leaves the last whole set installed. The rename is `MoveFileExW` with
+`MOVEFILE_REPLACE_EXISTING` on Windows, which fails while an install holds `current` open; the hook then fails and the
+build is rerun. The hook never changes or removes a published set, since nothing knows when the last install reading
+it is done: it reuses a set whose members still have their bytes and permissions, as Concord's dist reuses its own
+output, and fails naming the directory to delete when they do not. Old sets stay until someone deletes
+`libclash/<target>/` (`.agents/commands.md`). The file names are fixed: `FlClashCore` (`coreFileName` in
+`lib/common/release_asset.dart`) and `FlClashHelperService` (`appHelperService`), which `artifact_set.dart` repeats;
+`test/core/desktop/helper_service_key_test.dart` checks them, the layout root, `current` and `manifest.json` against
+the fields CMake, Xcode and the installer actually use. Every
 desktop platform also gets Concord's Tailscale library (`libconcord_tsnet.dylib`, `libconcord_tsnet.so`,
 `concord_tsnet.dll`). dist builds it through the Core's build script, the Core compiles in its SHA-256 and loads it only
 when the bytes match, and `dist.json` names both files, their hashes and every file and directory the build read;
@@ -1905,14 +1910,15 @@ packaging checks the bundled Core still names the bundled library's hash:
   one `cargoCore` task, builds `libcore_jni.so` against it, and syncs exactly the three named files of this run's ABIs
   into its output, so an ABI left out of a later build leaves nothing behind. The library is unpinned there: the APK
   signature and the app-private library directory protect it.
-- macOS: a standalone `FlClashCore` and the library, both in `Contents/MacOS`, from the set `libclash/macos/current` names. dist signs the
+- macOS: a standalone `FlClashCore` and the library, both in `Contents/MacOS`, from the set `libclash/macos/current`
+  names; its `manifest.json` lists the two and stays out of the bundle. dist signs the
   library ad hoc before the Core hashes it, and `Copy Core` copies it without re-signing, so the bytes the Core pins are the ones it loads
   when TUN mode makes it setuid root. `Release.xcconfig` pins release and profile `ARCHS` to the host because
   flutter_tools otherwise builds a universal binary and every artifact ships one slice; the hook skips a non-host slice
   for the same reason. The `Stage Core` phase copies the set after the hook may have published a new one and fails when
   none is published or a file lacks a slice for `ARCHS`, so a skipped hook cannot stage a stale Core silently.
 - Linux and Windows: `FlClashCore`, the library, the Rust `FlClashHelperService`, and a `manifest.json` holding
-  `coreSha256`, in one set under `libclash/<Flutter target platform>/` (`libclash/windows-arm64/`), which CMake reads as
+  `coreSha256` and listing all four, in one set under `libclash/<Flutter target platform>/` (`libclash/windows-arm64/`), which CMake reads as
   `libclash/${FLUTTER_TARGET_PLATFORM}`, so building one architecture never rewrites another's artifacts and a skipped
   hook still finds its own; the Core builds before the Helper because the Helper embeds its hash, and the set is
   published only after both. The Windows bundle places `manifest.json` beside the executable. A Helper running from a Debug build keeps its exe open and the install
@@ -1926,7 +1932,7 @@ Go when any file Go reads changes, a local `replace` target included. The hook r
 target's lock in `.dart_tool/setup_build_cache/v1/`:
 
 - dist publishes into `.dart_tool/setup_build_cache/dist/<target>/`. The set's name hashes each file's SHA-256 and
-  executable bit, so an unchanged build finds `current` already naming it and writes nothing.
+  permissions, so an unchanged build finds `current` already naming it and writes nothing.
 - A failed dist leaves no `dist.json`; the hook fails and the published set stays as it was.
 - On Windows and Linux the Helper keeps a fingerprint cache under the same directory. Its fingerprints cover its Rust
   sources and manifests, Cargo/Rust toolchains and flags, and the expected Core SHA256. A hit requires the fingerprint

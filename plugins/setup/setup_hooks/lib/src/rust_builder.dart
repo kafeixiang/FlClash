@@ -19,7 +19,6 @@ class RustBuilder {
     required this.rootDir,
     required this.config,
     required this.cache,
-    required this.notice,
     this.harnessInputs = const [],
     this.cargo = runCommandStream,
     Map<String, String>? environment,
@@ -28,7 +27,6 @@ class RustBuilder {
   final String rootDir;
   final BuildConfig config;
   final BuildCache cache;
-  final BuildNotice notice;
   final List<String> harnessInputs;
   final StreamedCommand cargo;
   final Map<String, String> _environment;
@@ -75,7 +73,6 @@ class RustBuilder {
         env: env,
       ),
       primaryOutput: srcPath,
-      notice: notice,
       build: () async {
         _log.info('Building Rust helper: $target');
 

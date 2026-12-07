@@ -5,6 +5,8 @@ import 'package:fl_clash/common/release_asset.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yaml/yaml.dart';
 
+import '../../../tool/src/package/tsnet_pin.dart';
+
 YamlMap _yaml(String path) =>
     loadYaml(File(path).readAsStringSync()) as YamlMap;
 
@@ -28,34 +30,105 @@ void main() {
     );
   });
 
-  test('every delivery step names the executables the app starts', () {
-    const exe = '$appHelperService.exe';
-    expect(
-      File(
-        'plugins/setup/setup_hooks/lib/src/artifact_set.dart',
-      ).readAsStringSync(),
-      allOf(
-        contains("const coreName = '$coreFileName';"),
-        contains("const helperName = '$appHelperService';"),
-      ),
-    );
-    // Each fragment ends where the name does, so a longer file name fails too.
-    for (final MapEntry(key: path, value: arguments) in const {
-      'windows/CMakeLists.txt': [
-        'set(helper_src \\"\\\${core_set_dir}/$exe\\")',
-        'set(helper_dst \\"\${INSTALL_BUNDLE_LIB_DIR}/$exe\\")',
-        'Get-Process -Name $appHelperService -ErrorAction',
-      ],
-      'windows/packaging/exe/inno_setup.iss': [
-        '-Name FlClash,$coreFileName,$appHelperService -ErrorAction',
-        "ExpandConstant('{app}\\\\$exe')",
-      ],
-    }.entries) {
-      final script = File(path).readAsStringSync();
-      for (final argument in arguments) {
-        expect(script, contains(argument), reason: path);
+  group('every delivery step reads the names the hook publishes', () {
+    final hook = {
+      for (final match
+          in RegExp(r"^const (\w+) = '([^']*)';$", multiLine: true).allMatches(
+            File(
+              'plugins/setup/setup_hooks/lib/src/artifact_set.dart',
+            ).readAsStringSync(),
+          ))
+        match[1]!: match[2]!,
+    };
+    final root = hook['artifactsDir']!;
+    final current = hook['currentName']!;
+    final manifest = hook['manifestName']!;
+
+    test('the hook publishes the names the app starts', () {
+      expect(hook['coreName'], coreFileName);
+      expect(hook['helperName'], appHelperService);
+      expect(manifest, coreManifestName);
+    });
+
+    test('the CMake installs read the set the hook publishes', () {
+      const exe = '$appHelperService.exe';
+      // Each fragment ends where the name does, so a longer name fails too.
+      for (final MapEntry(key: path, value: fragments) in {
+        'windows/CMakeLists.txt': [
+          '/../$root/\${FLUTTER_TARGET_PLATFORM}")',
+          '\${CORE_ARTIFACTS_DIR}/$current\\"',
+          'set(core_manifest_file \\"\\\${core_set_dir}/$manifest\\")',
+          'set(helper_src \\"\\\${core_set_dir}/$exe\\")',
+          'set(helper_dst \\"\${INSTALL_BUNDLE_LIB_DIR}/$exe\\")',
+          'Get-Process -Name $appHelperService -ErrorAction',
+        ],
+        'linux/CMakeLists.txt': [
+          '/../$root/\${FLUTTER_TARGET_PLATFORM}")',
+          '\${CORE_ARTIFACTS_DIR}/$current\\"',
+          'set(core_manifest_file \\"\\\${core_set_dir}/$manifest\\")',
+        ],
+        'windows/packaging/exe/inno_setup.iss': [
+          '-Name FlClash,$coreFileName,$appHelperService -ErrorAction',
+          "ExpandConstant('{app}\\\\$exe')",
+        ],
+      }.entries) {
+        final script = File(path).readAsStringSync();
+        for (final fragment in fragments) {
+          expect(script, contains(fragment), reason: path);
+        }
       }
-    }
+    });
+
+    test('Xcode stages the set the hook publishes and copies what it '
+        'staged', () {
+      final project = File(
+        'macos/Runner.xcodeproj/project.pbxproj',
+      ).readAsStringSync();
+      String phase(String name) => RegExp(
+        '/\\* $name \\*/ = \\{\\n(.*?)\\n\\t\\t\\};',
+        dotAll: true,
+      ).firstMatch(project)![1]!;
+      String field(String id, String key) => RegExp(
+        '\\t$id /\\* [^*]* \\*/ = \\{[^\\n]*?$key = ([^;\\s]+)',
+      ).firstMatch(project)![1]!;
+
+      final copied = [
+        for (final build in RegExp(
+          r'([0-9A-F]{24}) /\*',
+        ).allMatches(phase('Copy Core')))
+          field(field(build[1]!, 'fileRef'), 'path'),
+      ];
+      final stage = phase('Stage Core');
+      final staged = [
+        for (final output in RegExp(
+          r'"\$\(BUILT_PRODUCTS_DIR\)/([^"]+)"',
+        ).allMatches(stage))
+          output[1]!,
+      ];
+
+      expect(copied, [coreFileName, tsnetLibraries[ReleaseOs.macos]]);
+      expect(staged, copied);
+      expect(
+        stage,
+        allOf(
+          contains(
+            r'artifacts=\"$SRCROOT/../'
+            '$root/macos'
+            r'\"',
+          ),
+          contains(
+            r'\"$artifacts/'
+            '$current'
+            r'\"',
+          ),
+          contains(
+            r'manifest=\"$set_dir/'
+            '$manifest'
+            r'\"',
+          ),
+        ),
+      );
+    });
   });
 
   test('uninstalling a Linux package removes the unit the app installs', () {

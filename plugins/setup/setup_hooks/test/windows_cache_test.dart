@@ -30,7 +30,6 @@ void main() {
     key: 'windows-x64-helper-release',
     fingerprint: () async => Fingerprint('$sourceFingerprint:$coreSha256'),
     primaryOutput: helperOutput.path,
-    notice: BuildNotice(),
     build: () async {
       helperBuilds++;
       helperOutput.writeAsStringSync('helper-$sourceFingerprint-$coreSha256');

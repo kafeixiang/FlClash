@@ -22,7 +22,7 @@ class Dist {
   final DistManifest manifest;
 
   String get core => p.join(out, manifest.core.file);
-  String get library => p.join(out, manifest.library.file);
+  String get library => p.join(out, manifest.library);
 }
 
 String _cacheDir(String rootDir) =>
@@ -98,8 +98,6 @@ String writeInfoPlist(String rootDir, String bundleId) {
   return file.path;
 }
 
-typedef DistFile = ({String file, String sha256});
-
 class DistManifest {
   const DistManifest({
     required this.core,
@@ -108,8 +106,8 @@ class DistManifest {
     required this.directories,
   });
 
-  final DistFile core;
-  final DistFile library;
+  final ({String file, String sha256}) core;
+  final String library;
   final List<String> files;
   final List<String> directories;
 
@@ -123,10 +121,7 @@ class DistManifest {
     if (json case {
       'schema': 1,
       'core': {'file': final String coreFile, 'sha256': final String coreSha},
-      'tsnet': {
-        'file': final String libraryFile,
-        'sha256': final String librarySha,
-      },
+      'tsnet': {'file': final String library},
       'inputs': {
         'files': final List<Object?> files,
         'directories': final List<Object?> directories,
@@ -134,7 +129,7 @@ class DistManifest {
     } when [...files, ...directories].every((name) => name is String)) {
       return DistManifest(
         core: (file: coreFile, sha256: coreSha),
-        library: (file: libraryFile, sha256: librarySha),
+        library: library,
         files: files.cast<String>(),
         directories: directories.cast<String>(),
       );

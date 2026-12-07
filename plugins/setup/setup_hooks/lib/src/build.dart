@@ -10,7 +10,6 @@ import 'fingerprint.dart';
 import 'options.dart';
 import 'rust_builder.dart';
 import 'target.dart';
-import 'util.dart';
 
 final _log = Logger('setup_hooks');
 
@@ -40,8 +39,8 @@ class BuildReport {
   /// the hook.
   final List<String> inputDirectories;
 
-  /// Holds the published set; a directory dependency hashes child names, so
-  /// a deleted set reruns the hook without rereading the Core.
+  /// The published set; a directory dependency hashes child names, so a
+  /// member removed from it reruns the hook.
   final String outputDirectory;
 }
 
@@ -71,32 +70,31 @@ Future<BuildReport> buildPlatform(BuildRequest request) async {
     final ext = target.executableExtension;
     final files = {
       '$coreName$ext': dist.core,
-      dist.manifest.library.file: dist.library,
+      dist.manifest.library: dist.library,
     };
 
-    if (target.hasHelper) {
-      final coreSha256 = dist.manifest.core.sha256;
+    final coreSha256 = target.hasHelper ? dist.manifest.core.sha256 : null;
+    if (coreSha256 != null) {
       final helper = await RustBuilder(
         rootDir: rootDir,
         config: config,
         cache: cache,
-        notice: BuildNotice(),
         harnessInputs: harnessInputs,
       ).build(target, coreSha256);
-      final manifest = p.join(cache.cacheDir, target.key, coreManifestName);
-      writeCoreManifest(path: manifest, coreSha256: coreSha256);
       files['$helperName$ext'] = helper.path;
-      files[coreManifestName] = manifest;
       inputs.addAll(helper.inputs);
     }
 
-    final outputDirectory = p.join(rootDir, artifactsDir, target.key);
-    final set = await publishSet(outputDirectory, files);
+    final set = await publishSet(
+      p.join(rootDir, artifactsDir, target.key),
+      files,
+      coreSha256: coreSha256,
+    );
     _log.info('Done in ${stopwatch.elapsed}: $set');
     return BuildReport(
       inputs: inputs.toList()..sort(),
       inputDirectories: dist.manifest.directories.toList()..sort(),
-      outputDirectory: outputDirectory,
+      outputDirectory: set,
     );
   });
 }

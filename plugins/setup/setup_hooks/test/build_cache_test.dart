@@ -7,7 +7,6 @@ import 'package:test/test.dart';
 void main() {
   late Directory temporaryDirectory;
   late BuildCache cache;
-  late BuildNotice notice;
   late File output;
   late int buildCount;
 
@@ -16,7 +15,6 @@ void main() {
       'setup_build_cache_test_',
     );
     cache = BuildCache(rootDir: temporaryDirectory.path);
-    notice = BuildNotice();
     output = File('${temporaryDirectory.path}/output/core');
     buildCount = 0;
   });
@@ -33,7 +31,6 @@ void main() {
       key: 'macos-arm64-core',
       fingerprint: () async => Fingerprint(fingerprint),
       primaryOutput: output.path,
-      notice: notice,
       build: () async {
         buildCount++;
         if (delay > Duration.zero) await Future<void>.delayed(delay);
@@ -74,7 +71,6 @@ void main() {
       key: 'macos-arm64-core',
       fingerprint: () async => const Fingerprint('fingerprint-a'),
       primaryOutput: output.path,
-      notice: notice,
       build: () async {
         buildCount++;
         throw StateError('build failed');

@@ -11,16 +11,17 @@ import 'macos.dart';
 import 'steps.dart';
 import 'windows.dart';
 
+const tsnetLibraries = {
+  ReleaseOs.linux: 'libconcord_tsnet.so',
+  ReleaseOs.windows: 'concord_tsnet.dll',
+  ReleaseOs.macos: 'libconcord_tsnet.dylib',
+};
+
 Task? verifyTsnetPin(PackageContext context) {
-  final spec = switch (context.os) {
-    ReleaseOs.linux => (library: 'libconcord_tsnet.so', extension: ''),
-    ReleaseOs.windows => (library: 'concord_tsnet.dll', extension: '.exe'),
-    ReleaseOs.macos => (library: 'libconcord_tsnet.dylib', extension: ''),
-    ReleaseOs.android => null,
-  };
-  if (spec == null) return null;
-  final core = '$coreFileName${spec.extension}';
-  return Task('check that $core pins the ${spec.library} beside it', () async {
+  final library = tsnetLibraries[context.os];
+  if (library == null) return null;
+  final core = '$coreFileName${context.os == ReleaseOs.windows ? '.exe' : ''}';
+  return Task('check that $core pins the $library beside it', () async {
     final bundle = switch (context.os) {
       ReleaseOs.windows => windowsBundlePath(context),
       ReleaseOs.macos => p.join(macosAppPath(context), 'Contents', 'MacOS'),
@@ -31,11 +32,11 @@ Task? verifyTsnetPin(PackageContext context) {
     };
     final hash = unpinnedHash(
       core: File(p.join(bundle, core)).readAsBytesSync(),
-      library: File(p.join(bundle, spec.library)).readAsBytesSync(),
+      library: File(p.join(bundle, library)).readAsBytesSync(),
     );
     if (hash != null) {
       throw PackageError(
-        '$core in $bundle does not pin ${spec.library} (sha256 $hash); '
+        '$core in $bundle does not pin $library (sha256 $hash); '
         'the library was rebuilt or re-signed after the Core',
       );
     }

@@ -10,12 +10,6 @@ import 'fingerprint.dart';
 
 final _log = Logger('build_cache');
 
-class BuildNotice {
-  void show({required String key, required String reason}) {
-    _log.warning('Rebuilding $key: $reason');
-  }
-}
-
 class BuildCache {
   BuildCache({required String rootDir})
     : rootDir = p.normalize(p.absolute(rootDir)),
@@ -66,7 +60,6 @@ class BuildCache {
     required Future<Fingerprint> Function() fingerprint,
     required String primaryOutput,
     required Future<void> Function() build,
-    required BuildNotice notice,
   }) async {
     Directory(cacheDir).createSync(recursive: true);
     final currentFingerprint = await fingerprint();
@@ -81,7 +74,7 @@ class BuildCache {
       return currentFingerprint.inputs;
     }
 
-    notice.show(key: key, reason: missReason);
+    _log.warning('Rebuilding $key: $missReason');
     await build();
     _writeRecord(
       recordFile: recordFile,

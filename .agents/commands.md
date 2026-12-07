@@ -38,8 +38,10 @@ or Flutter's target platform such as `linux-x64` or `windows-arm64`; `libclash/<
 platform build copies. Android's Core is `libconcord.so` with the JNI glue `libcore_jni.so`,
 which the `:core` Gradle module builds with its `cargoCore` task (dist per ABI, then the glue) before anything compiles
 against it; that needs `cargo` and `go` on `PATH` and the NDK from AGP. Flutter reruns the hook only when a file or
-directory the last dist read, the Helper, or `setup_hooks` changes, and Cargo then decides what to rebuild. Deleting
-`libclash/<target>/` makes the next build run the hook and publish the set again.
+directory the last dist read, the Helper, `setup_hooks` or the published set changes, and Cargo then decides what to
+rebuild. A build never removes a set, so every Core you build stays under `libclash/<target>/`, 45 to 60 MB a set;
+`flutter clean` leaves `libclash/` alone. Delete `libclash/<target>/` while no build runs to free the
+space or to clear a set the hook reports as changed; the next build publishes again.
 
 Flutter hides the hook's output on success, so to see why the Core was or was
 not rebuilt read `.dart_tool/setup_build_cache/hook.log`; each invocation starts
