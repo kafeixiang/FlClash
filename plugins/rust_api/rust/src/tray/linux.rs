@@ -156,8 +156,8 @@ impl ksni::Tray for Item {
         icon_parts(&self.content.image.path).1
     }
 
-    // Hosts that look the name up in the system theme alone, such as
-    // Cinnamon's xapp-sn-watcher, fall back to the pixmap.
+    // Hosts fall back to the pixmap when the name lookup fails, as Cinnamon's
+    // xapp-sn-watcher does.
     fn icon_pixmap(&self) -> Vec<Icon> {
         self.pixmap.clone()
     }
