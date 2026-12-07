@@ -170,6 +170,9 @@ class Service {
         '';
   }
 
+  Future<void> collectUsage() =>
+      methodChannel.invokeMethod<void>('collectUsage');
+
   Future<SpooledUsage?> headUsage() async {
     final head = await methodChannel.invokeMapMethod<String, String>(
       'headUsage',

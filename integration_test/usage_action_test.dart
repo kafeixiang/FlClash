@@ -46,12 +46,19 @@ class _Spool {
   String? dropFailure;
   var headFailure = false;
   Completer<void>? headGate;
+  Completer<void>? collectGate;
+  var collectFailure = false;
   void Function(String file)? onDrop;
 
   Future<Object?> handle(MethodCall call) async {
     calls.add(call.method);
     events.add(call.method);
     switch (call.method) {
+      case 'collectUsage':
+        await collectGate?.future;
+        if (collectFailure) {
+          throw PlatformException(code: 'USAGE_SPOOL');
+        }
       case 'headUsage':
         await headGate?.future;
         if (headFailure) {
@@ -171,67 +178,77 @@ void main() {
     await usageDatabase.close();
   });
 
-  test('what the service kept is stored before the Core\'s batch is, which '
-      'the Core is asked for first', () async {
-    spool.kept = [_kept('a.json', _batch(3, up: 4))];
-    waiting = [_batch(7, up: 5)];
-
-    await action().collect();
-
-    expect(await stored(), 9);
-    expect(events, ['headUsage', 'take', 'dropUsage', 'headUsage', 'ack']);
-  });
-
   for (final (name, run) in <(String, Future<void> Function())>[
     ('collect', () => action().collect()),
     ('collectLast', () => action().collectLast()),
     ('end', () => action().end()),
+    ('stop', () => action().stop()),
   ]) {
-    test('$name starts a Core counting before it imports what the service '
-        'kept, so what comes meanwhile is counted', () async {
-      var recording = false;
-      when(() => mocks.api.takeUsage()).thenAnswer((_) async {
-        recording = true;
-        return waiting.isEmpty ? const UsageBatch() : waiting.first;
-      });
-      spool.kept = [
-        _kept('a.json', _batch(3, up: 1)),
-        _kept('b.json', _batch(4, up: 2)),
-      ];
-      spool.onDrop = (file) {
-        if (file == 'a.json' && recording) {
-          waiting = [_batch(8, up: 16)];
-        }
-      };
+    test(
+      '$name leaves the Core to the service and stores what it kept',
+      () async {
+        spool.kept = [_kept('a.json', _batch(3, up: 4))];
+        waiting = [_batch(7, up: 5)];
 
-      await run();
+        await run();
 
-      await action().collect();
-
-      expect(spool.dropped, ['a.json', 'b.json']);
-      expect(await stored(), 19);
-    });
+        expect(await stored(), 4);
+        verifyNever(() => mocks.api.takeUsage());
+        verifyNever(() => mocks.api.ackUsage(any()));
+        verifyNever(() => mocks.api.stopUsage());
+      },
+    );
   }
 
-  test('a Core batch waits for the kept ones, and comes again if they '
-      'fail', () async {
-    spool.kept = [
-      _kept('a.json', _batch(3, up: 1)),
-      _kept('b.json', _batch(4)),
-    ];
-    spool.dropFailure = 'a.json';
-    waiting = [_batch(7, up: 5)];
+  test('the service\'s step is answered before the head is read', () async {
+    spool.collectGate = Completer<void>();
+    final step = action().collect();
+    await pumpEventQueue();
+    expect(spool.calls, ['collectUsage']);
+
+    spool.kept = [_kept('a.json', _batch(3, up: 4))];
+    spool.collectGate!.complete();
+    await step;
+
+    expect(spool.calls, [
+      'collectUsage',
+      'headUsage',
+      'dropUsage',
+      'headUsage',
+    ]);
+    expect(await stored(), 4);
+  });
+
+  test('the last collection asks the service for no step', () async {
+    spool.kept = [_kept('a.json', _batch(3, up: 4))];
+
+    await action().collectLast();
+
+    expect(await stored(), 4);
+    expect(spool.calls, isNot(contains('collectUsage')));
+  });
+
+  test('a step the service failed still stores what it kept', () async {
+    spool.collectFailure = true;
+    spool.kept = [_kept('a.json', _batch(3, up: 4))];
 
     await action().collect();
 
-    expect(await stored(), 1);
-    verify(() => mocks.api.takeUsage()).called(1);
-    verifyNever(() => mocks.api.ackUsage(any()));
-    spool.dropFailure = null;
+    expect(await stored(), 4);
+    expect(spool.dropped, ['a.json']);
+  });
+
+  test('the switch is the service\'s to read, and the kept ones are stored '
+      'with it off', () async {
+    container.read(appSettingProvider.notifier).value = container
+        .read(appSettingProvider)
+        .copyWith(trafficStatistics: false);
+    spool.kept = [_kept('a.json', _batch(3, up: 4))];
+
     await action().collect();
 
-    expect(await stored(), 7);
-    expect(spool.dropped, ['a.json', 'b.json']);
+    expect(await stored(), 4);
+    expect(spool.calls.first, 'collectUsage');
   });
 
   test('kept batches are stored oldest first, each dropped before the next '
@@ -314,18 +331,6 @@ void main() {
     expect(spool.dropped, ['a.json']);
   });
 
-  test(
-    'a batch that cannot be read from the service holds the Core back',
-    () async {
-      spool.headFailure = true;
-      waiting = [_batch(7)];
-
-      await action().collect();
-
-      verifyNever(() => mocks.api.takeUsage());
-    },
-  );
-
   test('a kept batch nobody can read is dropped', () async {
     spool.kept = [
       (file: 'a.json', batch: 'not json'),
@@ -358,62 +363,6 @@ void main() {
     await action().collect();
 
     expect(await stored(), 700);
-  });
-
-  test(
-    'the switch off keeps the Core from being asked, not the kept ones',
-    () async {
-      container.read(appSettingProvider.notifier).value = container
-          .read(appSettingProvider)
-          .copyWith(trafficStatistics: false);
-      spool.kept = [_kept('a.json', _batch(3, up: 4))];
-      waiting = [_batch(7, up: 5)];
-
-      await action().collect();
-      await action().collectLast();
-
-      expect(await stored(), 4);
-      verifyNever(() => mocks.api.takeUsage());
-    },
-  );
-
-  test('the switch is read after the kept batches are asked for, so a close '
-      'made meanwhile keeps the Core untouched', () async {
-    waiting = [_batch(7, up: 5)];
-
-    final step = action().collect();
-    scheduleMicrotask(
-      () => container
-          .read(appSettingProvider.notifier)
-          .update((state) => state.copyWith(trafficStatistics: false)),
-    );
-    await step;
-
-    verifyNever(() => mocks.api.takeUsage());
-    verifyNever(() => mocks.api.ackUsage(any()));
-    expect(await stored(), 0);
-  });
-
-  test('a collection waiting for the service head does not take past a close '
-      'accepted and undone meanwhile', () async {
-    waiting = [_batch(7, up: 5)];
-    when(() => mocks.api.readySession).thenReturn(null);
-    spool.headGate = Completer<void>();
-
-    final step = action().collect();
-    await pumpEventQueue();
-    final end = action().end();
-    container
-        .read(appSettingProvider.notifier)
-        .update((state) => state.copyWith(trafficStatistics: false));
-    container
-        .read(appSettingProvider.notifier)
-        .update((state) => state.copyWith(trafficStatistics: true));
-    spool.headGate!.complete();
-    await step;
-    await end;
-
-    verifyInOrder([() => mocks.api.stopUsage(), () => mocks.api.takeUsage()]);
   });
 
   test('two batches stored, the second not yet dropped, count once after a '

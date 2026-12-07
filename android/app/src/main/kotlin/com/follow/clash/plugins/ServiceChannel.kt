@@ -39,6 +39,10 @@ internal class ServiceChannel(
             "start" -> run(call, result, machine::requestStart)
             "restart" -> run(call, result, machine::requestRestart)
             "stop" -> stop(call, result)
+            "collectUsage" -> usageCall(result) {
+                UsageCollector.spool.collect()
+                null
+            }
             "headUsage" -> usageCall(result) {
                 UsageCollector.spool.head()?.let { mapOf("file" to it.file, "batch" to it.batch) }
             }

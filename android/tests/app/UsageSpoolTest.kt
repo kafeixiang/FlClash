@@ -75,11 +75,11 @@ class UsageSpoolTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    private var attached = false
+    private var enabled = true
     private val dir get() = File(folder.root, "spool")
 
     private fun spool(source: UsageSource, dir: File = this.dir) =
-        UsageSpool(dir, source, attached = { attached })
+        UsageSpool(dir, source, enabled = { enabled })
 
     private fun UsageSpool.batches(): List<String> = generateSequence { head()?.also { discard(it.file) } }
         .map { it.batch }
@@ -108,46 +108,91 @@ class UsageSpoolTest {
     }
 
     @Test
-    fun `nothing is taken while an engine is attached`() {
+    fun `nothing is taken while the switch is off and no recording is open`() {
         val source = FakeSource(7)
         val spool = spool(source)
-        attached = true
+        enabled = false
 
         spool.collect()
+        spool.collect(ending = true)
 
         assertEquals(0, source.takes)
-        attached = false
-        spool.collect()
-        assertEquals(listOf(7L), source.acked)
+        assertEquals(0, source.stops)
     }
 
     @Test
-    fun `a step running as the engine attaches ends before the head is answered`() {
-        val source = FakeSource(7)
+    fun `a run that ends takes twice, since the first may only answer a batch left over`() {
+        val source = FakeSource(7, 8)
+        val spool = spool(source)
+
+        spool.collect(ending = true)
+
+        assertEquals(listOf(batch(7), batch(8)), spool.batches())
+        assertEquals(0, source.stops)
+    }
+
+    @Test
+    fun `a recording the switch closed gives its last two and is stopped once`() {
+        val source = FakeSource()
+        val spool = spool(source)
+        spool.collect()
+        source.traffic(7)
+        source.traffic(8)
+        enabled = false
+
+        spool.collect()
+        spool.collect()
+
+        assertEquals(listOf(7L, 8L), source.acked)
+        assertEquals(1, source.stops)
+        assertFalse(source.recording)
+        assertEquals(3, source.takes)
+    }
+
+    @Test
+    fun `a recording whose last takes fail is stopped all the same`() {
+        val source = FakeSource()
+        val spool = spool(source)
+        spool.collect()
+        source.onTake = { throw CoreCallException("unavailable", "the core did not answer") }
+        enabled = false
+
+        assertThrows(CoreCallException::class.java) { spool.collect() }
+
+        assertEquals(1, source.stops)
+        source.onTake = {}
+        spool.collect()
+        assertEquals(1, source.stops)
+    }
+
+    @Test
+    fun `a step asked for during the timer's waits for it and is read only after both`() {
+        val source = FakeSource(7, 8)
         val spool = spool(source)
         val taking = CountDownLatch(1)
         val release = CountDownLatch(1)
         source.onTake = {
+            source.onTake = {}
             taking.countDown()
             check(release.await(10, TimeUnit.SECONDS))
         }
-        val step = Thread { spool.collect() }.apply { start() }
+        val timer = Thread { spool.collect() }.apply { start() }
         assertTrue(taking.await(10, TimeUnit.SECONDS))
 
-        attached = true
-        val answered = AtomicReference<SpooledUsage?>()
-        val head = Thread { answered.set(spool.head()) }.apply { start() }
-        head.join(200)
-        assertTrue("the head did not wait for the step", head.isAlive)
+        val asked = AtomicReference<List<String>>()
+        val page = Thread {
+            spool.collect()
+            asked.set(spool.batches())
+        }.apply { start() }
+        page.join(200)
+        assertTrue("the asked step did not wait for the timer's", page.isAlive)
+        assertEquals(1, source.takes)
         release.countDown()
-        step.join(10_000)
-        head.join(10_000)
+        timer.join(10_000)
+        page.join(10_000)
 
-        assertEquals(batch(7), answered.get()?.batch)
-        assertEquals(listOf(7L), source.acked)
-        source.takes = 0
-        spool.collect()
-        assertEquals(0, source.takes)
+        assertEquals(listOf(batch(7), batch(8)), asked.get())
+        assertEquals(listOf(7L, 8L), source.acked)
     }
 
     @Test
@@ -307,7 +352,7 @@ class UsageSpoolTest {
                 override fun stop() = client.callIfRunning("usage.stop")
             }
             return try {
-                UsageSpool(dir, stopping, attached = { false }).clear()
+                UsageSpool(dir, stopping, enabled = { true }).clear()
                 !dir.exists()
             } catch (error: CoreCallException) {
                 assertEquals("unavailable", error.kind)
@@ -330,7 +375,7 @@ class UsageSpoolTest {
             override fun stop() = throw CoreCallException("unavailable", "the core did not greet: timed out")
         }
 
-        assertThrows(CoreCallException::class.java) { UsageSpool(dir, failing, attached = { false }).clear() }
+        assertThrows(CoreCallException::class.java) { UsageSpool(dir, failing, enabled = { true }).clear() }
 
         assertEquals(batch(7), spool.head()?.batch)
     }
@@ -342,13 +387,13 @@ class UsageCollectorTest {
     val folder = TemporaryFolder()
 
     private val state = MutableStateFlow(RunState.STOPPED)
-    private var enabled = true
+    private val enabled = MutableStateFlow(true)
     private val source = FakeSource()
 
     private fun collector() = UsageCollector(
-        spool = UsageSpool(File(folder.root, "spool"), source, attached = { false }),
+        spool = UsageSpool(File(folder.root, "spool"), source, enabled = { enabled.value }),
         runState = state,
-        enabled = { enabled },
+        enabled = enabled,
         log = {},
     )
 
@@ -383,7 +428,7 @@ class UsageCollectorTest {
 
     @Test
     fun `it takes nothing while the switch is off`() = runTest {
-        enabled = false
+        enabled.value = false
         collector().start(backgroundScope)
 
         state.value = RunState.STARTED
@@ -392,6 +437,26 @@ class UsageCollectorTest {
         advanceTimeBy(MINUTE)
 
         assertEquals(0, source.takes)
+    }
+
+    @Test
+    fun `closing the switch ends the recording at once, with or without a run`() = runTest {
+        collector().start(backgroundScope)
+        state.value = RunState.STARTED
+        runCurrent()
+        state.value = RunState.STOPPED
+        runCurrent()
+        val taken = source.takes
+
+        enabled.value = false
+        runCurrent()
+
+        assertEquals(taken + 2, source.takes)
+        assertEquals(1, source.stops)
+        enabled.value = true
+        state.value = RunState.STARTED
+        runCurrent()
+        assertTrue(source.recording)
     }
 
     private companion object {

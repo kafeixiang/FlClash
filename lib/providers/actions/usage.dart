@@ -15,19 +15,29 @@ class UsageAction extends _$UsageAction {
 
   /// One answer holds only part of what the Core has, and a moving connection never empties it.
   Future<void> collect() {
+    final step = _serviceStep();
+    if (step != null) {
+      return step;
+    }
     final session = _readySession;
     return _enqueue(() => _collect(session: session));
   }
 
+  /// On Android an exit leaves the Core running and a run's end has the service take.
   Future<void> collectLast() {
-    final session = _readySession;
+    final spool = service;
+    final session = spool == null ? _readySession : null;
     return _enqueue(
-      () => _takeTwice(session),
+      () => spool != null ? _storeKept(spool) : _takeTwice(session),
     ).timeout(usageLastTimeout, onTimeout: () {});
   }
 
   /// With a session ready as the close is accepted, the two takes are for it and end with it.
   Future<void> end() {
+    final step = _serviceStep();
+    if (step != null) {
+      return step;
+    }
     final session = _readySession;
     if (session == null) {
       return stop();
@@ -48,6 +58,10 @@ class UsageAction extends _$UsageAction {
   }
 
   Future<void> stop() {
+    final step = _serviceStep();
+    if (step != null) {
+      return step;
+    }
     _stopOwed = true;
     return _enqueue(_deliverStop);
   }
@@ -82,22 +96,30 @@ class UsageAction extends _$UsageAction {
     });
   }
 
-  /// The head read waits out a native step begun before the engine attached, and the switch
-  /// is read after it, since it can close meanwhile. The take opens the Core's recording,
-  /// but its batch waits until the kept ones are stored: the database tells a batch from
-  /// the last stored one only.
   Future<void> _collect({int? session, bool closing = false}) async {
-    final first = await service?.headUsage();
     await _deliverStop();
     final api = ref.read(coreHandlerProvider).api;
-    final live =
-        (closing || ref.read(appSettingProvider).trafficStatistics) &&
-        (session == null || api.readySession == session);
-    final batch = live ? await api.takeUsage() : null;
-    await _storeKept(first);
-    if (batch != null && batch.id != 0) {
+    if (!(closing || ref.read(appSettingProvider).trafficStatistics) ||
+        (session != null && api.readySession != session)) {
+      return;
+    }
+    final batch = await api.takeUsage();
+    if (batch.id != 0) {
       await usageDatabase.ingest(batch.id, _samples(batch));
       await api.ackUsage(batch.id);
+    }
+  }
+
+  Future<void>? _serviceStep() {
+    final spool = service;
+    return spool == null ? null : _enqueue(() => _collectKept(spool));
+  }
+
+  Future<void> _collectKept(Service spool) async {
+    try {
+      await spool.collectUsage();
+    } finally {
+      await _storeKept(spool);
     }
   }
 
@@ -114,12 +136,12 @@ class UsageAction extends _$UsageAction {
     }
   }
 
-  Future<void> _storeKept(SpooledUsage? first) async {
-    final spool = service;
-    if (spool == null) {
-      return;
-    }
-    for (var kept = first; kept != null; kept = await spool.headUsage()) {
+  Future<void> _storeKept(Service spool) async {
+    for (
+      var kept = await spool.headUsage();
+      kept != null;
+      kept = await spool.headUsage()
+    ) {
       final batch = await _parse(kept);
       if (batch != null) {
         await usageDatabase.ingest(batch.id, batch.samples);

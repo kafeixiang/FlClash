@@ -94,8 +94,8 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
 
     val runState = mutableRunState.asStateFlow()
 
-    val trafficStatistics: Boolean
-        get() = sharedState.trafficStatistics
+    private val mutableTrafficStatistics = MutableStateFlow(false)
+    val trafficStatistics = mutableTrafficStatistics.asStateFlow()
 
     val isRunRequested: Boolean
         get() = arbiter.isRunningRequested
@@ -290,6 +290,7 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
     }
 
     private fun publishSharedState() {
+        mutableTrafficStatistics.value = sharedState.trafficStatistics
         host.updateNotificationParams(notificationParams(sharedState))
         host.updateMitm(sharedState.mitm)
     }

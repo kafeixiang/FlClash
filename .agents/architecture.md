@@ -1611,23 +1611,27 @@ Traffic statistics live apart in `usage.sqlite` (`lib/database/usage.dart`, its 
 carry it, since it names the apps and domains visited, and clearing app data deletes it. The Core counts in memory only,
 so `CoreManager` has `UsageAction` collect on connect, on return to the foreground and every minute, and a Core is
 collected once more before it is restarted or closed. Each collection takes one batch: a moving connection never leaves
-the Core with nothing to give. The switch decides every take: only `UsageAction` asks, in its queue, so the stats page,
-the timer, the foreground, a restart and an exit never reopen a recording that was stopped, and the closing of the
-switch takes its last batch and always sends `usage.stop`. A close made while disconnected takes none and leaves its
-stop owed in the queue: the first collection after the reconnect delivers it before it takes anything, even when the
-switch was turned on again meanwhile, and the connect event sends it at once if the switch is still off. A collection
-takes only from the session that was ready when it was accepted, so a connection that replaced it is not taken from
-past a close accepted after it. Backups of the system leave `usage.sqlite` and its files out
-(`res/xml/backup_rules.xml`, `data_extraction_rules.xml`), and the Android spool lives in `noBackupFilesDir`.
+the Core with nothing to give. One side takes from a Core: `UsageAction` on desktop and iOS, `UsageSpool` on Android.
+The switch decides every take, read by that side as the take is made, so the stats page, the timer, the foreground, a
+restart and an exit never reopen a recording that was stopped. On desktop and iOS the closing of the switch takes its
+last batch and always sends `usage.stop`. A close made while disconnected takes none and leaves its stop owed in the
+queue: the first collection after the reconnect delivers it before it takes anything, even when the switch was turned
+on again meanwhile, and the connect event sends it at once if the switch is still off. A collection takes only from the
+session that was ready when it was accepted, so a connection that replaced it is not taken from past a close accepted
+after it. Backups of the system leave `usage.sqlite` and its files out (`res/xml/backup_rules.xml`,
+`data_extraction_rules.xml`), and the Android spool lives in `noBackupFilesDir`.
 
-On Android the Core outlives the engine, so while no engine is attached and a run is up `UsageCollector` (`android/app`,
-driven by the published run state and never an owner of service intent) has `UsageSpool` take a batch when the run is
-first seen and every minute after. A step always takes, since the first take starts a Core's recording, but with 2000
-files in the spool it writes and acks no new one: the batch stays with the Core, which keeps counting and merging. A file
-is written as `<batch id>.json` before its ack. The Core gives one batch at a time and the database tells a batch from the
-last stored one only, so `UsageAction` works the spool one file at a time: `headUsage` the oldest (which also waits out a
-native step begun before the engine attached), read the switch and take from the Core to start its recording, hold that batch, store each
-file and `dropUsage` it, and only then store and ack the held batch. Only that side deletes. Clearing app data
+On Android the Core outlives the engine, and the service alone takes from it. `UsageSpool` (`android/app`), driven by
+`UsageCollector` from the published run state and switch and never an owner of service intent, takes a batch when a
+run is first seen and every minute after, two as the run ends (the first may only answer a batch left over), and, once
+the switch is off, the last two of a recording still open and then `usage.stop`. Each take, the write of
+`<batch id>.json` and its ack are one step under one lock; with 2000 files in the spool a step writes and acks no new
+one: the batch stays with the Core, which keeps counting and merging. `UsageAction` never takes there: a collection
+asks the service for a step (`collectUsage`, answered once the step is done), then stores the kept files oldest first,
+dropping each once stored; the last collection before an exit or a restart only stores, since an exit leaves the Core
+running and the run's end has the service take. The database tells a batch from the last stored one only, which is
+enough with one taker: ids reach it in order, and a file stored but not dropped comes again under the same id. Only
+that side deletes. Clearing app data
 stops the Core's recording, then clears the spool, after `UsageAction.close` has waited for the step in flight; a Core
 that did not start holds nothing to stop (the JNI open answers 0 for that alone), while a session that failed to open, greet or
 send fails the clear and leaves the spool. The service

@@ -80,9 +80,6 @@ internal object AndroidServiceStateHost : ServiceStateHost {
     @Volatile
     private var attachment: FlutterAttachment? = null
 
-    val engineAttached: Boolean
-        get() = attachment != null
-
     override val scope: CoroutineScope
         get() = GlobalState
 

@@ -13,21 +13,25 @@ internal interface UsageSource {
 
 internal data class SpooledUsage(val file: String, val batch: String)
 
-// A file is kept before its ack and dropped only once Dart has stored it; [lock] makes a step end before a reader looks.
+// The only taker on Android: a step holds [lock] from take to ack, so a reader never sees half of one.
 internal class UsageSpool(
     private val dir: File,
     private val source: UsageSource,
-    private val attached: () -> Boolean,
+    private val enabled: () -> Boolean,
 ) {
     private val lock = Any()
+    private var recording = false
 
-    fun collect() = synchronized(lock) {
-        if (attached()) return
-        val batch = source.take()
-        val id = JsonParser.parseString(batch).asJsonObject.get("id").asLong
-        if (id == 0L || files().size >= LIMIT) return
-        keep(File(dir, "$id.json"), batch)
-        source.ack(id)
+    fun collect(ending: Boolean = false) = synchronized(lock) {
+        if (enabled()) {
+            repeat(if (ending) ENDING_STEPS else 1) { keepOne() }
+        } else if (recording) {
+            try {
+                repeat(ENDING_STEPS) { keepOne() }
+            } finally {
+                stop()
+            }
+        }
     }
 
     fun head(): SpooledUsage? = synchronized(lock) {
@@ -41,11 +45,25 @@ internal class UsageSpool(
     }
 
     fun clear() = synchronized(lock) {
-        source.stop()
+        stop()
         check(dir.deleteRecursively()) { "Unable to clear $dir" }
     }
 
-    private fun keep(file: File, batch: String) {
+    private fun stop() {
+        source.stop()
+        recording = false
+    }
+
+    private fun keepOne() {
+        recording = true
+        val batch = source.take()
+        val id = JsonParser.parseString(batch).asJsonObject.get("id").asLong
+        if (id == 0L || files().size >= LIMIT) return
+        write(File(dir, "$id.json"), batch)
+        source.ack(id)
+    }
+
+    private fun write(file: File, batch: String) {
         check(dir.isDirectory || dir.mkdirs()) { "Unable to create $dir" }
         val temporary = File(dir, TEMPORARY)
         temporary.writeText(batch)
@@ -60,6 +78,7 @@ internal class UsageSpool(
 
     private companion object {
         const val LIMIT = 2000
+        const val ENDING_STEPS = 2
         const val TEMPORARY = "kept.tmp"
         val NAME = Regex("""[0-9]{1,18}\.json""")
     }
