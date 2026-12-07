@@ -1937,7 +1937,7 @@ final class CurrentGroupsStateProvider
 }
 
 String _$currentGroupsStateHash() =>
-    r'd4ea3c3271a77d8bd791f94c697cc94a41fff38f';
+    r'4dad19f00fc6d51c4f19102f9efda3caa15e937a';
 
 @ProviderFor(proxyState)
 final proxyStateProvider = ProxyStateProvider._();
@@ -2140,7 +2140,7 @@ final class FilterGroupsStateProvider
   }
 }
 
-String _$filterGroupsStateHash() => r'd27c043b7647ce7f6182f2e5d4a880d987d2d5af';
+String _$filterGroupsStateHash() => r'58321dd889559d2b91bd110ab58fa053b413d714';
 
 /// Searches before hiding, so a group whose matches all timed out keeps them,
 /// and with them its delay test, instead of dropping out of the results.
@@ -3054,7 +3054,7 @@ final class NavigationItemsStateProvider
 }
 
 String _$navigationItemsStateHash() =>
-    r'484e9ddc85dc9adfd7869a16a2d031f84ae25165';
+    r'85d9bf0630cc9f872865a430208f0b273396d406';
 
 @ProviderFor(currentNavigationItemsState)
 final currentNavigationItemsStateProvider =

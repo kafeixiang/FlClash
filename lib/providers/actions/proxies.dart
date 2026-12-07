@@ -78,7 +78,9 @@ class ProxiesAction extends _$ProxiesAction {
           final sortType = ref.read(
             proxiesStyleSettingProvider.select((state) => state.sortType),
           );
-          final delayMap = ref.read(delayDataSourceProvider);
+          final DelayMap delayMap = sortType == ProxiesSortType.delay
+              ? ref.read(delayDataSourceProvider)
+              : const {};
           final testUrl = ref.read(
             patchClashConfigProvider.select((state) => state.testUrl),
           );

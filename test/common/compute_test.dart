@@ -389,6 +389,16 @@ void main() {
       ]);
     });
 
+    test('hands back the group itself when it hides nothing', () {
+      final groups = hide(
+        groups: [group],
+        delayMap: {
+          defaultTestUrl: {'fast': 120},
+        },
+      );
+      expect(groups.single, same(group));
+    });
+
     test('keeps a timed-out proxy while it is the selected one', () {
       final groups = hide(
         groups: [group],

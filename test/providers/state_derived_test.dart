@@ -363,6 +363,71 @@ void main() {
     expect(names('hk'), ['HK 02']);
   });
 
+  test('a search builds the text of each proxy once across queries', () {
+    container
+        .read(groupsProvider.notifier)
+        .update(
+          (_) => const [
+            Group(
+              name: 'Proxy',
+              type: GroupType.Selector,
+              hidden: false,
+              all: [
+                Proxy(name: 'HK 01', type: 'ss'),
+                Proxy(name: 'JP', type: 'ss'),
+              ],
+            ),
+          ],
+        );
+    container
+        .read(patchClashConfigProvider.notifier)
+        .update((state) => state.copyWith(mode: Mode.rule));
+
+    expect(
+      container.read(filterGroupsStateProvider('hk')).value.single.all,
+      hasLength(1),
+    );
+    final proxies = container.read(currentGroupsStateProvider).value.single.all;
+    expect(proxies.map((proxy) => proxySearchTexts[proxy]), [
+      'hk 01\nss',
+      'jp\nss',
+    ]);
+  });
+
+  test('the navigation learns of proxies without keeping the groups shown', () {
+    container.read(initProvider.notifier).value = true;
+    container
+        .read(patchClashConfigProvider.notifier)
+        .update((state) => state.copyWith(mode: Mode.rule));
+    container
+        .read(groupsProvider.notifier)
+        .update(
+          (_) => const [
+            Group(name: 'Hidden', type: GroupType.Selector, hidden: true),
+          ],
+        );
+    final subscription = container.listen(
+      navigationItemsStateProvider,
+      (_, _) {},
+    );
+    addTearDown(subscription.close);
+    bool listsProxies() => subscription.read().value.any(
+      (item) => item.label == PageLabel.proxies && item.modes.isNotEmpty,
+    );
+
+    expect(listsProxies(), isFalse);
+    container
+        .read(groupsProvider.notifier)
+        .update(
+          (groups) => [
+            ...groups,
+            const Group(name: 'Shown', type: GroupType.Selector, hidden: false),
+          ],
+        );
+    expect(listsProxies(), isTrue);
+    expect(container.read(currentGroupsStateProvider.exists), isFalse);
+  });
+
   test('navigation providers select items for width and current page', () {
     container
         .read(viewSizeProvider.notifier)

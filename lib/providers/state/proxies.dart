@@ -6,13 +6,16 @@ GroupsState currentGroupsState(Ref ref) {
     patchClashConfigProvider.select((state) => state.mode),
   );
   final groups = ref.watch(groupsProvider);
-  final shown = switch (mode) {
-    Mode.direct => const <Group>[],
-    Mode.global => groups,
-    Mode.rule => groups.where((item) => item.hidden == false),
-  };
-  return GroupsState(value: shown.map(_withoutSelection).toList());
+  return GroupsState(
+    value: _shownGroups(mode, groups).map(_withoutSelection).toList(),
+  );
 }
+
+Iterable<Group> _shownGroups(Mode mode, List<Group> groups) => switch (mode) {
+  Mode.direct => const <Group>[],
+  Mode.global => groups,
+  Mode.rule => groups.where((item) => item.hidden == false),
+};
 
 Group _withoutSelection(Group group) {
   final all = group.all.any(_hasSelection)
@@ -95,6 +98,9 @@ GroupsState _hideTimeoutProxies(Ref ref, GroupsState groups) {
   );
 }
 
+@visibleForTesting
+final proxySearchTexts = Expando<String>();
+
 /// Searches before hiding, so a group whose matches all timed out keeps them,
 /// and with them its delay test, instead of dropping out of the results.
 @riverpod
@@ -104,14 +110,14 @@ GroupsState filterGroupsState(Ref ref, String query) {
     return ref.watch(visibleGroupsStateProvider);
   }
   final currentGroups = ref.watch(currentGroupsStateProvider);
-  final matches = <Proxy, bool>{};
   final groups = currentGroups.value
       .map((group) {
         return group.copyWith(
           all: group.all
-              .where(
-                (proxy) =>
-                    matches[proxy] ??= searchQuery.matches(proxy.searchFields),
+              .whereMatches(
+                searchQuery,
+                (proxy) => proxy.searchFields,
+                texts: proxySearchTexts,
               )
               .toList(),
         );

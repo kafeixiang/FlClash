@@ -69,13 +69,8 @@ List<Group> computeHideTimeout({
   required Map<String, String> selectedMap,
   required String defaultTestUrl,
 }) {
-  final realStates = <String, SelectedProxyState>{};
-  final proxyTypes = {
-    for (final group in allGroups)
-      for (final proxy in group.all) proxy.name: proxy.type,
-  };
   return groups.map((group) {
-    final groupTestUrl = group.testUrl.takeFirstValid([defaultTestUrl]);
+    final delays = delayMap[group.testUrl.takeFirstValid([defaultTestUrl])];
     final groupWithNow = allGroups.getGroup(group.name) ?? group;
     final selectedName = groupWithNow.getCurrentSelectedName(
       selectedMap[group.name] ?? '',
@@ -84,25 +79,16 @@ List<Group> computeHideTimeout({
       // A group's delay is its pick's, and hiding it would take away the only
       // way to choose the group where the mode does not show it on its own.
       if (proxy.name == selectedName ||
-          allGroups.getGroup(proxy.name) != null) {
+          allGroups.getGroup(proxy.name) != null ||
+          _unprobeableProxyTypes.contains(proxy.type)) {
         return true;
       }
-      final state = realStates.putIfAbsent(
-        proxy.name,
-        () => computeRealSelectedProxyState(
-          proxy.name,
-          groups: allGroups,
-          selectedMap: selectedMap,
-        ),
-      );
-      if (_unprobeableProxyTypes.contains(proxyTypes[state.proxyName])) {
-        return true;
-      }
-      final testUrl = state.testUrl.takeFirstValid([groupTestUrl]);
-      final delay = delayMap[testUrl]?[state.proxyName];
+      final delay = delays?[proxy.name];
       return delay == null || delay > 0;
     }).toList();
-    return group.copyWith(all: visible.isEmpty ? group.all : visible);
+    return visible.isEmpty || visible.length == group.all.length
+        ? group
+        : group.copyWith(all: visible);
   }).toList();
 }
 

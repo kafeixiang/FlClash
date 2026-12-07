@@ -6,8 +6,11 @@ NavigationItemsState navigationItemsState(Ref ref) {
   final hasProfiles = ref.watch(
     profilesProvider.select((state) => state.isNotEmpty),
   );
+  final mode = ref.watch(
+    patchClashConfigProvider.select((state) => state.mode),
+  );
   final hasProxies = ref.watch(
-    currentGroupsStateProvider.select((state) => state.value.isNotEmpty),
+    groupsProvider.select((groups) => _shownGroups(mode, groups).isNotEmpty),
   );
   final isInit = ref.watch(initProvider);
   final capturing = ref.watch(
