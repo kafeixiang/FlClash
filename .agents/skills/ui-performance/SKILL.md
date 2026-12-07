@@ -24,8 +24,9 @@ description: Use when a FlClash page, sheet, list, menu, or transition drops fra
    into the probe under an `old_` prefix on random data, which catches more than the existing tests.
 5. Measure the same probe on the base and on the change. Pin a count that matters in a widget test, show it fails with
    the fix reverted, and never pin a time.
-6. Stop where the numbers do. A change that moves timings only within noise, or saves under a millisecond at the
-   largest data, is reported and left out.
+6. Stop where the numbers do. A count that falls with the fix and a test that fails with it reverted decide the change
+   (UI Frame Budget in `.agents/rules.md`). Timings decide only between variants whose counts are equal, and there a
+   variant that saves under a millisecond at the largest data is reported and left out.
 
 ## Probes
 
@@ -67,9 +68,8 @@ device pixel ratio of 2 the logical viewport is half of it.
 
 ### Device numbers
 
-Counts decide by default (UI Frame Budget in `.agents/rules.md`). A profile build on a device is for the cost counts
-cannot show: a new shader, offscreen pass or `saveLayer`, glass, a platform view, an engine-level path, or a screen
-whose counts are right that users still report dropping frames:
+Counts decide by default. A profile build on a device is for the costs UI Frame Budget in `.agents/rules.md` lists as
+ones counts cannot show:
 
 - Android: `flutter build apk --profile` keeps the release package name, so install it on an emulator or a device
   without the user's release build, or give it a suffix temporarily and restore the build file at once. Read frames
@@ -93,5 +93,6 @@ whose counts are right that users still report dropping frames:
 
 ## Reporting
 
-Report counts and times as base and change at the same data, say which numbers are JIT, name the device and backend
-for the rest, and list what was measured and left alone with the reason.
+Report what decided the change, base against change at the same data: counts with the test that pins them, and
+times only where a variant was chosen on them or a device was used, saying which numbers are JIT and naming the
+backend and refresh rate for the rest. List what was measured and left alone with the reason.

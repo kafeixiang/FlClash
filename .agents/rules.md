@@ -353,8 +353,8 @@ through its push. Check a UI change against these before moving anything to an i
   `test/widgets/scaffold_repaint_test.dart` and `test/widgets/route_transition_repaint_test.dart` do, and show the test
   fails with the fix reverted. A change that builds only what is on screen, does bounded work per frame and settles
   is accepted on that evidence; `flutter test` timings are JIT and only rank variants against each other. Measure on
-  a 120 Hz Android phone only where counts cannot show the cost: a new shader, offscreen pass or `saveLayer`, a
-  platform view, an engine-level path, or a screen whose counts are right that users still report dropping frames.
+  a 120 Hz Android phone only where counts cannot show the cost: a new shader, offscreen pass or `saveLayer`, glass,
+  a platform view, an engine-level path, or a screen whose counts are right that users still report dropping frames.
   Accessibility services, which many users run, make every frame that changes a route spend 5 to 7 ms on semantics,
   so a phone run keeps them as the user has them. No gate checks this section.
 
