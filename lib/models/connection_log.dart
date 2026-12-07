@@ -44,10 +44,12 @@ class _Entries {
   var download = Int64List(0);
   var uploadSpeed = Int64List(0);
   var downloadSpeed = Int64List(0);
+  var rankSpeed = Float64List(0);
   var open = Uint8List(0);
   var generations = Int32List(0);
   var listedIn = Int32List(0);
   var polls = 0;
+  var samples = TrackerSamples.empty;
   final bySlot = <_Entry?>[];
   final freeSlots = <int>[];
   var slots = 0;
@@ -86,6 +88,9 @@ class ConnectionLog {
   /// A poll's slots hold only within one lineage.
   Object get lineage => _entries;
 
+  /// What the last poll of this lineage saw, the next one's speeds from.
+  TrackerSamples get samples => _entries.samples;
+
   /// A slot freed and taken again holds another connection.
   Int32List get slotGenerations =>
       Int32List.sublistView(_entries.generations, 0, _entries.slots).sublist(0);
@@ -97,6 +102,18 @@ class ConnectionLog {
   TrackerInfo? operator [](int id) {
     final entry = _entries.byId[id];
     return entry == null ? null : _infoOf(entry);
+  }
+
+  int? totalOf(int id) {
+    final slot = _entries.byId[id]?.slot;
+    return slot == null
+        ? null
+        : _entries.upload[slot] + _entries.download[slot];
+  }
+
+  double rankSpeedOf(int id) {
+    final slot = _entries.byId[id]?.slot;
+    return slot == null ? 0 : _entries.rankSpeed[slot];
   }
 
   /// [id] as held, or as last held if the log has since trimmed it.
@@ -350,6 +367,7 @@ class ConnectionLog {
         changed = _close(entry.info.id, requestedAt) || changed;
       }
     }
+    entries.samples = samples;
     if (!changed) {
       return this;
     }
@@ -371,16 +389,19 @@ class ConnectionLog {
     final download = samples.downloadAt(index);
     final uploadSpeed = samples.uploadSpeedAt(index);
     final downloadSpeed = samples.downloadSpeedAt(index);
+    final rankSpeed = samples.rankSpeeds[index];
     if (entries.upload[slot] == upload &&
         entries.download[slot] == download &&
         entries.uploadSpeed[slot] == uploadSpeed &&
-        entries.downloadSpeed[slot] == downloadSpeed) {
+        entries.downloadSpeed[slot] == downloadSpeed &&
+        entries.rankSpeed[slot] == rankSpeed) {
       return false;
     }
     entries.upload[slot] = upload;
     entries.download[slot] = download;
     entries.uploadSpeed[slot] = uploadSpeed;
     entries.downloadSpeed[slot] = downloadSpeed;
+    entries.rankSpeed[slot] = rankSpeed;
     return true;
   }
 
@@ -514,6 +535,7 @@ class ConnectionLog {
       entries.download = grown(entries.download);
       entries.uploadSpeed = grown(entries.uploadSpeed);
       entries.downloadSpeed = grown(entries.downloadSpeed);
+      entries.rankSpeed = Float64List(capacity)..setAll(0, entries.rankSpeed);
       entries.open = Uint8List(capacity)..setAll(0, entries.open);
       entries.generations = Int32List(capacity)..setAll(0, entries.generations);
       entries.listedIn = Int32List(capacity)..setAll(0, entries.listedIn);
@@ -528,6 +550,7 @@ class ConnectionLog {
     entries.byId[trackerInfo.id] = entry;
     entries.bySlot[entry.slot] = entry;
     entries.open[entry.slot] = trackerInfo.isActive ? 1 : 0;
+    entries.rankSpeed[entry.slot] = 0;
     _writeTraffic(entry.slot, trackerInfo);
     if (trackerInfo.failure != null) {
       entries.failed++;

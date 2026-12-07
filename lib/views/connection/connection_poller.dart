@@ -5,10 +5,8 @@ import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Reads the open connections into the log, after the samples it last kept.
+/// Reads the open connections into the log, after its last poll's samples.
 class ConnectionPoller {
-  var _samples = TrackerSamples.empty;
-  Object? _lineage;
   var _reads = 0;
   var _shownRead = 0;
 
@@ -20,11 +18,7 @@ class ConnectionPoller {
     final read = ++_reads;
     final log = ref.read(requestsProvider);
     final lineage = log.lineage;
-    if (!identical(lineage, _lineage)) {
-      _samples = TrackerSamples.empty;
-      _lineage = lineage;
-    }
-    final poll = pollAfter(_samples, log.slotGenerations);
+    final poll = pollAfter(log.samples, log.slotGenerations);
     final requestedAt = DateTime.now();
     try {
       final polled = poll(
@@ -43,7 +37,6 @@ class ConnectionPoller {
         return;
       }
       _shownRead = read;
-      _samples = polled.samples;
     } catch (error) {
       commonPrint.log(
         'updateConnections error: $error',

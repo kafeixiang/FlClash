@@ -1,0 +1,66 @@
+import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/providers/providers.dart';
+import 'package:fl_clash/views/connection/connection_poller.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../helpers/test_profiles.dart';
+
+void main() {
+  testWidgets('a poller new to a log goes on from the speeds the log took '
+      'from the pollers before it', (tester) async {
+    final container = ProviderContainer(
+      overrides: [profilesProvider.overrideWith(TestProfiles.new)],
+    );
+    addTearDown(container.dispose);
+    container.listen(requestsProvider, (_, _) {});
+    late WidgetRef ref;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: Consumer(
+          builder: (_, widgetRef, _) {
+            ref = widgetRef;
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    final now = DateTime.now();
+    TrackerInfo connection(int download) => TrackerInfo(
+      id: 1,
+      download: download,
+      start: now.subtract(const Duration(minutes: 1)),
+      metadata: const Metadata(host: 'example.com'),
+      chains: const [],
+      rule: 'MATCH',
+      rulePayload: '',
+    );
+    final notifier = container.read(requestsProvider.notifier)
+      ..value = ConnectionLog(10);
+    for (final (ago, download) in [(2, 0), (1, 4000)]) {
+      final log = container.read(requestsProvider);
+      final at = now.subtract(Duration(seconds: ago));
+      notifier.poll(
+        pollTrackerInfos(
+          [connection(download)],
+          log.samples,
+          at,
+          generations: log.slotGenerations,
+        ),
+        requestedAt: at,
+        lineage: log.lineage,
+      );
+    }
+    expect(container.read(requestsProvider).rankSpeedOf(1), 2000);
+
+    await ConnectionPoller().read(
+      ref,
+      reader: () async => [connection(4000)],
+      mounted: () => true,
+    );
+
+    expect(container.read(requestsProvider).rankSpeedOf(1), 1000);
+  });
+}

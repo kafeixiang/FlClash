@@ -88,6 +88,52 @@ void main() {
     },
   );
 
+  test('a rank speed moves halfway to each speed taken, keeps through a '
+      'sample taken too soon, and falls to none below one byte a second', () {
+    var poll = placed(
+      pollTrackerInfos([_tracker(1)], TrackerSamples.empty, t0),
+    );
+    final ranks = <double>[poll.samples.rankSpeeds[0]];
+    for (final (seconds, download) in [
+      (1.0, 4000),
+      (2.0, 6000),
+      (2.1, 9000),
+      (3.0, 9000),
+      (4.0, 9000),
+    ]) {
+      poll = pollTrackerInfos(
+        [_tracker(1, download: download)],
+        poll.samples,
+        at(seconds),
+      );
+      ranks.add(poll.samples.rankSpeeds[0]);
+    }
+    expect(ranks, [0, 2000, 2000, 2000, 2500, 1250]);
+
+    for (var second = 5; second < 17; second++) {
+      poll = pollTrackerInfos(
+        [_tracker(1, download: 9000)],
+        poll.samples,
+        at(second.toDouble()),
+      );
+    }
+    expect(poll.samples.rankSpeeds[0], 0);
+  });
+
+  test('a rank speed takes the speed as measured, not as shown rounded', () {
+    final first = placed(
+      pollTrackerInfos([_tracker(1)], TrackerSamples.empty, t0),
+    );
+    final second = pollTrackerInfos(
+      [_tracker(1, upload: 1)],
+      first.samples,
+      at(0.6),
+    );
+
+    expect(second.samples.uploadSpeedAt(0), 2);
+    expect(second.samples.rankSpeeds[0], 0);
+  });
+
   test('sends in full only what is new, changed, or not yet placed', () {
     final first = pollTrackerInfos(
       [_tracker(1), _tracker(2)],
