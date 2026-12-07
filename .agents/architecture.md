@@ -1625,8 +1625,10 @@ On Android the Core outlives the engine, and the service alone takes from it. `U
 `UsageCollector` from the published run state and never an owner of service intent, takes a batch when a run is
 first seen and every minute after, two as the run ends (the first may only answer a batch left over), and, once the
 switch is off, the last two of a recording still open and then `usage.stop`. `ServiceStateMachine` hands each switch it
-publishes to `UsageSpool.accept` under its shared-state lock, without I/O; an off stays owed until a step pays it, so an
-off and on that land while a step runs still stop the Core once. Each take, the write of `<batch id>.json` and its ack
+publishes to `UsageSpool.accept` under its shared-state lock, without I/O, onto an ordered queue (a switch equal to the
+queue's last, or with none queued to the one last carried out, is dropped). Every step first carries the queue out in
+order, an on opening the recording with a take and an off closing it, and drops a switch only once it is done, so
+switches that land while a step runs are each carried out and a failed one is tried again by the next step. Each take, the write of `<batch id>.json` and its ack
 are one step under one lock; with 2000 files in the spool a periodic step writes and acks no new one: the batch stays
 with the Core, which keeps counting and merging. The last two of a run or of a recording the switch closed are kept
 past that limit, since a stop or the end of the process may follow them. `UsageAction` never takes there: a collection

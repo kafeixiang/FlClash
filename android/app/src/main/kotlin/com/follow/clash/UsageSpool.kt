@@ -2,7 +2,6 @@ package com.follow.clash
 
 import com.google.gson.JsonParser
 import java.io.File
-import java.util.concurrent.atomic.AtomicBoolean
 
 internal interface UsageSource {
     fun take(): String
@@ -19,26 +18,25 @@ internal class UsageSpool(private val dir: File, private val source: UsageSource
     private val lock = Any()
     private var recording = false
 
-    @Volatile
+    private val switches = ArrayDeque<Boolean>()
+
+    // Written holding both locks, by the step that carries a switch out.
     private var enabled = false
 
-    private val closeOwed = AtomicBoolean(false)
-
     // Called under the service's shared-state lock in the order it accepted each switch, so no I/O here.
-    fun accept(on: Boolean): Boolean {
-        if (on == enabled) return false
-        if (!on) closeOwed.set(true)
-        enabled = on
-        return true
+    fun accept(on: Boolean): Boolean = synchronized(switches) {
+        if (on == (switches.lastOrNull() ?: enabled)) return false
+        switches.addLast(on)
+        true
     }
 
     fun collect() = synchronized(lock) {
-        close()
-        if (enabled) keepIfRoom()
+        val opened = carryOut()
+        if (enabled && !opened) keepIfRoom()
     }
 
     fun endRun() = synchronized(lock) {
-        close()
+        carryOut()
         if (enabled) repeat(LAST_TAKES) { keepLast() }
     }
 
@@ -57,8 +55,21 @@ internal class UsageSpool(private val dir: File, private val source: UsageSource
         check(dir.deleteRecursively()) { "Unable to clear $dir" }
     }
 
+    private fun carryOut(): Boolean {
+        var opened = false
+        while (true) {
+            val on = synchronized(switches) { switches.firstOrNull() } ?: return opened
+            if (on) keepIfRoom() else close()
+            opened = on
+            synchronized(switches) {
+                switches.removeFirst()
+                enabled = on
+            }
+        }
+    }
+
     private fun close() {
-        if (!(closeOwed.getAndSet(false) || !enabled) || !recording) return
+        if (!recording) return
         try {
             repeat(LAST_TAKES) { keepLast() }
         } finally {

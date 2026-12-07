@@ -116,8 +116,7 @@ class UsageSpoolTest {
     @Test
     fun `nothing is taken while the switch is off and no recording is open`() {
         val source = FakeSource(7)
-        val spool = spool(source)
-        spool.accept(false)
+        val spool = UsageSpool(dir, source)
 
         spool.collect()
         spool.endRun()
@@ -294,6 +293,79 @@ class UsageSpoolTest {
         assertTrue(source.recording)
         assertFalse(9L in source.acked)
         assertTrue(spool.batches().isEmpty())
+    }
+
+    @Test
+    fun `from off, an on and off accepted before a step count what moved while on`() {
+        val source = FakeSource()
+        val spool = UsageSpool(dir, source)
+        source.onTake = {
+            source.onTake = {}
+            source.traffic(7)
+        }
+
+        assertTrue(spool.accept(true))
+        assertTrue(spool.accept(false))
+        spool.collect()
+
+        assertEquals(listOf(7L), source.acked)
+        assertEquals(1, source.stops)
+        assertFalse(source.recording)
+    }
+
+    @Test
+    fun `from on, an off, on and off accepted before a step keep only what moved while on`() {
+        val source = FakeSource()
+        val spool = spool(source)
+        spool.collect()
+        source.onStop = {
+            source.onStop = {}
+            source.traffic(8)
+            source.onTake = {
+                source.onTake = {}
+                source.traffic(9)
+            }
+        }
+
+        spool.accept(false)
+        spool.accept(true)
+        spool.accept(false)
+        spool.collect()
+
+        assertEquals(listOf(9L), source.acked)
+        assertEquals(2, source.stops)
+        assertFalse(source.recording)
+    }
+
+    @Test
+    fun `a switch is queued only when it differs from the last one queued, or from the one carried out`() {
+        val spool = spool(FakeSource())
+        spool.collect()
+
+        assertFalse(spool.accept(true))
+        assertTrue(spool.accept(false))
+        assertFalse(spool.accept(false))
+        assertTrue(spool.accept(true))
+        spool.collect()
+        assertFalse(spool.accept(true))
+    }
+
+    @Test
+    fun `a switch whose step fails stays first and is carried out by the next step`() {
+        val source = FakeSource()
+        val spool = spool(source)
+        spool.collect()
+        source.onStop = {
+            source.onStop = {}
+            throw CoreCallException("unavailable", "the core did not answer")
+        }
+        spool.accept(false)
+
+        assertThrows(CoreCallException::class.java) { spool.collect() }
+        spool.collect()
+
+        assertEquals(2, source.stops)
+        assertFalse(spool.accept(false))
     }
 
     @Test
@@ -488,7 +560,8 @@ class UsageCollectorTest {
 
     private val state = MutableStateFlow(RunState.STOPPED)
     private val source = FakeSource()
-    private val spool by lazy { UsageSpool(File(folder.root, "spool"), source).apply { accept(true) } }
+    private var startOn = true
+    private val spool by lazy { UsageSpool(File(folder.root, "spool"), source).apply { if (startOn) accept(true) } }
 
     private fun TestScope.collector() = UsageCollector(spool, state, backgroundScope, log = {})
 
@@ -523,9 +596,8 @@ class UsageCollectorTest {
 
     @Test
     fun `it takes nothing while the switch is off`() = runTest {
-        val collector = collector()
-        collector.accept(false)
-        collector.start()
+        startOn = false
+        collector().start()
 
         state.value = RunState.STARTED
         advanceTimeBy(3 * MINUTE)
@@ -558,8 +630,8 @@ class UsageCollectorTest {
 
     @Test
     fun `turning the switch on opens a recording at once, without waiting for the minute`() = runTest {
+        startOn = false
         val collector = collector()
-        collector.accept(false)
         collector.start()
         state.value = RunState.STARTED
         runCurrent()
