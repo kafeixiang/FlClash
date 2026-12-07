@@ -499,6 +499,8 @@ class _RequestsHeader extends StatelessWidget {
           switch (segment) {
             RequestsSegment.connections => ConditionFilterRow(
               controller: connectionsFilters,
+              order: (context) =>
+                  connectionOrderButton(context, connectionsFilters),
             ),
             RequestsSegment.http => ConditionFilterRow(controller: httpFilters),
             RequestsSegment.dns => ConditionFilterRow(controller: dnsFilters),

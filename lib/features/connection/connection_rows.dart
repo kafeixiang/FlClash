@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:math';
 
 import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/models/models.dart';
@@ -8,14 +9,7 @@ import 'package:flutter/scheduler.dart';
 
 import 'connection_filters.dart';
 
-final class _Held {
-  /// As last seen, which is all a row the log trimmed still has.
-  TrackerInfo info;
-  final int start;
-  final int seq;
-
-  _Held(this.info, this.seq) : start = info.start.microsecondsSinceEpoch;
-}
+part 'connection_rows_rank.dart';
 
 /// Past this many changes, placing every row again costs less than each.
 const _placedOneByOne = 128;
@@ -44,8 +38,10 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
   ConnectionLog? _log;
   final _traffic = StaggeredNotifier();
   var _revision = 0;
+  var _order = ConnectionOrder.time;
   var _following = true;
   var _hovered = false;
+  var _pressed = false;
   var _staggersDetails = false;
   final _waiting = <int>[];
   var _refollowWhenFree = false;
@@ -56,8 +52,13 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
   bool Function(TrackerInfo trackerInfo)? _shows;
   Object Function(TrackerInfo trackerInfo)? _repeatKeyOf;
 
-  /// Oldest first.
-  final _shown = <_Held>[];
+  /// Lowest first: the oldest, or the least traffic.
+  var _shown = <_Held>[];
+  final _presentation = _Presentation();
+
+  /// Where each row sat in the last ranking by speed of this log's lineage.
+  final _speedPlaces = HashMap<int, int>();
+  var _presenting = false;
   final _shownIds = HashSet<int>();
   final _minutes = <_Minute>[];
   Int32List? _minuteRows;
@@ -81,9 +82,11 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
 
   bool get following => _following;
 
-  /// Whether new rows wait to go in: while the pointer rests on a list that
-  /// follows the log's end, so a row does not move out from under it.
-  bool get holdsNew => _hovered && _following;
+  bool get _ranked => _order != ConnectionOrder.time;
+
+  /// Whether new rows wait and ranked rows keep still, so a row does not move
+  /// out from under the pointer, a finger, or a list scrolled off its end.
+  bool get holdsNew => _following ? _hovered || _ranked && _pressed : _ranked;
 
   set hovered(bool hovered) {
     if (hovered == _hovered) {
@@ -93,7 +96,20 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
     _release();
   }
 
+  set pressed(bool pressed) {
+    if (pressed == _pressed) {
+      return;
+    }
+    _pressed = pressed;
+    _release();
+  }
+
   bool get staggersDetails => _staggersDetails;
+
+  /// Tells which rows the list has built, which a ranking moves for free.
+  void rowBuilt(int id) => _presentation.built(id);
+
+  void rowDropped(int id) => _presentation.dropped(id);
 
   void later(VoidCallback callback) => _traffic.schedule(callback);
 
@@ -129,35 +145,56 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
 
   Listenable get traffic => _traffic;
 
-  /// The row at [fraction] of the way from the oldest.
-  TrackerInfo? atFraction(double fraction) => _shown.isEmpty
-      ? null
-      : infoOf(_shown[(fraction * (_shown.length - 1)).round()].info.id);
+  /// The row at [fraction] of the way from the bottom of the list.
+  TrackerInfo? atFraction(double fraction) {
+    final rows = _presentation.rows ?? _shown;
+    return rows.isEmpty
+        ? null
+        : infoOf(rows[(fraction * (rows.length - 1)).round()].info.id);
+  }
 
-  set following(bool following) {
-    if (following == _following) {
+  void stopFollowing() {
+    if (!_following) {
       return;
     }
-    _following = following;
+    _following = false;
     _release();
     notifyListeners();
   }
 
-  /// Holds what [log] holds and follows it from here.
+  /// Follows [log] from here, holding what it holds; while the pointer or a
+  /// finger still holds the list, the rows it has stay until it is free.
   void follow(ConnectionLog log) {
     _following = true;
+    final previous = _log;
+    if (holdsNew &&
+        previous != null &&
+        identical(previous.lineage, log.lineage)) {
+      _refollowWhenFree = true;
+      update(log);
+      notifyListeners();
+      return;
+    }
+    if (previous == null || !identical(previous.lineage, log.lineage)) {
+      _speedPlaces.clear();
+    }
     _log = log;
     _revision = log.revision;
     _waiting.clear();
     _refollowWhenFree = false;
+    _holdAll(log);
+    _reshow();
+    _present(all: true);
+    notifyListeners();
+  }
+
+  void _holdAll(ConnectionLog log) {
     _held.clear();
     _active = 0;
     _failed = 0;
     for (final trackerInfo in log.list) {
       _hold(trackerInfo, log.seqOf(trackerInfo.id)!);
     }
-    _reshow();
-    notifyListeners();
   }
 
   void update(ConnectionLog log) {
@@ -174,10 +211,34 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
       _rehold(log);
       return;
     }
-    if (changes.isEmpty) {
+    final ranked = _admit(
+      log,
+      changes.length,
+      (placing) => _take(log, changes, placing: placing),
+    );
+    if (changes.isEmpty && !ranked) {
       return;
     }
-    final placing = changes.length <= _placedOneByOne;
+    if (_present() || changes.isNotEmpty) {
+      notifyListeners();
+    }
+  }
+
+  bool _admit(ConnectionLog log, int count, void Function(bool placing) take) {
+    final placing = count <= _placedOneByOne;
+    take(placing);
+    if (placing) {
+      return _rank(log);
+    }
+    _reshow();
+    return true;
+  }
+
+  void _take(
+    ConnectionLog log,
+    List<ConnectionChange> changes, {
+    required bool placing,
+  }) {
     for (final (:kind, :id) in changes) {
       switch (kind) {
         case ConnectionChangeKind.opened when holdsNew:
@@ -205,10 +266,6 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
           }
       }
     }
-    if (!placing) {
-      _reshow();
-    }
-    notifyListeners();
   }
 
   /// Brings the list up to [log] after a time hidden, the rows whose details
@@ -222,17 +279,24 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
   }
 
   void _open(ConnectionLog log, int id, {required bool placing}) {
-    final trackerInfo = log[id];
-    if (trackerInfo == null || _held.containsKey(id)) {
-      return;
-    }
-    if (_following || _held.length < rowLimit) {
-      _hold(trackerInfo, log.seqOf(id)!);
-      final shows = _shows;
-      if (placing && (shows == null || shows(trackerInfo))) {
-        _show(_held[id]!);
+    final held = _takeOpened(log, id);
+    final shows = _shows;
+    if (held != null && placing && (shows == null || shows(held.info))) {
+      if (_ranked) {
+        _rekey(log, held);
       }
+      _show(held);
     }
+  }
+
+  _Held? _takeOpened(ConnectionLog log, int id) {
+    final trackerInfo = log[id];
+    if (trackerInfo == null ||
+        _held.containsKey(id) ||
+        !_following && _held.length >= rowLimit) {
+      return null;
+    }
+    return _hold(trackerInfo, log.seqOf(id)!);
   }
 
   void _release() {
@@ -241,19 +305,21 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
       return;
     }
     if (_refollowWhenFree) {
-      _refollowWhenFree = false;
-      _waiting.clear();
-      _rehold(log);
+      _takeFreed(log);
+      _reshow();
+      _present(all: true);
+      notifyListeners();
       return;
     }
-    if (_waiting.isEmpty) {
-      return;
+    final opens = _waiting.isNotEmpty;
+    _admit(
+      log,
+      _waiting.length,
+      (placing) => _takeWaiting(log, placing: placing),
+    );
+    if (_present(all: true) || opens) {
+      notifyListeners();
     }
-    for (final id in _waiting) {
-      _open(log, id, placing: true);
-    }
-    _waiting.clear();
-    notifyListeners();
   }
 
   /// The search and filters chosen; [repeatKeyOf] merges the rows that share
@@ -261,20 +327,53 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
   void showWhere(
     bool Function(TrackerInfo trackerInfo)? shows, {
     Object Function(TrackerInfo trackerInfo)? repeatKeyOf,
+    ConnectionOrder order = ConnectionOrder.time,
   }) {
     _shows = shows;
     _repeatKeyOf = repeatKeyOf;
+    _order = order;
+    if (_log case final log? when !holdsNew) {
+      _takeFreed(log);
+    }
     _reshow();
+    _present(all: true);
     notifyListeners();
   }
 
   void _rehold(ConnectionLog log) {
+    _refollowWhenFree = true;
     if (holdsNew) {
-      _refollowWhenFree = true;
-    } else if (_following) {
-      follow(log);
+      _retakeHeld(log);
+    } else {
+      _takeFreed(log);
+    }
+    _reshow();
+    _present(all: !holdsNew);
+    notifyListeners();
+  }
+
+  void _takeFreed(ConnectionLog log) {
+    if (_refollowWhenFree) {
+      _refollowWhenFree = false;
+      _waiting.clear();
+      if (_following) {
+        _holdAll(log);
+      } else {
+        _retakeHeld(log);
+      }
       return;
     }
+    _takeWaiting(log, placing: false);
+  }
+
+  void _takeWaiting(ConnectionLog log, {required bool placing}) {
+    for (final id in _waiting) {
+      _open(log, id, placing: placing);
+    }
+    _waiting.clear();
+  }
+
+  void _retakeHeld(ConnectionLog log) {
     for (final held in _held.values) {
       if (_lastOf(log, held) case final trackerInfo?) {
         _count(held.info, -1);
@@ -282,11 +381,9 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
         _count(trackerInfo, 1);
       }
     }
-    if (!_following) {
+    if (!holdsNew) {
       _takeMissed(log);
     }
-    _reshow();
-    notifyListeners();
   }
 
   /// A row still open here closed unseen if the log has forgotten it.
@@ -319,9 +416,9 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
     }
   }
 
-  void _hold(TrackerInfo trackerInfo, int seq) {
-    _held[trackerInfo.id] = _Held(trackerInfo, seq);
+  _Held _hold(TrackerInfo trackerInfo, int seq) {
     _count(trackerInfo, 1);
+    return _held[trackerInfo.id] = _Held(trackerInfo, seq);
   }
 
   void _unhold(_Held held) {
@@ -362,7 +459,6 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
   }
 
   void _reshow() {
-    _shown.clear();
     _shownIds.clear();
     _minutes.clear();
     _minuteRows = null;
@@ -370,17 +466,89 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
     _repeats.clear();
     _repeatsView = null;
     final shows = _shows;
-    final passing = [
-      for (final held in _held.values)
-        if (shows == null || shows(held.info)) held,
-    ]..sort(_compare);
-    for (final held in passing) {
-      _show(held);
+    final log = _log;
+    final passing = <_Held>[];
+    for (final held in _held.values) {
+      if (shows == null || shows(held.info)) {
+        if (_ranked) {
+          _rekey(log, held);
+        }
+        passing.add(held);
+      }
     }
+    passing.sort(_compare);
+    final repeatKeyOf = _repeatKeyOf;
+    if (repeatKeyOf != null) {
+      for (final held in passing) {
+        (_runs[repeatKeyOf(held.info)] ??= []).add(held.info.id);
+      }
+      final newest = HashSet<int>();
+      for (final run in _runs.values) {
+        newest.add(run.last);
+        _setRepeats(run);
+      }
+      passing.retainWhere((held) => newest.contains(held.info.id));
+    }
+    _shown = passing;
+    for (final held in passing) {
+      _shownIds.add(held.info.id);
+      if (_ranked) {
+        continue;
+      }
+      final minute = _minuteOf(held.start);
+      if (_minutes.lastOrNull?.minute != minute) {
+        _minutes.add(_Minute(minute));
+      }
+      _minutes.last.count++;
+    }
+    _keepSpeedPlaces();
   }
 
-  static int _compare(_Held a, _Held b) =>
+  static int _byTime(_Held a, _Held b) =>
       a.start != b.start ? a.start.compareTo(b.start) : a.seq - b.seq;
+
+  int _compare(_Held a, _Held b) {
+    switch (_order) {
+      case ConnectionOrder.time:
+        break;
+      case ConnectionOrder.total:
+        if (a.total != b.total) {
+          return a.total.compareTo(b.total);
+        }
+      case ConnectionOrder.speed:
+        if (a.bucket != b.bucket) {
+          return a.bucket - b.bucket;
+        }
+        if (a.bucket > 0) {
+          final before = _speedPlaces[a.info.id] ?? -1;
+          final after = _speedPlaces[b.info.id] ?? -1;
+          if (before != after) {
+            return before - after;
+          }
+        }
+        if (a.total != b.total) {
+          return a.total.compareTo(b.total);
+        }
+    }
+    return _byTime(a, b);
+  }
+
+  void _presentLater() {
+    if (_presenting) {
+      return;
+    }
+    _presenting = true;
+    SchedulerBinding.instance
+      ..addPostFrameCallback(
+        (_) => later(() {
+          _presenting = false;
+          if (_present()) {
+            notifyListeners();
+          }
+        }),
+      )
+      ..ensureVisualUpdate();
+  }
 
   void _show(_Held held) {
     final repeatKeyOf = _repeatKeyOf;
@@ -391,7 +559,7 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
     final run = _runs[repeatKeyOf(held.info)] ??= [];
     final at = _lowerBound(
       run.length,
-      (index) => _compare(_held[run[index]]!, held),
+      (index) => _byTime(_held[run[index]]!, held),
     );
     run.insert(at, held.info.id);
     final newest = run.last;
@@ -458,6 +626,9 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
     }());
     _shown.insert(at, held);
     _shownIds.add(held.info.id);
+    if (_ranked) {
+      return;
+    }
     final minute = _minuteOf(held.start);
     final index = _minuteIndexOf(minute);
     if (index < _minutes.length && _minutes[index].minute == minute) {
@@ -477,6 +648,9 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
     }());
     _shown.removeAt(at);
     _shownIds.remove(held.info.id);
+    if (_ranked) {
+      return;
+    }
     final index = _minuteIndexOf(_minuteOf(held.start));
     if (--_minutes[index].count == 0) {
       _minutes.removeAt(index);
@@ -532,10 +706,19 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
   }
 
   @override
-  int get length => _shown.length + _minutes.length;
+  int get length => _ranked
+      ? (_presentation.rows ?? _shown).length
+      : _shown.length + _minutes.length;
 
   @override
   MinuteRow<int> rowAt(int index) {
+    if (_ranked) {
+      final rows = _presentation.rows ?? _shown;
+      return MinuteRecord(
+        rows[index].info.id,
+        ItemPosition.get(rows.length - 1 - index, rows.length),
+      );
+    }
     final rows = _rowsOfMinutes;
     final group = _lowerBound(rows.length, (at) => rows[at] - index - 1) - 1;
     final minute = _minutes[group];
@@ -563,6 +746,8 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
       return null;
     }
     switch (key.value) {
+      case final int id when _presentation.rows != null:
+        return _presentation.indexOf(id);
       case final int id:
         final at = _shownIndexOf(id);
         if (at == null) {

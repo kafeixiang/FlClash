@@ -2158,6 +2158,69 @@ void main() {
     await teardownView(tester);
   });
 
+  testWidgets('the order button offers total beside time, speed only among '
+      'the active and nothing among the failed; by total the most traffic '
+      'heads one group and moves up as it grows', (tester) async {
+    final alpha = _tracker(id: 1, host: 'alpha.test', download: 10);
+    var open = [
+      alpha,
+      _tracker(id: 2, host: 'beta.test', download: 300),
+      _tracker(id: 3, host: 'gamma.test', download: 50),
+    ];
+    seedRequests(open);
+
+    await pumpRequests(
+      tester,
+      size: _listSize,
+      connectionsReader: () async => open,
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    final pickers = find.ancestor(
+      of: find.byGlyph(AppGlyphs.picker),
+      matching: find.byType(Card),
+    );
+    Finder orderButton() =>
+        find.ancestor(of: find.text('Time'), matching: pickers).first;
+    List<String> orderItems() => [
+      for (final item in tester.widget<PopupMenu>(find.byType(PopupMenu)).items)
+        '${item.label}${item.checked == true ? ' ✓' : ''}',
+    ];
+    double topOf(String host) => tester.getTopLeft(find.text(host)).dy;
+
+    await tester.tap(orderButton());
+    await tester.pumpAndSettle();
+    expect(orderItems(), ['Time ✓', 'Total traffic']);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(PopupMenu),
+        matching: find.text('Total traffic'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(topDown<RecordMinuteHeader>(tester), isEmpty);
+    expect(topOf('beta.test'), lessThan(topOf('gamma.test')));
+    expect(topOf('gamma.test'), lessThan(topOf('alpha.test')));
+
+    open = [alpha.copyWith(download: 1000), ...open.skip(1)];
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(topOf('alpha.test'), lessThan(topOf('beta.test')));
+
+    await pickStatus(tester, 'Active 3');
+    await tester.tap(
+      find.ancestor(of: find.text('Total traffic'), matching: pickers).first,
+    );
+    await tester.pumpAndSettle();
+    expect(orderItems(), ['Time', 'Total traffic ✓', 'Speed']);
+    await closeStatusMenu(tester);
+
+    await pickStatus(tester, 'Failed 0');
+    expect(pickers, findsOneWidget);
+
+    await teardownView(tester);
+  });
+
   group('a refresh builds only what changed', () {
     final full = [
       for (var index = 0; index < 499; index++) _tracker(id: index),

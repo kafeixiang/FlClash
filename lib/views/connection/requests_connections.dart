@@ -180,6 +180,7 @@ class ConnectionsSegmentController {
           ? searched
           : (trackerInfo) => searched(trackerInfo) && filtered(trackerInfo),
       repeatKeyOf: filters.mergesRepeats ? trackerRepeatKeyOf : null,
+      order: filters.shownOrder,
     );
   }
 
@@ -252,12 +253,21 @@ class ConnectionsSegmentList extends StatelessWidget {
                   illustration: NullStatusIllustration.connections,
                 ),
                 controller: scrollController,
-                timeAt: (fraction) =>
-                    controller.rows.atFraction(fraction)?.start,
+                hintAt: (fraction) => switch (controller.rows.atFraction(
+                  fraction,
+                )) {
+                  null => '',
+                  final trackerInfo => switch (controller.filters.shownOrder) {
+                    ConnectionOrder.time => trackerInfo.start.showFull,
+                    ConnectionOrder.total => trackerTotalText(trackerInfo),
+                    ConnectionOrder.speed => trackerSpeedText(trackerInfo),
+                  },
+                },
                 following: controller.rows.following,
-                onStopFollowing: () => controller.rows.following = false,
+                onStopFollowing: controller.rows.stopFollowing,
                 onFollow: controller.follow,
                 onHover: (hovered) => controller.rows.hovered = hovered,
+                onPress: (pressed) => controller.rows.pressed = pressed,
                 itemBuilder: trackerInfoRows(
                   controller.rows,
                   detailTitle: connectionDetailTitle(context),

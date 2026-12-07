@@ -114,4 +114,27 @@ void main() {
     controller.replace(first, third);
     expect(controller.conditions, [second, third]);
   });
+  test('the orders follow the status: speed only among the active, none '
+      'among the failed, and an order chosen comes back with its status', () {
+    final controller = connectionFilters();
+    addTearDown(controller.dispose);
+    expect(controller.orders, [ConnectionOrder.time, ConnectionOrder.total]);
+    expect(controller.shownOrder, ConnectionOrder.time);
+
+    controller
+      ..status = ConnectionStatus.active
+      ..order = ConnectionOrder.speed;
+    expect(controller.orders, ConnectionOrder.values);
+    expect(controller.shownOrder, ConnectionOrder.speed);
+
+    controller.status = ConnectionStatus.all;
+    expect(controller.shownOrder, ConnectionOrder.total);
+
+    controller.status = ConnectionStatus.failed;
+    expect(controller.orders, isEmpty);
+    expect(controller.shownOrder, ConnectionOrder.time);
+
+    controller.status = ConnectionStatus.active;
+    expect(controller.shownOrder, ConnectionOrder.speed);
+  });
 }
