@@ -260,7 +260,7 @@ class AppTray implements TrayPort {
       for (final group in trayState.groups)
         _buildGroupSubmenu(
           group,
-          selectedName: read(selectedProxyNameProvider(group.name)),
+          selectedName: trayState.selectedNames[group.name],
           delays: delays.of(group.name),
           onSelected: (proxyName) {
             proxiesAction.changeProxy(

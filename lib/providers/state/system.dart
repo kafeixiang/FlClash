@@ -96,7 +96,9 @@ TrayState trayState(Ref ref) {
       ),
     ),
   );
-  final listsGroups = trayPort?.listsGroups ?? false;
+  final groups = (trayPort?.listsGroups ?? false)
+      ? ref.watch(currentGroupsStateProvider).value
+      : const <Group>[];
   final safeMode = ref.watch(safeModeProvider);
   final suspended = ref.watch(suspendProvider);
   final hotKeys = _trayHotKeys(ref);
@@ -109,10 +111,11 @@ TrayState trayState(Ref ref) {
     tunEnable: clashConfig.tunEnable,
     isStart: isStart,
     suspended: isStart && suspended,
-    groups: listsGroups
-        ? ref.watch(currentGroupsStateProvider).value
-        : const [],
-    selectedMap: listsGroups ? ref.watch(selectedMapProvider) : const {},
+    groups: groups,
+    selectedNames: {
+      for (final group in groups)
+        group.name: ?ref.watch(selectedProxyNameProvider(group.name)),
+    },
     showTrayTitle: appSetting.showTrayTitle,
     monochromeTrayIcon: appSetting.monochromeTrayIcon,
     safeMode: safeMode,

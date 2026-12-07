@@ -49,6 +49,7 @@ TrayState _trayState({
   bool safeMode = false,
   Mode mode = Mode.rule,
   List<Group> groups = const [],
+  Map<String, String> selectedNames = const {},
   Map<HotAction, HotKeyAction> hotKeys = const {},
 }) {
   return TrayState(
@@ -59,7 +60,7 @@ TrayState _trayState({
     tunEnable: tunEnable,
     isStart: isStart,
     groups: groups,
-    selectedMap: const {},
+    selectedNames: selectedNames,
     showTrayTitle: showTrayTitle,
     monochromeTrayIcon: monochromeTrayIcon,
     safeMode: safeMode,
@@ -360,7 +361,6 @@ void main() {
       container.dispose();
       container = ProviderContainer(
         overrides: [
-          selectedProxyNameProvider('Proxy').overrideWithValue('A'),
           trayDelaysProvider.overrideWithValue(
             const TrayDelays(
               urlOf: {'Proxy': 'https://probe.test'},
@@ -381,7 +381,7 @@ void main() {
           Proxy(name: 'D', type: 'Direct'),
         ],
       );
-      await update(_trayState(groups: [group]));
+      await update(_trayState(groups: [group], selectedNames: {'Proxy': 'A'}));
 
       final submenu = _item(showCall(), 'Proxy');
       expect(submenu['detail'], '120');

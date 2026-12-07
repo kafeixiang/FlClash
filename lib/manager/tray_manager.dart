@@ -31,7 +31,7 @@ class _TrayManagerState extends ConsumerState<TrayManager> {
     _subscription = Tray.instance.events.listen(_handleTrayEvent);
     ref.listenManual(trayStateProvider, (_, _) => _requestUpdate());
     ref.listenManual(loadedLocaleProvider, (prev, next) {
-      if (prev != null && prev != next) {
+      if (prev != null) {
         _requestUpdate();
       }
     });

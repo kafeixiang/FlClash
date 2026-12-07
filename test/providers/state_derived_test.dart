@@ -3,8 +3,8 @@ import 'package:fl_clash/common/app_ports.dart';
 import 'package:fl_clash/common/cidr.dart';
 import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/common/mitm_network.dart';
-import 'package:fl_clash/common/tray.dart';
 import 'package:fl_clash/common/system.dart';
+import 'package:fl_clash/common/tray.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/app.dart';
@@ -893,7 +893,7 @@ void main() {
     final plain = container.listen(trayStateProvider, (_, _) {});
     expect(plain.read().groups, isEmpty);
     expect(container.read(currentGroupsStateProvider.exists), isFalse);
-    expect(container.read(selectedMapProvider.exists), isFalse);
+    expect(container.read(selectedProxyNameProvider('G').exists), isFalse);
     plain.close();
 
     trayPort = AppTray.forPlatform(isMacOS: true, isWindows: false);

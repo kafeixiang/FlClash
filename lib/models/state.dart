@@ -37,7 +37,7 @@ abstract class TrayState with _$TrayState {
     required bool isStart,
     @Default(false) bool suspended,
     required List<Group> groups,
-    required Map<String, String> selectedMap,
+    @Default({}) Map<String, String> selectedNames,
     required bool showTrayTitle,
     @Default(true) bool monochromeTrayIcon,
     required bool safeMode,
