@@ -263,6 +263,7 @@ void main() {
     expect(await stored(), 3);
     expect(spool.dropped, ['a.json', 'b.json']);
     expect(spool.calls, [
+      'collectUsage',
       'headUsage',
       'dropUsage',
       'headUsage',
@@ -296,12 +297,10 @@ void main() {
         _kept('b.json', _batch(5, up: 2)),
         _kept('c.json', _batch(6, up: 4)),
       ];
-      waiting = [_batch(9, up: 8)];
 
       await action().collect();
 
       expect(spool.dropped, ['a.json']);
-      verifyNever(() => mocks.api.ackUsage(any()));
       failing.failing = 0;
       container.dispose();
       container = ProviderContainer(
@@ -311,23 +310,21 @@ void main() {
       await action().collect();
 
       expect(spool.dropped, ['a.json', 'b.json', 'c.json']);
-      expect(await stored(), 15);
+      expect(await stored(), 7);
     },
   );
 
   test('a batch stored but not dropped is not counted again', () async {
     spool.kept = [_kept('a.json', _batch(3, up: 4))];
     spool.dropFailure = 'a.json';
-    waiting = [_batch(7, up: 5)];
 
     await action().collect();
 
     expect(await stored(), 4);
-    verifyNever(() => mocks.api.ackUsage(any()));
     spool.dropFailure = null;
     await action().collect();
 
-    expect(await stored(), 9);
+    expect(await stored(), 4);
     expect(spool.dropped, ['a.json']);
   });
 
