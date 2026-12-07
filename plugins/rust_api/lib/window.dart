@@ -205,6 +205,10 @@ abstract class DesktopWindow {
 
   Future<void> setTitleBarStyle(TitleBarStyle style);
 
+  /// The width the caption buttons take at the right end of a hidden title
+  /// bar, which Windows keeps out of the top resize band.
+  Future<void> setCaptionButtonsWidth(double width);
+
   Future<void> setSkipTaskbar(bool value);
 
   Future<void> setRoundedCorners(bool value);
@@ -393,6 +397,11 @@ class _NativeDesktopWindow extends DesktopWindow {
   @override
   Future<void> setTitleBarStyle(TitleBarStyle style) {
     return native.windowSetTitleBarStyle(style: style);
+  }
+
+  @override
+  Future<void> setCaptionButtonsWidth(double width) {
+    return native.windowSetCaptionButtonsWidth(width: width);
   }
 
   @override

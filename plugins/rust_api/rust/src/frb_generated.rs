@@ -41,7 +41,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -25682256;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 266401668;
 
 // Section: executor
 
@@ -2822,6 +2822,40 @@ fn wire__crate__api__window__window_set_bounds_impl(
         },
     )
 }
+fn wire__crate__api__window__window_set_caption_buttons_width_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "window_set_caption_buttons_width",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_width = <f64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok =
+                        crate::api::window::window_set_caption_buttons_width(api_width)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__window__window_set_effect_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -4166,47 +4200,53 @@ fn pde_ffi_dispatcher_primary_impl(
             data_len,
         ),
         71 => wire__crate__api__window__window_set_bounds_impl(port, ptr, rust_vec_len, data_len),
-        72 => wire__crate__api__window__window_set_effect_impl(port, ptr, rust_vec_len, data_len),
-        73 => {
+        72 => wire__crate__api__window__window_set_caption_buttons_width_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        73 => wire__crate__api__window__window_set_effect_impl(port, ptr, rust_vec_len, data_len),
+        74 => {
             wire__crate__api__window__window_set_full_screen_impl(port, ptr, rust_vec_len, data_len)
         }
-        74 => wire__crate__api__window__window_set_minimum_size_impl(
+        75 => wire__crate__api__window__window_set_minimum_size_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        75 => wire__crate__api__window__window_set_prevent_close_impl(
+        76 => wire__crate__api__window__window_set_prevent_close_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        76 => wire__crate__api__window__window_set_rounded_corners_impl(
+        77 => wire__crate__api__window__window_set_rounded_corners_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        77 => wire__crate__api__window__window_set_skip_taskbar_impl(
+        78 => wire__crate__api__window__window_set_skip_taskbar_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        78 => wire__crate__api__window__window_set_title_bar_style_impl(
+        79 => wire__crate__api__window__window_set_title_bar_style_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        79 => wire__crate__api__window__window_show_impl(port, ptr, rust_vec_len, data_len),
-        80 => wire__crate__api__window__window_signals_impl(port, ptr, rust_vec_len, data_len),
-        81 => {
+        80 => wire__crate__api__window__window_show_impl(port, ptr, rust_vec_len, data_len),
+        81 => wire__crate__api__window__window_signals_impl(port, ptr, rust_vec_len, data_len),
+        82 => {
             wire__crate__api__window__window_start_dragging_impl(port, ptr, rust_vec_len, data_len)
         }
-        82 => wire__crate__api__window__window_unmaximize_impl(port, ptr, rust_vec_len, data_len),
-        83 => wire__crate__api__editor__words_extract_impl(port, ptr, rust_vec_len, data_len),
+        83 => wire__crate__api__window__window_unmaximize_impl(port, ptr, rust_vec_len, data_len),
+        84 => wire__crate__api__editor__words_extract_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }

@@ -2184,7 +2184,10 @@ nothing is shown natively).
   where DWM draws the whole caption over any strip shorter than one). Windows 10 gets its top border the Windows
   Terminal way instead: while no accent effect is on, the DWM frame is extended over the caption height, the module
   places the Flutter view one physical pixel lower, paints that row black, which DWM treats as alpha 0, and hit-tests
-  it as `HTTOP`. The module therefore owns the view placement on `WM_SIZE`. Mica extends the whole frame, under which
+  it as `HTTOP`. The module therefore owns the view placement on `WM_SIZE`. On both versions the top resize band is as
+  tall as the sizing frame of the other edges: the module subclasses the `FLUTTERVIEW` child, which answers
+  `HTTRANSPARENT` inside the band so the top-level window takes the hit test, except over the caption buttons, whose
+  width `WindowHeaderBar` reports through `setCaptionButtonsWidth`; until it does, the band is only the strip above. Mica extends the whole frame, under which
   DWM would draw its own caption buttons, so a hidden title bar under Mica clears `WS_SYSMENU`. Fullscreen is emulated:
   the module raises `enterFullScreen` and `leaveFullScreen` itself and mutes `WM_SIZE` while it is on. Single instance:
   the runner calls the exported `flclash_find_running_window`, `flclash_forward_links` and `flclash_activate_window`

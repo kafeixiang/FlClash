@@ -138,10 +138,12 @@ void main() {
   group('WindowHeaderBar on Windows', () {
     late ValueNotifier<WindowCaptionState> caption;
     late List<String> events;
+    late List<double> captionWidths;
 
     setUp(() {
       caption = ValueNotifier(const WindowCaptionState());
       events = [];
+      captionWidths = [];
     });
 
     tearDown(() {
@@ -174,6 +176,7 @@ void main() {
               WindowHeaderBar(
                 height: _windowsHeaderHeight,
                 onDragStart: () => events.add('drag'),
+                onActionsWidthChanged: captionWidths.add,
                 onDoubleTap: () => events.add('maximize'),
                 actions: WindowHeaderActions(
                   state: caption,
@@ -230,6 +233,19 @@ void main() {
         reason: 'the buttons spill over the page below the bar',
       );
       expect(actions.right, bar.right);
+    });
+
+    testWidgets('the caption buttons report the width they take once', (
+      tester,
+    ) async {
+      await pumpBar(tester, width: 900);
+
+      final actions = tester.getRect(find.byType(WindowHeaderActions));
+      expect(actions.right, barRect(tester).right);
+      expect(captionWidths, [actions.width]);
+
+      await pumpBar(tester, width: 700);
+      expect(captionWidths, [actions.width]);
     });
 
     testWidgets('every caption button is drawn inside the bar', (tester) async {
