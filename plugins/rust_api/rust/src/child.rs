@@ -296,16 +296,16 @@ mod tests {
 
     #[test]
     fn a_concurrent_wait_for_any_child_takes_none_of_ours() {
-        let other = std::process::Command::new("sleep")
+        let mut other = std::process::Command::new("sleep")
             .arg("30")
             .spawn()
             .unwrap();
-        let other = other.id() as libc::pid_t;
+        let other_pid = other.id() as libc::pid_t;
         let reaper = std::thread::spawn(move || {
             let mut taken = Vec::new();
             loop {
                 match unsafe { libc::wait(std::ptr::null_mut()) } {
-                    pid if pid == other => return taken,
+                    pid if pid == other_pid => return taken,
                     pid if pid > 0 => taken.push(pid),
                     _ if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted => {}
                     _ => return taken,
@@ -313,8 +313,10 @@ mod tests {
             }
         });
         let results: Vec<_> = (0..50).map(|_| status("true", &[""; 0])).collect();
-        unsafe { libc::kill(other, libc::SIGKILL) };
+        other.kill().unwrap();
         assert_eq!(reaper.join().unwrap(), Vec::<libc::pid_t>::new());
+        let taken_by_reaper = other.wait().unwrap_err();
+        assert_eq!(taken_by_reaper.raw_os_error(), Some(libc::ECHILD));
         assert!(results
             .iter()
             .all(|result| result.as_ref().is_ok_and(ExitStatus::success)));
