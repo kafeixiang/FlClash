@@ -926,9 +926,7 @@ over it, as iOS's does, and lets go 0.2 s after the change, as LiquidGlassKit's 
 - Glass builds no pipelines ahead of use. A warm-up that rendered panes offscreen once the first frame landed was
   dropped: after an install, with no pipeline cache on disk, it compiled on the raster thread just as the app was first
   used, to spare the first menu and lens only a few pipelines.
-- A pane is a rounded rectangle, each corner with its own radius, unless a `clipper` gives it a path, as the start
-  button's cookie does. The shader reads that path as its reach from the pane's center in 64 directions, so it must
-  meet every ray from the center once.
+- A pane is a rounded rectangle, each corner with its own radius, or the pills of a `GooSurface`.
 - Without Impeller's shader filters (Skia on the Intel macOS build and under plain `flutter test`) a pane frosts from
   its capture: blur, saturation, brightness, tint, and a rim, with no refraction; the tint is not thickened there, as it
   is where a pane has no capture, since the capture holds the blur. `flutter test --enable-impeller` runs the shader, so
