@@ -1,4 +1,4 @@
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 use std::process::{Command, Stdio};
 
 pub use crate::api::proxy::ProxyCommand;
@@ -35,7 +35,7 @@ pub fn run_all(
     executed
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 pub fn spawn(command: &ProxyCommand) -> bool {
     Command::new(&command.program)
         .args(&command.args)
@@ -89,7 +89,6 @@ mod tests {
         assert_eq!(ran, ["a", "b"]);
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn a_program_that_cannot_launch_fails() {
         assert!(!super::spawn(&ProxyCommand::new(
