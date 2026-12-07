@@ -148,22 +148,34 @@ void main() {
       ),
       [(name: 'JP', up: 10, down: 2), (name: 'DIRECT', up: 1, down: 5)],
     );
+    expect(await database.daysOf(mail, 20260301, 20260302), {
+      20260301: const UsageSum(proxyUp: 1, proxyDown: 2),
+      20260302: const UsageSum(
+        proxyUp: 10,
+        proxyDown: 2,
+        directUp: 1,
+        directDown: 5,
+      ),
+    });
+    expect(await database.daysOf(japan, 20260302, 20260302), {
+      20260302: const UsageSum(proxyUp: 10, proxyDown: 2),
+    });
     expect(
-      await database.sumOf(mail, 20260301, 20260302),
-      const UsageSum(proxyUp: 11, proxyDown: 4, directUp: 1, directDown: 5),
-    );
-    expect(
-      await database.sumOf(japan, 20260302, 20260302),
-      const UsageSum(proxyUp: 10, proxyDown: 2),
-    );
-    expect(
-      await database.sumOf(
+      await database.daysOf(
         (dimension: UsageDimension.app, name: 'none'),
         20260301,
         20260302,
       ),
-      const UsageSum(),
+      isEmpty,
     );
+  });
+
+  test('history is anything ever stored', () async {
+    expect(await database.recorded(), isFalse);
+
+    await database.ingest(1, [_sample(DateTime(2026, 3, 1, 12))]);
+
+    expect(await database.recorded(), isTrue);
   });
 
   test(

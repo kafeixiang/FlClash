@@ -4,7 +4,9 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/database/usage.dart';
 import 'package:fl_clash/features/usage/usage_period.dart';
 import 'package:fl_clash/providers/action.dart';
+import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/usage.dart';
+import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/dashboard/style.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
@@ -14,6 +16,31 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'usage_all.dart';
 import 'usage_detail.dart';
 import 'usage_summary.dart';
+
+const _dimensions = [
+  UsageDimension.app,
+  UsageDimension.domain,
+  UsageDimension.node,
+];
+
+typedef _Shown = ({
+  UsageRange range,
+  int? selected,
+  int from,
+  int to,
+  List<UsageSum> bars,
+  List<UsageTop> tops,
+});
+
+void showUsageSheet(BuildContext context) {
+  showNestedSheet<void>(context, builder: (_) => const UsageView());
+}
+
+void turnOnUsage(WidgetRef ref) {
+  ref
+      .read(appSettingProvider.notifier)
+      .update((state) => state.copyWith(trafficStatistics: true));
+}
 
 class UsageView extends ConsumerStatefulWidget {
   const UsageView({super.key});
@@ -25,12 +52,14 @@ class UsageView extends ConsumerStatefulWidget {
 class _UsageViewState extends ConsumerState<UsageView>
     with WidgetsBindingObserver, ActivePollingMixin<UsageView> {
   static const _columnsFrom = 840.0;
+  static const _periodsWidth = 300.0;
 
   late final ScrollController _controller;
   var _period = UsagePeriod.day;
   var _offset = 0;
   var _today = _currentDay();
   int? _selected;
+  _Shown? _shown;
 
   static DateTime _currentDay() {
     final now = DateTime.now();
@@ -73,84 +102,140 @@ class _UsageViewState extends ConsumerState<UsageView>
     });
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final l = context.appLocalizations;
+  /// The last period read in full, so a switch never empties the page.
+  _Shown? _read() {
     final range = UsageRange(_period, _offset, _today);
-    final bars = ref.watch(usageBarsProvider(range)).value;
     // An hour has only its total stored, so the rankings stay on its day.
-    final hour = _period == UsagePeriod.day && _selected != null;
     final day = _period == UsagePeriod.day || _selected == null
         ? null
         : usageDay(range.dateOfBar(_selected!));
     final from = day ?? range.from;
     final to = day ?? range.to;
+    final bars = ref.watch(usageBarsProvider(range)).value;
+    final tops = [
+      for (final dimension in _dimensions)
+        ref.watch(usageTopProvider(dimension, from, to)),
+    ];
+    if (bars != null && tops.every((top) => top.hasValue || top.hasError)) {
+      _shown = (
+        range: range,
+        selected: _selected,
+        from: from,
+        to: to,
+        bars: bars,
+        tops: [
+          for (final top in tops)
+            top.value ?? (rows: const <UsageRank>[], count: 0),
+        ],
+      );
+    }
+    return _shown;
+  }
+
+  List<Widget> _items(
+    _Shown shown, {
+    required bool recording,
+    required bool wide,
+  }) {
+    final l = context.appLocalizations;
+    final (:range, :selected, :from, :to, :bars, :tops) = shown;
+    final hour = range.period == UsagePeriod.day && selected != null;
     final note = hour ? l.usageAllDay(usageRangeTitle(context, range)) : null;
     final scope =
         note ??
-        (day == null
+        (selected == null
             ? usageRangeTitle(context, range)
-            : usageBarName(context, range, _selected!));
+            : usageBarName(context, range, selected));
+    final periods = ConnectedButtonBar<UsagePeriod>(
+      segments: [
+        (UsagePeriod.day, l.usageDay),
+        (UsagePeriod.week, l.usageWeek),
+        (UsagePeriod.month, l.usageMonth),
+      ],
+      value: _period,
+      onChanged: (period) => _show(period, 0),
+    );
     final sections = [
-      for (final dimension in [
-        UsageDimension.app,
-        UsageDimension.domain,
-        UsageDimension.node,
-      ])
+      for (final (index, dimension) in _dimensions.indexed)
         _Ranking(
           dimension: dimension,
+          top: tops[index],
           note: note,
           scope: scope,
+          range: range,
           from: from,
           to: to,
         ),
     ];
+    return [
+      if (!recording) ...const [_OffNotice(), SizedBox(height: 12)],
+      if (wide)
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: SizedBox(width: _periodsWidth, child: periods),
+        )
+      else
+        periods,
+      const SizedBox(height: 12),
+      UsageSummary(
+        range: range,
+        bars: bars,
+        selected: selected,
+        wide: wide,
+        onSelect: (index) => setState(() => _selected = index),
+        onOlder: () => _show(_period, _offset + 1),
+        onNewer: _offset == 0 ? null : () => _show(_period, _offset - 1),
+      ),
+      if (wide)
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 16,
+          children: [for (final section in sections) Expanded(child: section)],
+        )
+      else
+        ...sections,
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.appLocalizations;
+    final shown = _read();
+    final recording = ref.watch(
+      appSettingProvider.select((state) => state.trafficStatistics),
+    );
+    final history = recording ? null : ref.watch(usageRecordedProvider);
+    final recorded = history == null || history.hasError ? true : history.value;
+    final loading = recorded == null || (recorded && shown == null);
     return Scaffold(
       title: l.trafficUsage,
-      isLoading: bars == null,
-      body: bars == null
+      isLoading: loading,
+      body: loading
           ? const SizedBox.expand()
+          : !recorded
+          ? NullStatus(
+              label: l.usageOff,
+              description: l.usageOffDesc,
+              illustration: NullStatusIllustration.usage,
+              action: TonalButton(
+                size: TonalButtonSize.bar,
+                label: l.turnOn,
+                onPressed: () => turnOnUsage(ref),
+              ),
+            )
           : LayoutBuilder(
               builder: (context, constraints) {
-                final items = [
-                  ConnectedButtonBar<UsagePeriod>(
-                    segments: [
-                      (UsagePeriod.day, l.usageDay),
-                      (UsagePeriod.week, l.usageWeek),
-                      (UsagePeriod.month, l.usageMonth),
-                    ],
-                    value: _period,
-                    onChanged: (period) => _show(period, 0),
-                  ),
-                  const SizedBox(height: 12),
-                  UsageSummary(
-                    range: range,
-                    bars: bars,
-                    selected: _selected,
-                    onSelect: (index) => setState(() => _selected = index),
-                    onOlder: () => _show(_period, _offset + 1),
-                    onNewer: _offset == 0
-                        ? null
-                        : () => _show(_period, _offset - 1),
-                  ),
-                  if (constraints.maxWidth < _columnsFrom)
-                    ...sections
-                  else
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 16,
-                      children: [
-                        for (final section in sections)
-                          Expanded(child: section),
-                      ],
-                    ),
-                ];
+                final items = _items(
+                  shown!,
+                  recording: recording,
+                  wide: constraints.maxWidth >= _columnsFrom,
+                );
                 return PrismListView(
                   controller: _controller,
                   itemCount: items.length,
                   itemBuilder: (_, index) => items[index],
                   padding: context.listInsets.page(
-                    top: context.sectionsTopPadding,
+                    top: context.contentTopPadding,
                     bottom: 20 + context.bottomInset,
                   ),
                 );
@@ -160,63 +245,116 @@ class _UsageViewState extends ConsumerState<UsageView>
   }
 }
 
-class _Ranking extends ConsumerWidget {
+class _OffNotice extends ConsumerWidget {
+  const _OffNotice();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.appLocalizations;
+    return generateGroup([
+      DecorationListItem(
+        title: Text(l.usageOff),
+        subtitle: Text(l.usageOffNotice),
+        trailing: TonalButton(
+          label: l.turnOn,
+          onPressed: () => turnOnUsage(ref),
+        ),
+      ),
+    ]);
+  }
+}
+
+class _Ranking extends StatelessWidget {
   const _Ranking({
     required this.dimension,
+    required this.top,
     required this.note,
     required this.scope,
+    required this.range,
     required this.from,
     required this.to,
   });
 
   final UsageDimension dimension;
+  final UsageTop top;
   final String? note;
   final String scope;
+  final UsageRange range;
   final int from;
   final int to;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final top = ref.watch(usageTopProvider(dimension, from, to)).value;
-    final rows = top?.rows ?? const <UsageRank>[];
+  Widget build(BuildContext context) {
+    final rows = top.rows;
     if (rows.isEmpty) {
       return const SizedBox.shrink();
     }
     final largest = usageLargest(rows);
-    final title = usageDimensionTitle(context, dimension);
     final note = this.note;
-    return generateSection(
-      title: note == null ? title : '$title · $note',
-      items: [
-        for (final row in rows)
-          MemoBuilder(
-            inputs: [dimension, row, largest, scope, from, to],
-            builder: (context) => UsageRankRow(
-              dimension: dimension,
-              rank: row,
-              largest: largest,
-              onTap: () => showUsageDetail(
-                context,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListHeader(
+          title: usageDimensionTitle(context, dimension),
+          trailing: note == null
+              ? null
+              : Text(note, style: context.listCaptionStyle),
+        ),
+        generateGroup([
+          for (final row in rows)
+            MemoBuilder(
+              inputs: [dimension, row, largest, scope, range, from, to],
+              builder: (context) => UsageRankRow(
                 dimension: dimension,
-                name: row.name,
-                scope: scope,
-                from: from,
-                to: to,
+                rank: row,
+                largest: largest,
+                onTap: () => showUsageDetail(
+                  context,
+                  dimension: dimension,
+                  name: row.name,
+                  scope: scope,
+                  range: range,
+                  from: from,
+                  to: to,
+                ),
               ),
             ),
-          ),
-        if (top!.count > rows.length)
-          ListItem.open(
-            title: Text(context.appLocalizations.viewAll),
-            trailing: Text('${top.count}'),
-            widget: UsageAllView(
-              dimension: dimension,
-              scope: scope,
-              from: from,
-              to: to,
-            ),
-          ),
+          if (top.count > rows.length) _buildAll(context),
+        ]),
       ],
+    );
+  }
+
+  Widget _buildAll(BuildContext context) {
+    final l = context.appLocalizations;
+    return DecorationListItem(
+      title: Text(switch (dimension) {
+        UsageDimension.app => l.usageAllApps,
+        UsageDimension.domain || UsageDimension.host => l.usageAllDomains,
+        UsageDimension.node => l.usageAllNodes,
+      }),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 8,
+        children: [
+          Text('${top.count}', style: context.listValueStyle.toTabular),
+          GlyphIcon(
+            AppGlyphs.chevronForward,
+            size: 16,
+            color: context.colorScheme.onSurfaceVariant,
+          ),
+        ],
+      ),
+      onPressed: () => BaseNavigator.push(
+        context,
+        UsageAllView(
+          dimension: dimension,
+          scope: scope,
+          range: range,
+          from: from,
+          to: to,
+        ),
+      ),
     );
   }
 }
@@ -260,13 +398,15 @@ class UsageRankRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final total = rank.up + rank.down;
     final name = usageItemName(context, ref, dimension, rank.name);
-    final inset = DashboardColors.of(context).tone2;
-    final row = ListRow(
-      horizontalTitleGap: 12,
+    // The names folded together have no one item to open.
+    final folded = rank.name.isEmpty && dimension != UsageDimension.app;
+    return DecorationListItem(
       minVerticalPadding: 11,
-      leading: dimension == UsageDimension.domain
-          ? null
-          : UsageItemMark(dimension: dimension, name: rank.name, shown: name),
+      horizontalTitleGap: 12,
+      leading: dimension == UsageDimension.app
+          ? UsageAppMark(name: rank.name, shown: name)
+          : null,
+      onPressed: folded ? null : onTap,
       title: Row(
         spacing: 12,
         children: [
@@ -275,15 +415,14 @@ class UsageRankRow extends ConsumerWidget {
               name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppTextStyle.body.of(context),
+              style: folded
+                  ? TextStyle(color: context.colorScheme.onSurfaceVariant)
+                  : null,
             ),
           ),
           Text(
             dashboardTraffic(total),
-            style: AppTextStyle.subheadline
-                .of(context)
-                .toTabular
-                .copyWith(color: context.colorScheme.onSurfaceVariant),
+            style: context.listValueStyle.toTabular,
           ),
         ],
       ),
@@ -294,7 +433,7 @@ class UsageRankRow extends ConsumerWidget {
           child: SizedBox(
             height: 4,
             child: ColoredBox(
-              color: inset,
+              color: SurfaceLevel.inset.colorOf(context.colorScheme),
               child: FractionallySizedBox(
                 alignment: AlignmentDirectional.centerStart,
                 widthFactor: (total / largest).clamp(0.02, 1),
@@ -305,56 +444,38 @@ class UsageRankRow extends ConsumerWidget {
         ),
       ),
     );
-    final onTap = this.onTap;
-    if (onTap == null) {
-      return row;
-    }
-    return PressSurface(
-      fill: Colors.transparent,
-      shape: AppShape.all(AppCorner.md),
-      onPressed: onTap,
-      child: row,
-    );
   }
 }
 
-/// An app's icon, or the first letter of what an item is shown as.
-class UsageItemMark extends StatelessWidget {
-  const UsageItemMark({
+class UsageAppMark extends StatelessWidget {
+  const UsageAppMark({
     super.key,
-    required this.dimension,
     required this.name,
     required this.shown,
+    this.size = 40,
   });
 
-  static const _size = 40.0;
-
-  final UsageDimension dimension;
   final String name;
   final String shown;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
-    final letter = Container(
-      width: _size,
-      height: _size,
-      alignment: Alignment.center,
-      decoration: ShapeDecoration(
-        color: DashboardColors.of(context).tone2,
-        shape: AppShape.all(AppCorner.sm),
-      ),
-      child: Text(
-        shown.characters.first.toUpperCase(),
-        style: AppTextStyle.subheadline.of(context, emphasized: true),
-      ),
-    );
-    if (dimension != UsageDimension.app) {
-      return letter;
-    }
     return OwnPackageIcon(
       packageName: name,
-      size: _size,
-      builder: (_, icon) => icon ?? letter,
+      size: size,
+      builder: (context, icon) => SizedBox.square(
+        dimension: size,
+        child:
+            icon ??
+            Center(
+              child: InsetWell(
+                size: (size * hostAppIconBody).roundToDouble(),
+                label: shown.characters.first.toUpperCase(),
+                style: AppTextStyle.body.of(context, emphasized: true),
+              ),
+            ),
+      ),
     );
   }
 }

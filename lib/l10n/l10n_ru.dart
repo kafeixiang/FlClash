@@ -102,6 +102,51 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
+  String get usageAllApps => 'Все приложения';
+
+  @override
+  String get usageAllDomains => 'Все домены';
+
+  @override
+  String get usageAllNodes => 'Все узлы';
+
+  @override
+  String get usageAppDetail => 'О приложении';
+
+  @override
+  String get usageDomainDetail => 'О домене';
+
+  @override
+  String get usageNodeDetail => 'Об узле';
+
+  @override
+  String get usageHosts => 'Имена хостов';
+
+  @override
+  String usageShare(Object percent) {
+    return '$percent% от общего';
+  }
+
+  @override
+  String get usageOff => 'Статистика трафика выключена';
+
+  @override
+  String get usageOffNotice => 'Новый трафик не записывается';
+
+  @override
+  String get usageOffDesc =>
+      'Включите, чтобы учитывать трафик по приложениям, доменам и узлам. Данные хранятся только на этом устройстве.';
+
+  @override
+  String get usageNotRecording => 'Не записывается';
+
+  @override
+  String get usageNoTraffic => 'Трафика пока нет';
+
+  @override
+  String get usageTodayNarrow => 'Сег.';
+
+  @override
   String get trafficUsage => 'Статистика трафика';
 
   @override

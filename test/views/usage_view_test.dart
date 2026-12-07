@@ -1,5 +1,6 @@
 import 'package:drift/native.dart';
 import 'package:fl_clash/database/usage.dart';
+import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/providers/usage.dart';
 import 'package:fl_clash/views/usage/usage.dart';
@@ -166,10 +167,14 @@ void main() {
   for (final (row, shown, hidden) in [
     (
       'browser',
-      ['browser.example', 'HK'],
-      ['mail', 'mail.example', '.example'],
+      ['browser.example', 'HK', 'App details', '33% of total'],
+      ['mail', 'mail.example', '.example', 'a.browser.example'],
     ),
-    ('browser.example', ['browser', 'HK'], ['mail', 'Unknown']),
+    (
+      'browser.example',
+      ['browser', 'HK', 'a.browser.example', 'Domain details'],
+      ['mail', 'Unknown'],
+    ),
     ('HK', ['browser', 'browser.example', 'Unknown', '.example'], ['mail']),
     ('Unknown', ['.example', 'HK'], ['browser', 'browser.example']),
   ]) {
@@ -440,6 +445,122 @@ void main() {
     },
   );
 
+  testWidgets('a switch of period keeps the page drawn while it reads', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final now = DateTime.now();
+    final noon = DateTime(now.year, now.month, now.day, 12);
+    await tester.runAsync(
+      () => usageDatabase.ingest(1, [_sample(noon, 'browser')]),
+    );
+
+    await tester.pumpWidget(
+      TestApp(
+        overrides: [packageIconSourceProvider.overrideWithValue(null)],
+        child: const UsageView(),
+      ),
+    );
+    await _until(tester, () => _shows(find.text('browser')));
+    await tester.tap(find.text('Week'));
+    await tester.pump();
+
+    expect(find.text('browser'), findsOneWidget);
+    expect(find.text('browser.example'), findsOneWidget);
+    await _until(tester, () => _shows(find.text('This week')));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(usageDatabase.close);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('the names folded together open nothing', (tester) async {
+    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final now = DateTime.now();
+    final noon = DateTime(now.year, now.month, now.day, 12);
+    await tester.runAsync(
+      () => usageDatabase.ingest(1, [
+        UsageSample(
+          slot: noon.toUtc(),
+          app: 'browser',
+          domain: '',
+          host: '',
+          node: 'HK',
+          direct: false,
+          up: 1024,
+          down: 1024,
+        ),
+      ]),
+    );
+
+    await tester.pumpWidget(
+      TestApp(
+        overrides: [packageIconSourceProvider.overrideWithValue(null)],
+        child: const UsageView(),
+      ),
+    );
+    await _until(tester, () => _shows(find.text('Other')));
+    await tester.tap(find.text('Other'));
+    await _settle(tester);
+
+    expect(find.byType(UsageDetailSheet), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(usageDatabase.close);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  for (final history in [false, true]) {
+    final state = history ? 'keeps its history' : 'is empty';
+    testWidgets('a page not recording $state and turns it on', (tester) async {
+      tester.view.physicalSize = const Size(400, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final now = DateTime.now();
+      final noon = DateTime(now.year, now.month, now.day, 12);
+      if (history) {
+        await tester.runAsync(
+          () => usageDatabase.ingest(1, [_sample(noon, 'browser')]),
+        );
+      }
+
+      await tester.pumpWidget(
+        TestApp(
+          overrides: [
+            appSettingProvider.overrideWithBuild(
+              (_, _) => const AppSettingProps(trafficStatistics: false),
+            ),
+            packageIconSourceProvider.overrideWithValue(null),
+          ],
+          child: const UsageView(),
+        ),
+      );
+      await _until(
+        tester,
+        () => _shows(find.text('Traffic statistics are off')),
+      );
+
+      expect(find.text('Week'), history ? findsOneWidget : findsNothing);
+      if (history) {
+        await _until(tester, () => _shows(find.text('browser')));
+      }
+
+      await tester.tap(find.text('Turn on'));
+      await _until(tester, () => _shows(find.text('Week')));
+      await _settle(tester);
+
+      expect(find.text('Traffic statistics are off'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(usageDatabase.close);
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
+
   testWidgets('a detail that cannot be read says so', (tester) async {
     tester.view.physicalSize = const Size(400, 1600);
     tester.view.devicePixelRatio = 1;
@@ -485,6 +606,6 @@ class _UnreadableSums extends UsageDatabase {
   _UnreadableSums(super.executor);
 
   @override
-  Future<UsageSum> sumOf(UsageItem item, int from, int to) async =>
+  Future<Map<int, UsageSum>> daysOf(UsageItem item, int from, int to) async =>
       throw StateError('unreadable');
 }

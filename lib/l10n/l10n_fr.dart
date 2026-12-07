@@ -102,6 +102,51 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
+  String get usageAllApps => 'Toutes les applications';
+
+  @override
+  String get usageAllDomains => 'Tous les domaines';
+
+  @override
+  String get usageAllNodes => 'Tous les nœuds';
+
+  @override
+  String get usageAppDetail => 'Détails de l’application';
+
+  @override
+  String get usageDomainDetail => 'Détails du domaine';
+
+  @override
+  String get usageNodeDetail => 'Détails du nœud';
+
+  @override
+  String get usageHosts => 'Noms d’hôte';
+
+  @override
+  String usageShare(Object percent) {
+    return '$percent % du total';
+  }
+
+  @override
+  String get usageOff => 'Les statistiques de trafic sont désactivées';
+
+  @override
+  String get usageOffNotice => 'Le nouveau trafic n’est pas enregistré';
+
+  @override
+  String get usageOffDesc =>
+      'Activez-les pour suivre l’utilisation par application, domaine et nœud. Les données restent sur cet appareil.';
+
+  @override
+  String get usageNotRecording => 'Aucun enregistrement';
+
+  @override
+  String get usageNoTraffic => 'Pas encore de trafic';
+
+  @override
+  String get usageTodayNarrow => 'Auj.';
+
+  @override
   String get trafficUsage => 'Trafic utilisé';
 
   @override

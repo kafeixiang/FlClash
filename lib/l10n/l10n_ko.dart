@@ -102,6 +102,50 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String get usageAllApps => '모든 앱';
+
+  @override
+  String get usageAllDomains => '모든 도메인';
+
+  @override
+  String get usageAllNodes => '모든 노드';
+
+  @override
+  String get usageAppDetail => '앱 상세';
+
+  @override
+  String get usageDomainDetail => '도메인 상세';
+
+  @override
+  String get usageNodeDetail => '노드 상세';
+
+  @override
+  String get usageHosts => '호스트 이름';
+
+  @override
+  String usageShare(Object percent) {
+    return '전체의 $percent%';
+  }
+
+  @override
+  String get usageOff => '트래픽 통계가 꺼져 있습니다';
+
+  @override
+  String get usageOffNotice => '이후의 트래픽은 기록되지 않습니다';
+
+  @override
+  String get usageOffDesc => '켜면 앱, 도메인, 노드별 사용량을 기록합니다. 데이터는 이 기기에만 저장됩니다';
+
+  @override
+  String get usageNotRecording => '새 트래픽 기록 안 함';
+
+  @override
+  String get usageNoTraffic => '아직 트래픽 없음';
+
+  @override
+  String get usageTodayNarrow => '오늘';
+
+  @override
   String get trafficUsage => '트래픽 사용량';
 
   @override

@@ -1,18 +1,20 @@
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/database/usage.dart';
+import 'package:fl_clash/features/usage/usage_period.dart';
 import 'package:fl_clash/providers/usage.dart';
-import 'package:fl_clash/views/dashboard/style.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'usage.dart';
+import 'usage_summary.dart';
 
 void showUsageDetail(
   BuildContext context, {
   required UsageDimension dimension,
   required String name,
   required String scope,
+  required UsageRange range,
   required int from,
   required int to,
 }) {
@@ -22,6 +24,7 @@ void showUsageDetail(
       dimension: dimension,
       name: name,
       scope: scope,
+      range: range,
       from: from,
       to: to,
     ),
@@ -32,7 +35,8 @@ String usageDimensionTitle(BuildContext context, UsageDimension dimension) {
   final l = context.appLocalizations;
   return switch (dimension) {
     UsageDimension.app => l.usageApps,
-    UsageDimension.domain || UsageDimension.host => l.usageDomains,
+    UsageDimension.domain => l.usageDomains,
+    UsageDimension.host => l.usageHosts,
     UsageDimension.node => l.usageNodes,
   };
 }
@@ -43,6 +47,7 @@ class UsageDetailSheet extends ConsumerWidget {
     required this.dimension,
     required this.name,
     required this.scope,
+    required this.range,
     required this.from,
     required this.to,
   });
@@ -50,21 +55,29 @@ class UsageDetailSheet extends ConsumerWidget {
   final UsageDimension dimension;
   final String name;
   final String scope;
+  final UsageRange range;
   final int from;
   final int to;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(usageDetailProvider(dimension, name, from, to));
+    final l = context.appLocalizations;
+    final state = ref.watch(
+      usageDetailProvider(dimension, name, range, from, to),
+    );
     final detail = state.value;
     final error = detail == null ? state.error : null;
     return DetailSheet(
-      title: usageItemName(context, ref, dimension, name),
+      title: switch (dimension) {
+        UsageDimension.app => l.usageAppDetail,
+        UsageDimension.domain || UsageDimension.host => l.usageDomainDetail,
+        UsageDimension.node => l.usageNodeDetail,
+      },
       child: NullStatusSwitcher(
         isLoading: detail == null && error == null,
         child: error != null
             ? NullStatus(
-                label: context.appLocalizations.error,
+                label: l.error,
                 description: '$error',
                 illustration: NullStatusIllustration.error,
               )
@@ -83,8 +96,19 @@ class UsageDetailSheet extends ConsumerWidget {
                           child: _Head(
                             dimension: dimension,
                             name: name,
-                            scope: scope,
-                            sum: detail.sum,
+                            share: detail.share,
+                          ),
+                        ),
+                        SliverPadding(
+                          padding: const EdgeInsets.only(top: 24),
+                          sliver: SliverToBoxAdapter(
+                            child: _Card(
+                              scope: scope,
+                              range: range,
+                              from: from,
+                              to: to,
+                              detail: detail,
+                            ),
                           ),
                         ),
                         NextFrame.sliver(
@@ -132,105 +156,79 @@ class _Head extends ConsumerWidget {
   const _Head({
     required this.dimension,
     required this.name,
-    required this.scope,
-    required this.sum,
+    required this.share,
   });
 
   final UsageDimension dimension;
   final String name;
-  final String scope;
-  final UsageSum sum;
+  final int share;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final l = context.appLocalizations;
-    final colors = DashboardColors.of(context);
-    final secondary = AppTextStyle.footnote
-        .of(context)
-        .toTabular
-        .copyWith(color: context.colorScheme.onSurfaceVariant);
-    final parts = [
-      (
-        label: l.usageProxy,
-        value: sum.proxy,
-        color: context.colorScheme.primary,
+    final shown = usageItemName(context, ref, dimension, name);
+    return DetailHeader(
+      well: dimension == UsageDimension.app
+          ? (size) => UsageAppMark(name: name, shown: shown, size: size)
+          : null,
+      title: shown,
+      subtitle: RecordLabelLine(
+        text: dimension == UsageDimension.app && shown != name ? name : '',
+        labels: [
+          RecordLabel(label: context.appLocalizations.usageShare(share)),
+        ],
       ),
-      (label: l.direct, value: sum.direct, color: colors.series2),
-    ];
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-      decoration: ShapeDecoration(
-        color: colors.card,
-        shape: AppShape.all(AppCorner.xl),
-      ),
+    );
+  }
+}
+
+class _Card extends StatelessWidget {
+  const _Card({
+    required this.scope,
+    required this.range,
+    required this.from,
+    required this.to,
+    required this.detail,
+  });
+
+  final String scope;
+  final UsageRange range;
+  final int from;
+  final int to;
+  final UsageDetail detail;
+
+  int? get _selected {
+    if (from != to) {
+      return null;
+    }
+    for (var index = 0; index < detail.bars.length; index++) {
+      if (usageDay(range.dateOfBar(index)) == from) {
+        return index;
+      }
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return UsageCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 14,
         children: [
-          Row(
-            spacing: 14,
-            children: [
-              if (dimension != UsageDimension.domain)
-                UsageItemMark(
-                  dimension: dimension,
-                  name: name,
-                  shown: usageItemName(context, ref, dimension, name),
-                ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      scope,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: secondary,
-                    ),
-                    Text(
-                      dashboardTraffic(sum.total),
-                      style: DashboardText.figure(
-                        context,
-                        AppTextStyle.largeTitle,
-                      ),
-                    ),
-                    Text(
-                      '↓ ${dashboardTraffic(sum.down)}   '
-                      '↑ ${dashboardTraffic(sum.up)}',
-                      style: secondary,
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          UsageFigures(
+            sum: detail.sum,
+            caption: scope,
+            style: AppTextStyle.title1,
+            ringSize: 60,
           ),
-          const SizedBox(height: 14),
-          ProportionBar(
-            segments: [
-              for (final part in parts) (value: part.value, color: part.color),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 16,
-            runSpacing: 4,
-            children: [
-              for (final part in parts)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 6,
-                  children: [
-                    DecoratedBox(
-                      decoration: ShapeDecoration(
-                        color: part.color,
-                        shape: AppShape.circle,
-                      ),
-                      child: const SizedBox.square(dimension: 8),
-                    ),
-                    Text(part.label, style: DashboardText.label(context)),
-                    Text(dashboardTraffic(part.value), style: secondary),
-                  ],
-                ),
-            ],
-          ),
+          if (detail.bars.isNotEmpty)
+            UsageBars(
+              range: range,
+              bars: detail.bars,
+              selected: _selected,
+              height: 72,
+            ),
+          UsageSplit(sum: detail.sum),
         ],
       ),
     );

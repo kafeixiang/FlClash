@@ -3,9 +3,10 @@ import 'dart:math' as math;
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/database/usage.dart';
 import 'package:fl_clash/features/usage/usage_period.dart';
+import 'package:fl_clash/providers/usage.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
-import 'package:fl_clash/ui/ui.dart';
 import 'package:fl_clash/views/dashboard/style.dart';
+import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
@@ -45,7 +46,305 @@ String usageBarName(BuildContext context, UsageRange range, int index) {
       : '$day ${DateFormat.E(locale).format(date)}';
 }
 
-/// The totals, the proxied share and one stacked bar for each hour or day.
+TextStyle _secondary(BuildContext context) => AppTextStyle.footnote
+    .of(context)
+    .toTabular
+    .copyWith(color: context.colorScheme.onSurfaceVariant);
+
+/// A card of figures, cornered as the grouped lists under it.
+class UsageCard extends StatelessWidget {
+  const UsageCard({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      shape: AppShape.all(AppCorner.listGroup),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+      child: child,
+    );
+  }
+}
+
+class UsageFigures extends StatelessWidget {
+  const UsageFigures({
+    super.key,
+    required this.sum,
+    this.caption,
+    this.style = AppTextStyle.largeTitle,
+    this.ringSize = 68,
+  });
+
+  final UsageSum sum;
+  final String? caption;
+  final AppTextStyle style;
+  final double ringSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.appLocalizations;
+    final total = sum.total.traffic;
+    final secondary = _secondary(context);
+    final caption = this.caption;
+    return Row(
+      spacing: 16,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 2,
+            children: [
+              if (caption != null)
+                Text(
+                  caption,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: secondary,
+                ),
+              Text.rich(
+                TextSpan(
+                  text: total.value,
+                  style: DashboardText.figure(context, style),
+                  children: [
+                    TextSpan(
+                      text: ' ${total.unit}',
+                      style: AppTextStyle.subheadline
+                          .of(context)
+                          .copyWith(
+                            color: context.colorScheme.onSurfaceVariant,
+                          ),
+                    ),
+                  ],
+                ),
+                maxLines: 1,
+              ),
+              Wrap(
+                spacing: 12,
+                children: [
+                  for (final (glyph, label, value) in [
+                    (AppGlyphs.arrowDown, l.download, sum.down),
+                    (AppGlyphs.arrowUp, l.upload, sum.up),
+                  ])
+                    Semantics(
+                      label: label,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 3,
+                        children: [
+                          GlyphIcon(
+                            glyph,
+                            size: footnoteGlyphSize,
+                            color: secondary.color,
+                          ),
+                          Text(dashboardTraffic(value), style: secondary),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        Semantics(
+          label: l.usageProxyShare(sum.proxyPercent),
+          child: SizedBox.square(
+            dimension: ringSize,
+            child: CustomPaint(
+              painter: UsageRingPainter(
+                share: sum.total == 0 ? 0 : sum.proxy / sum.total,
+                active: context.colorScheme.primary,
+                track: DashboardColors.of(context).series2,
+              ),
+              child: Center(
+                child: Text(
+                  '${sum.proxyPercent}%',
+                  style: AppTextStyle.subheadline
+                      .of(context, emphasized: true)
+                      .toTabular,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class UsageSplit extends StatelessWidget {
+  const UsageSplit({super.key, required this.sum});
+
+  final UsageSum sum;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.appLocalizations;
+    return Row(
+      spacing: 10,
+      children: [
+        for (final (label, value, color) in [
+          (l.usageProxy, sum.proxy, context.colorScheme.primary),
+          (l.direct, sum.direct, DashboardColors.of(context).series2),
+        ])
+          Expanded(
+            child: FigureCard(
+              dot: color,
+              label: label,
+              figure: dashboardTraffic(value),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class UsageBars extends StatelessWidget {
+  const UsageBars({
+    super.key,
+    required this.range,
+    required this.bars,
+    required this.selected,
+    required this.height,
+    this.onSelect,
+    this.wide = false,
+  });
+
+  final UsageRange range;
+  final List<UsageSum> bars;
+  final int? selected;
+  final double height;
+  final ValueChanged<int?>? onSelect;
+  final bool wide;
+
+  static double spacingOf(UsageRange range, {required bool wide}) =>
+      switch ((range.period, wide)) {
+        (UsagePeriod.week, false) => 14,
+        (UsagePeriod.week, true) => 28,
+        (_, false) => 3,
+        (_, true) => 6,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final peak = bars.fold(0, (value, bar) => math.max(value, bar.total));
+    final primary = context.colorScheme.primary;
+    final direct = DashboardColors.of(context).series2;
+    final onSelect = this.onSelect;
+    return SizedBox(
+      height: height,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: spacingOf(range, wide: wide),
+        children: [
+          for (final (index, bar) in bars.indexed)
+            Expanded(
+              child: () {
+                final alpha = selected == null || selected == index
+                    ? 1.0
+                    : 0.35;
+                final drawn = UsageBar(
+                  sum: bar,
+                  peak: peak,
+                  height: height,
+                  maxWidth: wide ? 44 : 28,
+                  proxy: primary.withValues(alpha: alpha),
+                  direct: direct.withValues(alpha: alpha),
+                );
+                if (onSelect == null) {
+                  return drawn;
+                }
+                return Semantics(
+                  button: bar.total > 0,
+                  selected: index == selected,
+                  label:
+                      '${usageBarName(context, range, index)}, '
+                      '${dashboardTraffic(bar.total)}',
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: bar.total == 0
+                        ? null
+                        : () => onSelect(index == selected ? null : index),
+                    child: drawn,
+                  ),
+                );
+              }(),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class UsageBar extends StatelessWidget {
+  const UsageBar({
+    super.key,
+    required this.sum,
+    required this.peak,
+    required this.height,
+    required this.maxWidth,
+    required this.proxy,
+    required this.direct,
+    this.emptyHeight = 0,
+  });
+
+  final UsageSum sum;
+  final int peak;
+  final double height;
+  final double maxWidth;
+  final Color proxy;
+  final Color direct;
+
+  /// How much of an hour or day with no traffic is still drawn.
+  final double emptyHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = sum.total == 0
+        ? emptyHeight
+        : math.max(3.0, height * sum.total / peak);
+    final lower = sum.proxy == 0
+        ? 0.0
+        : math.min(total, math.max(2.0, total * sum.proxy / sum.total));
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: ClipRSuperellipse(
+          clipper: const _BarClipper(),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ColoredBox(
+                color: direct,
+                child: SizedBox(height: total - lower),
+              ),
+              ColoredBox(
+                color: proxy,
+                child: SizedBox(height: lower),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Rounds a bar by its width, so a thin one and a wide one keep one shape.
+class _BarClipper extends CustomClipper<RSuperellipse> {
+  const _BarClipper();
+
+  @override
+  RSuperellipse getClip(Size size) => AppRadius.all(
+    math.min(AppCorner.sm, (size.width / 4).roundToDouble()),
+  ).toRSuperellipse(Offset.zero & size);
+
+  @override
+  bool shouldReclip(_BarClipper oldClipper) => false;
+}
+
 class UsageSummary extends StatelessWidget {
   const UsageSummary({
     super.key,
@@ -55,7 +354,10 @@ class UsageSummary extends StatelessWidget {
     required this.onSelect,
     required this.onOlder,
     required this.onNewer,
+    required this.wide,
   });
+
+  static const _sideWidth = 280.0;
 
   final UsageRange range;
   final List<UsageSum> bars;
@@ -63,58 +365,61 @@ class UsageSummary extends StatelessWidget {
   final ValueChanged<int?> onSelect;
   final VoidCallback onOlder;
   final VoidCallback? onNewer;
+  final bool wide;
 
   @override
   Widget build(BuildContext context) {
-    final l = context.appLocalizations;
-    final colors = DashboardColors.of(context);
-    final primary = context.colorScheme.primary;
     final selected = this.selected;
     final sum = selected != null && selected < bars.length
         ? bars[selected]
-        : bars.fold(const UsageSum(), (total, bar) => total + bar);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-      decoration: ShapeDecoration(
-        color: colors.card,
-        shape: AppShape.all(AppCorner.xl),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _Header(
-            range: range,
-            selected: selected,
-            onOlder: onOlder,
-            onNewer: onNewer,
-          ),
-          const SizedBox(height: 10),
-          _Totals(sum: sum),
-          const SizedBox(height: 14),
-          _Chart(
-            range: range,
-            bars: bars,
-            selected: selected,
-            onSelect: onSelect,
-          ),
-          const SizedBox(height: 14),
-          Row(
-            spacing: 10,
-            children: [
-              _Share(label: l.usageProxy, value: sum.proxy, dot: primary),
-              _Share(label: l.direct, value: sum.direct, dot: colors.series2),
-            ],
-          ),
-        ],
-      ),
+        : usageSumOf(bars);
+    final header = _Header(
+      range: range,
+      selected: selected,
+      onOlder: onOlder,
+      onNewer: onNewer,
+    );
+    final chart = _Chart(
+      range: range,
+      bars: bars,
+      selected: selected,
+      onSelect: onSelect,
+      wide: wide,
+    );
+    return UsageCard(
+      child: wide
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 32,
+              children: [
+                SizedBox(
+                  width: _sideWidth,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 20,
+                    children: [
+                      header,
+                      UsageFigures(sum: sum),
+                      UsageSplit(sum: sum),
+                    ],
+                  ),
+                ),
+                Expanded(child: chart),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 14,
+              children: [
+                header,
+                UsageFigures(sum: sum),
+                chart,
+                UsageSplit(sum: sum),
+              ],
+            ),
     );
   }
 }
-
-TextStyle _secondary(BuildContext context) => AppTextStyle.footnote
-    .of(context)
-    .toTabular
-    .copyWith(color: context.colorScheme.onSurfaceVariant);
 
 class _Header extends StatelessWidget {
   const _Header({
@@ -158,68 +463,26 @@ class _Header extends StatelessWidget {
             ],
           ),
         ),
-        IconButton(
-          tooltip: l.usagePrevious,
-          onPressed: onOlder,
-          icon: const GlyphIcon(AppGlyphs.chevronBack),
-        ),
-        IconButton(
-          tooltip: l.usageNext,
-          onPressed: onNewer,
-          icon: const GlyphIcon(AppGlyphs.chevronForward),
-        ),
-      ],
-    );
-  }
-}
-
-class _Totals extends StatelessWidget {
-  const _Totals({required this.sum});
-
-  final UsageSum sum;
-
-  @override
-  Widget build(BuildContext context) {
-    final share = sum.total == 0 ? 0.0 : sum.proxy / sum.total;
-    final percent = sum.proxyPercent;
-    return Row(
-      spacing: 16,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        TonalButtonTheme(
+          size: TonalButtonSize.section,
+          child: TonalButtonGroup(
+            size: TonalButtonSize.section,
             children: [
-              Text(
-                dashboardTraffic(sum.total),
-                style: DashboardText.figure(context, AppTextStyle.largeTitle),
-              ),
-              Text(
-                '↓ ${dashboardTraffic(sum.down)}   '
-                '↑ ${dashboardTraffic(sum.up)}',
-                style: _secondary(context),
-              ),
-            ],
-          ),
-        ),
-        Semantics(
-          label: context.appLocalizations.usageProxyShare(percent),
-          child: SizedBox.square(
-            dimension: 68,
-            child: CustomPaint(
-              painter: UsageRingPainter(
-                share: share,
-                active: context.colorScheme.primary,
-                track: DashboardColors.of(context).series2,
-              ),
-              child: Center(
-                child: Text(
-                  '$percent%',
-                  style: AppTextStyle.subheadline
-                      .of(context, emphasized: true)
-                      .toTabular,
+              AppBarActionButton(
+                data: IconButtonData(
+                  glyph: AppGlyphs.chevronBack,
+                  tooltip: l.usagePrevious,
+                  onPressed: onOlder,
                 ),
               ),
-            ),
+              AppBarActionButton(
+                data: IconButtonData(
+                  glyph: AppGlyphs.chevronForward,
+                  tooltip: l.usageNext,
+                  onPressed: onNewer,
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -233,72 +496,48 @@ class _Chart extends StatelessWidget {
     required this.bars,
     required this.selected,
     required this.onSelect,
+    required this.wide,
   });
-
-  static const _height = 132.0;
 
   final UsageRange range;
   final List<UsageSum> bars;
   final int? selected;
   final ValueChanged<int?> onSelect;
+  final bool wide;
 
   @override
   Widget build(BuildContext context) {
     final peak = bars.fold(0, (value, bar) => math.max(value, bar.total));
-    final spacing = range.period == UsagePeriod.week ? 14.0 : 3.0;
-    final direct = DashboardColors.of(context).series2;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          dashboardTraffic(peak),
-          style: AppTextStyle.caption2
-              .of(context)
-              .copyWith(color: context.colorScheme.onSurfaceVariant),
+        Row(
+          spacing: 8,
+          children: [
+            Text(
+              dashboardTraffic(peak),
+              style: AppTextStyle.caption2
+                  .of(context)
+                  .copyWith(color: context.colorScheme.onSurfaceVariant),
+            ),
+            const Expanded(child: Divider(height: 1)),
+          ],
         ),
-        SizedBox(
-          height: _height,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: spacing,
-            children: [
-              for (final (index, bar) in bars.indexed)
-                Expanded(
-                  child: Semantics(
-                    button: bar.total > 0,
-                    selected: index == selected,
-                    label:
-                        '${usageBarName(context, range, index)}, '
-                        '${dashboardTraffic(bar.total)}',
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: bar.total == 0
-                          ? null
-                          : () => onSelect(index == selected ? null : index),
-                      child: Opacity(
-                        opacity: selected == null || selected == index
-                            ? 1
-                            : 0.35,
-                        child: _Bar(
-                          sum: bar,
-                          peak: peak,
-                          height: _height,
-                          direct: direct,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
+        UsageBars(
+          range: range,
+          bars: bars,
+          selected: selected,
+          onSelect: onSelect,
+          height: wide ? 188 : 132,
+          wide: wide,
         ),
         const SizedBox(height: 6),
         Row(
-          spacing: spacing,
+          spacing: UsageBars.spacingOf(range, wide: wide),
           children: [
             for (var index = 0; index < bars.length; index++)
               Expanded(
-                child: _AxisLabel(range: range, index: index),
+                child: _AxisLabel(range: range, index: index, wide: wide),
               ),
           ],
         ),
@@ -307,72 +546,34 @@ class _Chart extends StatelessWidget {
   }
 }
 
-class _Bar extends StatelessWidget {
-  const _Bar({
-    required this.sum,
-    required this.peak,
-    required this.height,
-    required this.direct,
-  });
-
-  final UsageSum sum;
-  final int peak;
-  final double height;
-  final Color direct;
-
-  @override
-  Widget build(BuildContext context) {
-    final total = sum.total == 0
-        ? 0.0
-        : math.max(3.0, height * sum.total / peak);
-    final proxy = sum.proxy == 0
-        ? 0.0
-        : math.min(total, math.max(2.0, total * sum.proxy / sum.total));
-    return Align(
-      alignment: Alignment.bottomCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 28),
-        child: ClipRSuperellipse(
-          borderRadius: AppRadius.all(AppCorner.xs),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ColoredBox(
-                color: direct,
-                child: SizedBox(height: total - proxy),
-              ),
-              ColoredBox(
-                color: context.colorScheme.primary,
-                child: SizedBox(height: proxy),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _AxisLabel extends StatelessWidget {
-  const _AxisLabel({required this.range, required this.index});
+  const _AxisLabel({
+    required this.range,
+    required this.index,
+    required this.wide,
+  });
 
   final UsageRange range;
   final int index;
+  final bool wide;
 
   @override
   Widget build(BuildContext context) {
     final text = switch (range.period) {
-      UsagePeriod.day => index % 6 == 0 ? '$index' : '',
-      UsagePeriod.week => DateFormat.E(
-        Localizations.localeOf(context).toString(),
-      ).format(range.dateOfBar(index)),
-      UsagePeriod.month => index % 7 == 0 ? '${index + 1}' : '',
+      UsagePeriod.day => index % (wide ? 3 : 6) == 0 ? '$index' : '',
+      UsagePeriod.week =>
+        usageDay(range.dateOfBar(index)) == usageDay(DateTime.now())
+            ? context.appLocalizations.usageToday
+            : DateFormat.E(
+                Localizations.localeOf(context).toString(),
+              ).format(range.dateOfBar(index)),
+      UsagePeriod.month => index % (wide ? 5 : 7) == 0 ? '${index + 1}' : '',
     };
     // Wider than its bar on purpose: only every few bars carry one.
     return SizedBox(
       height: 14,
       child: OverflowBox(
+        minWidth: 0,
         maxWidth: 40,
         child: Text(
           text,
@@ -387,61 +588,6 @@ class _AxisLabel extends StatelessWidget {
   }
 }
 
-class _Share extends StatelessWidget {
-  const _Share({required this.label, required this.value, required this.dot});
-
-  final String label;
-  final int value;
-  final Color dot;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: ShapeDecoration(
-          color: DashboardColors.of(context).tone,
-          shape: AppShape.all(AppCorner.md),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 2,
-          children: [
-            Row(
-              spacing: 6,
-              children: [
-                SizedBox.square(
-                  dimension: 8,
-                  child: DecoratedBox(
-                    decoration: ShapeDecoration(
-                      color: dot,
-                      shape: AppShape.full,
-                    ),
-                  ),
-                ),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: DashboardText.cardTitle(context),
-                  ),
-                ),
-              ],
-            ),
-            Text(
-              dashboardTraffic(value),
-              style: DashboardText.figure(context, AppTextStyle.title3),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// The M3 Expressive wavy circular indicator: a wave up to [share], a gap,
-/// then the track.
 class UsageRingPainter extends CustomPainter {
   const UsageRingPainter({
     required this.share,
@@ -450,8 +596,7 @@ class UsageRingPainter extends CustomPainter {
   });
 
   static const _stroke = 7.0;
-  static const _wave = 2.0;
-  static const _waveLength = 11.0;
+  static const _gap = 4.0;
 
   final double share;
   final Color active;
@@ -459,39 +604,36 @@ class UsageRingPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final radius = size.shortestSide / 2 - _stroke / 2 - _wave;
+    final radius = (size.shortestSide - _stroke) / 2;
+    final circle = Rect.fromCircle(
+      center: size.center(Offset.zero),
+      radius: radius,
+    );
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = _stroke
       ..strokeCap = StrokeCap.round;
     const full = 2 * math.pi;
-    final gap = (_stroke + 4) / 2 / radius;
-    final waves = math.max(6, (full * radius / _waveLength).round());
+    // The round caps reach half a stroke past each end of an arc.
+    final inset = (_stroke + _gap) / 2 / radius;
 
-    void arc(double start, double end, Color color, {required bool wavy}) {
-      final steps = math.max(2, ((end - start) / 0.04).ceil());
-      final path = Path();
-      for (var step = 0; step <= steps; step++) {
-        final angle = start + (end - start) * step / steps;
-        final reach = radius + (wavy ? _wave * math.sin(waves * angle) : 0);
-        final point =
-            center + Offset(math.sin(angle), -math.cos(angle)) * reach;
-        step == 0
-            ? path.moveTo(point.dx, point.dy)
-            : path.lineTo(point.dx, point.dy);
-      }
-      canvas.drawPath(path, paint..color = color);
-    }
+    void arc(double start, double end, Color color) => canvas.drawArc(
+      circle,
+      start - math.pi / 2,
+      end - start,
+      false,
+      paint..color = color,
+    );
 
     if (share <= 0.005) {
-      arc(0, full, track, wavy: false);
+      arc(0, full, track);
     } else if (share >= 0.995) {
-      arc(0, full, active, wavy: true);
+      arc(0, full, active);
     } else {
       final end = share * full;
-      arc(gap, math.max(gap + 0.01, end - gap), active, wavy: true);
-      arc(math.min(end + gap, full - gap), full - gap, track, wavy: false);
+      arc(inset, math.max(inset + 0.01, end - inset), active);
+      final start = math.min(end + inset, full - inset - 0.01);
+      arc(start, full - inset, track);
     }
   }
 

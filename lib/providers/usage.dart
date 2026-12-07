@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:fl_clash/common/app_localizations.dart';
 import 'package:fl_clash/common/search.dart';
@@ -108,31 +109,42 @@ Stream<UsageTop> usageTop(Ref ref, UsageDimension dimension, int from, int to) {
 
 typedef UsageDetail = ({
   UsageSum sum,
+  int share,
+  List<UsageSum> bars,
   List<(UsageDimension, List<UsageRank>)> parts,
 });
 
-/// The dimensions an item of [dimension] breaks down into, hosts aside.
-List<UsageDimension> usageDetailDimensions(UsageDimension dimension) => [
-  for (final other in [
-    UsageDimension.app,
-    UsageDimension.domain,
-    UsageDimension.node,
-  ])
-    if (other != dimension) other,
-];
+List<UsageDimension> usageDetailDimensions(UsageDimension dimension) =>
+    switch (dimension) {
+      UsageDimension.app => const [UsageDimension.domain, UsageDimension.node],
+      UsageDimension.domain => const [
+        UsageDimension.app,
+        UsageDimension.host,
+        UsageDimension.node,
+      ],
+      UsageDimension.host ||
+      UsageDimension.node => const [UsageDimension.app, UsageDimension.domain],
+    };
 
+UsageSum usageSumOf(Iterable<UsageSum> sums) =>
+    sums.fold(const UsageSum(), (total, sum) => total + sum);
+
+/// The numbers and rankings are of [from] to [to], one day of [range] or all
+/// of it; the bars are always the whole range, which a day's has none of.
 @riverpod
 Stream<UsageDetail> usageDetail(
   Ref ref,
   UsageDimension dimension,
   String name,
+  UsageRange range,
   int from,
   int to,
 ) {
   final item = (dimension: dimension, name: name);
   return _watched(() async {
-    final (sum, parts) = await (
-      usageDatabase.sumOf(item, from, to),
+    final (days, all, parts) = await (
+      usageDatabase.daysOf(item, range.from, range.to),
+      usageDatabase.days(from, to),
       [
         for (final other in usageDetailDimensions(dimension))
           usageDatabase
@@ -140,8 +152,38 @@ Stream<UsageDetail> usageDetail(
               .then((rows) => (other, rows)),
       ].wait,
     ).wait;
-    return (sum: sum, parts: parts);
+    final sum = usageSumOf([
+      for (final MapEntry(:key, :value) in days.entries)
+        if (key >= from && key <= to) value,
+    ]);
+    final total = usageSumOf(all.values).total;
+    return (
+      sum: sum,
+      share: sum.total == 0 || total == 0
+          ? 0
+          : math.max(1, (sum.total * 200 + total) ~/ (total * 2)),
+      bars: range.period == UsagePeriod.day
+          ? const <UsageSum>[]
+          : [
+              for (var index = 0; index < range.barCount; index++)
+                days[usageDay(range.dateOfBar(index))] ?? const UsageSum(),
+            ],
+      parts: [
+        for (final (other, rows) in parts)
+          if (rows.any(
+            (row) => other != UsageDimension.host || row.name.isNotEmpty,
+          ))
+            (other, rows),
+      ],
+    );
   });
+}
+
+@riverpod
+Stream<UsageSum> usageTotal(Ref ref, int from, int to) {
+  return _watched(
+    () async => usageSumOf((await usageDatabase.days(from, to)).values),
+  );
 }
 
 Duration? _noRetry(int retryCount, Object error) => null;
@@ -214,12 +256,29 @@ AsyncValue<UsageAll> usageAll(
   });
 }
 
+typedef UsageRecent = ({DateTime today, List<UsageSum> days});
+
 /// Today is taken at each read, so a write after midnight starts a new day.
 @riverpod
-Stream<UsageSum> usageToday(Ref ref) {
+Stream<UsageRecent> usageRecent(Ref ref) {
   return _watched(() async {
-    final today = usageDay(DateTime.now());
-    final days = await usageDatabase.days(today, today);
-    return days[today] ?? const UsageSum();
+    final now = DateTime.now();
+    final dates = [
+      for (var back = 6; back >= 0; back--)
+        DateTime(now.year, now.month, now.day - back),
+    ];
+    final days = await usageDatabase.days(
+      usageDay(dates.first),
+      usageDay(dates.last),
+    );
+    return (
+      today: dates.last,
+      days: [
+        for (final date in dates) days[usageDay(date)] ?? const UsageSum(),
+      ],
+    );
   });
 }
+
+@riverpod
+Stream<bool> usageRecorded(Ref ref) => _watched(() => usageDatabase.recorded());

@@ -58,7 +58,7 @@ Future<void> _pump(
   WidgetTester tester, {
   List<Override> overrides = const [],
   Locale? locale,
-  String viewAll = 'View all',
+  String entry = 'All apps',
 }) async {
   tester.view.physicalSize = const Size(400, 1600);
   tester.view.devicePixelRatio = 1;
@@ -73,14 +73,17 @@ Future<void> _pump(
       child: const UsageView(),
     ),
   );
-  await _until(tester, () => _shows(find.text(viewAll)));
+  await _until(tester, () => _shows(find.text(entry)));
 }
+
+Finder _titled(String title) =>
+    find.descendant(of: find.byType(UsageAllView), matching: find.text(title));
 
 Future<void> _openAll(WidgetTester tester, Finder entry, String title) async {
   await tester.ensureVisible(entry);
   await tester.pump();
   await tester.tap(entry);
-  await _until(tester, () => _shows(find.text(title)));
+  await _until(tester, () => _shows(_titled(title)));
   await tester.pump(const Duration(seconds: 1));
   await tester.tap(find.byGlyph(AppGlyphs.search));
   await _until(tester, () => _shows(find.byType(EditableText)));
@@ -112,15 +115,17 @@ void main() {
       ]),
     );
     await _pump(tester);
-    await _until(tester, () => find.text('View all').evaluate().length == 2);
+    await _until(tester, () => _shows(find.text('All domains')));
 
     expect(find.text('7'), findsNWidgets(2));
+    expect(find.text('All nodes'), findsNothing);
 
-    await tester.tap(find.text('View all').first);
+    await tester.tap(find.text('All apps'));
     await _until(tester, () => _shows(find.text('app0')));
 
     expect(find.byType(UsageAllView), findsOneWidget);
-    expect(find.text('Apps · Today'), findsOneWidget);
+    expect(_titled('Apps'), findsOneWidget);
+    expect(_titled('Today'), findsOneWidget);
     for (var index = 0; index < 7; index++) {
       expect(find.text('app$index'), findsOneWidget);
     }
@@ -151,8 +156,8 @@ void main() {
       ]),
     );
     await _pump(tester);
-    await _until(tester, () => find.text('View all').evaluate().length == 2);
-    await _openAll(tester, find.text('View all').at(1), 'Domains · Today');
+    await _until(tester, () => _shows(find.text('All domains')));
+    await _openAll(tester, find.text('All domains'), 'Domains');
     await _until(tester, () => _shows(find.text('app0.example')));
 
     await _search(tester, 'MAIL ex');
@@ -192,9 +197,9 @@ void main() {
         ).overrideWithValue(const AsyncData('Post')),
       ],
     );
-    await _until(tester, () => find.text('View all').evaluate().length == 3);
+    await _until(tester, () => _shows(find.text('All nodes')));
 
-    await _openAll(tester, find.text('View all').first, 'Apps · Today');
+    await _openAll(tester, find.text('All apps'), 'Apps');
     await _search(tester, 'post');
     await _until(
       tester,
@@ -203,7 +208,7 @@ void main() {
 
     Navigator.of(tester.element(find.byType(UsageAllView))).pop();
     await _until(tester, () => !_shows(find.byType(UsageAllView)));
-    await _openAll(tester, find.text('View all').last, 'Nodes · Today');
+    await _openAll(tester, find.text('All nodes'), 'Nodes');
     await _search(tester, 'dire');
     await _until(
       tester,
@@ -223,10 +228,10 @@ void main() {
         _sample('mail', node: 'DIRECT'),
       ]),
     );
-    await _pump(tester, locale: const Locale('zh'), viewAll: '查看全部');
-    await _until(tester, () => find.text('查看全部').evaluate().length == 3);
+    await _pump(tester, locale: const Locale('zh'), entry: '全部应用');
+    await _until(tester, () => _shows(find.text('全部节点')));
 
-    await _openAll(tester, find.text('查看全部').last, '节点 · 今天');
+    await _openAll(tester, find.text('全部节点'), '节点');
     await _search(tester, '直连');
     final rows = find.byType(UsageRankRow);
     await _until(
@@ -250,8 +255,8 @@ void main() {
       ]),
     );
     await _pump(tester);
-    await _until(tester, () => find.text('View all').evaluate().length == 2);
-    await _openAll(tester, find.text('View all').last, 'Domains · Today');
+    await _until(tester, () => _shows(find.text('All domains')));
+    await _openAll(tester, find.text('All domains'), 'Domains');
     await _until(tester, () => _shows(find.text('app0.example')));
 
     await _search(tester, 'app1');

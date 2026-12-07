@@ -1,9 +1,13 @@
 import 'package:drift/native.dart';
 import 'package:fl_clash/database/usage.dart';
+import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/views/dashboard/layout.dart';
+import 'package:fl_clash/views/dashboard/widgets/card.dart';
 import 'package:fl_clash/views/dashboard/widgets/usage_today.dart';
+import 'package:fl_clash/views/usage/usage.dart';
+import 'package:fl_clash/views/usage/usage_summary.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/host_scaffold.dart';
@@ -19,18 +23,6 @@ UsageSample _sample(DateTime slot, {bool direct = false, int up = 1024}) =>
       direct: direct,
       up: up,
       down: 1024,
-    );
-
-UsageSample _share(DateTime slot, {required bool direct, required int up}) =>
-    UsageSample(
-      slot: slot.toUtc(),
-      app: 'browser',
-      domain: 'browser.example',
-      host: '',
-      node: direct ? 'DIRECT' : 'HK',
-      direct: direct,
-      up: up,
-      down: 0,
     );
 
 // Drift answers on real async time while the view advances on the test
@@ -49,21 +41,29 @@ Future<void> _until(WidgetTester tester, bool Function() holds) async {
 
 bool _shows(Finder finder) => finder.evaluate().isNotEmpty;
 
-Future<void> _pumpCard(WidgetTester tester) async {
+Future<void> _pumpCard(
+  WidgetTester tester, {
+  bool recording = true,
+  double width = 380,
+}) async {
   await tester.pumpWidget(
-    const ProviderScope(
-      child: TestApp(
-        locale: Locale('en'),
-        child: HostScaffold(
-          body: Align(
-            alignment: Alignment.topLeft,
-            child: SizedBox(
-              width: 380,
-              child: DashboardDensityScope(
-                density: DashboardDensity.compact,
-                scale: 1,
-                child: UsageTodayCard(),
-              ),
+    TestApp(
+      locale: const Locale('en'),
+      overrides: [
+        appSettingProvider.overrideWithBuild(
+          (_, _) => AppSettingProps(trafficStatistics: recording),
+        ),
+        packageIconSourceProvider.overrideWithValue(null),
+      ],
+      child: HostScaffold(
+        body: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: width,
+            child: const DashboardDensityScope(
+              density: DashboardDensity.mobile,
+              scale: 1,
+              child: UsageTodayCard(),
             ),
           ),
         ),
@@ -83,7 +83,7 @@ void main() {
     usageDatabase = UsageDatabase(NativeDatabase.memory());
   });
 
-  testWidgets('the card sums today alone and follows new writes', (
+  testWidgets('the card shows today alone and follows new writes', (
     tester,
   ) async {
     final now = DateTime.now();
@@ -99,31 +99,57 @@ void main() {
     await _pumpCard(tester);
     await _until(tester, () => _shows(find.text('4 KB')));
 
-    expect(find.text('↓ 2 KB   ↑ 2 KB'), findsOneWidget);
-    expect(find.text('50% proxied'), findsOneWidget);
+    expect(find.text('Proxy 2 KB'), findsOneWidget);
+    expect(find.byType(UsageBar), findsNWidgets(7));
 
     await tester.runAsync(
       () => usageDatabase.ingest(2, [_sample(noon, up: 2048)]),
     );
     await _until(tester, () => _shows(find.text('7 KB')));
 
-    expect(find.text('71% proxied'), findsOneWidget);
+    expect(find.text('Proxy 5 KB'), findsOneWidget);
 
     await _close(tester);
   });
 
-  testWidgets('a half percent proxied rounds up', (tester) async {
+  testWidgets('a day without traffic says so', (tester) async {
+    await _pumpCard(tester, width: 328);
+    await _until(tester, () => _shows(find.text('No traffic yet')));
+
+    expect(find.text('0 B'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await _close(tester);
+  });
+
+  testWidgets('a stopped card hides the numbers and turns recording on', (
+    tester,
+  ) async {
     final now = DateTime.now();
     final noon = DateTime(now.year, now.month, now.day, 12);
-    await tester.runAsync(
-      () => usageDatabase.ingest(1, [
-        _share(noon, direct: false, up: 29),
-        _share(noon, direct: true, up: 171),
-      ]),
-    );
+    await tester.runAsync(() => usageDatabase.ingest(1, [_sample(noon)]));
 
+    await _pumpCard(tester, recording: false);
+    final stopped = tester.getSize(find.byType(UsageTodayCard));
+
+    expect(find.text('Disabled'), findsOneWidget);
+    expect(find.byType(UsageBar), findsNothing);
+
+    await tester.tap(find.text('Turn on'));
+    await _until(tester, () => _shows(find.text('2 KB')));
+
+    expect(find.byType(UsageView), findsNothing);
+    expect(tester.getSize(find.byType(UsageTodayCard)), stopped);
+
+    await _close(tester);
+  });
+
+  testWidgets('a tap on the card opens the statistics', (tester) async {
     await _pumpCard(tester);
-    await _until(tester, () => _shows(find.text('15% proxied')));
+    await _until(tester, () => _shows(find.text('No traffic yet')));
+
+    await tester.tap(find.byType(DashboardCardHeader));
+    await _until(tester, () => _shows(find.byType(UsageView)));
 
     await _close(tester);
   });

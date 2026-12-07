@@ -214,12 +214,29 @@ class UsageDatabase extends _$UsageDatabase {
     });
   }
 
+  Future<bool> recorded() async =>
+      await (select(usageHours)..limit(1)).getSingleOrNull() != null;
+
   Future<Map<int, UsageSum>> hours(int day) {
-    return _sums(usageHours.hour, usageHours.day.equals(day));
+    return _hourSums(usageHours.hour, usageHours.day.equals(day));
   }
 
   Future<Map<int, UsageSum>> days(int from, int to) {
-    return _sums(usageHours.day, usageHours.day.isBetweenValues(from, to));
+    return _hourSums(usageHours.day, usageHours.day.isBetweenValues(from, to));
+  }
+
+  Future<Map<int, UsageSum>> _hourSums(
+    GeneratedColumn<int> key,
+    Expression<bool> where,
+  ) {
+    return _sums(
+      usageHours,
+      key: key,
+      direct: usageHours.direct,
+      up: usageHours.up,
+      down: usageHours.down,
+      where: where,
+    );
   }
 
   Future<int> nameCount(UsageDimension dimension, int from, int to) async {
@@ -283,41 +300,38 @@ class UsageDatabase extends _$UsageDatabase {
     ];
   }
 
-  Future<UsageSum> sumOf(UsageItem item, int from, int to) async {
-    final up = usageRecords.up.sum();
-    final down = usageRecords.down.sum();
-    final query = selectOnly(usageRecords)
-      ..addColumns([usageRecords.direct, up, down])
-      ..where(
-        usageRecords.day.isBetweenValues(from, to) &
-            _nameOf(item.dimension).equals(item.name),
-      )
-      ..groupBy([usageRecords.direct]);
-    var sum = const UsageSum();
-    for (final row in await query.get()) {
-      sum += row.read(usageRecords.direct)!
-          ? UsageSum(directUp: row.read(up)!, directDown: row.read(down)!)
-          : UsageSum(proxyUp: row.read(up)!, proxyDown: row.read(down)!);
-    }
-    return sum;
+  Future<Map<int, UsageSum>> daysOf(UsageItem item, int from, int to) {
+    return _sums(
+      usageRecords,
+      key: usageRecords.day,
+      direct: usageRecords.direct,
+      up: usageRecords.up,
+      down: usageRecords.down,
+      where:
+          usageRecords.day.isBetweenValues(from, to) &
+          _nameOf(item.dimension).equals(item.name),
+    );
   }
 
   Future<Map<int, UsageSum>> _sums(
-    GeneratedColumn<int> key,
-    Expression<bool> where,
-  ) async {
-    final up = usageHours.up.sum();
-    final down = usageHours.down.sum();
-    final query = selectOnly(usageHours)
-      ..addColumns([key, usageHours.direct, up, down])
+    TableInfo<Table, Object?> table, {
+    required GeneratedColumn<int> key,
+    required GeneratedColumn<bool> direct,
+    required GeneratedColumn<int> up,
+    required GeneratedColumn<int> down,
+    required Expression<bool> where,
+  }) async {
+    final upSum = up.sum();
+    final downSum = down.sum();
+    final query = selectOnly(table)
+      ..addColumns([key, direct, upSum, downSum])
       ..where(where)
-      ..groupBy([key, usageHours.direct]);
+      ..groupBy([key, direct]);
     final sums = <int, UsageSum>{};
     for (final row in await query.get()) {
-      final direct = row.read(usageHours.direct)!;
-      final sum = direct
-          ? UsageSum(directUp: row.read(up)!, directDown: row.read(down)!)
-          : UsageSum(proxyUp: row.read(up)!, proxyDown: row.read(down)!);
+      final sum = row.read(direct)!
+          ? UsageSum(directUp: row.read(upSum)!, directDown: row.read(downSum)!)
+          : UsageSum(proxyUp: row.read(upSum)!, proxyDown: row.read(downSum)!);
       sums.update(row.read(key)!, (old) => old + sum, ifAbsent: () => sum);
     }
     return sums;
