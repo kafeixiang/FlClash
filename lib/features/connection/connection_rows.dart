@@ -24,8 +24,8 @@ final class _Minute {
 int _minuteOf(int micros) => micros ~/ Duration.microsecondsPerMinute;
 
 /// The connections a list holds and shows, kept up with the log change by
-/// change, so a poll costs what it changed and the rows on screen rather than
-/// a pass over every connection.
+/// change, so in time order a poll costs what it changed and the rows on
+/// screen rather than a pass over every connection.
 ///
 /// Following the log's end, the list holds what the log holds. Off the end,
 /// it keeps the rows it has, trimmed or not, and takes new ones up to
