@@ -107,16 +107,18 @@ foreach(bundled_library ${PLUGIN_BUNDLED_LIBRARIES})
     COMPONENT Runtime)
 endforeach(bundled_library)
 
-# Produced by the setup build hook during flutter_assemble.
+# The setup build hook publishes one set of Core artifacts during
+# flutter_assemble and names it in `current`; read it once, copy that set.
 set(CORE_ARTIFACTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../libclash/${FLUTTER_TARGET_PLATFORM}")
-install(PROGRAMS
-  "${CORE_ARTIFACTS_DIR}/FlClashCore"
-  "${CORE_ARTIFACTS_DIR}/FlClashHelperService"
-  DESTINATION "${CMAKE_INSTALL_PREFIX}"
-  COMPONENT Runtime)
-install(FILES "${CORE_ARTIFACTS_DIR}/manifest.json" "${CORE_ARTIFACTS_DIR}/libconcord_tsnet.so"
-  DESTINATION "${CMAKE_INSTALL_PREFIX}"
-  COMPONENT Runtime)
+install(CODE "
+  file(STRINGS \"${CORE_ARTIFACTS_DIR}/current\" core_set LIMIT_COUNT 1)
+  set(core_set_dir \"${CORE_ARTIFACTS_DIR}/\${core_set}\")
+  if(NOT core_set OR NOT IS_DIRECTORY \"\${core_set_dir}\")
+    message(FATAL_ERROR \"No Core artifacts in ${CORE_ARTIFACTS_DIR}; the setup build hook did not publish them\")
+  endif()
+  file(GLOB core_set_files \"\${core_set_dir}/*\")
+  file(INSTALL \${core_set_files} DESTINATION \"\${CMAKE_INSTALL_PREFIX}\" USE_SOURCE_PERMISSIONS)
+" COMPONENT Runtime)
 
 # Copy the native assets provided by the build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/linux/")

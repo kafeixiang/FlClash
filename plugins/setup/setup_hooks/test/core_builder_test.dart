@@ -189,11 +189,7 @@ void main() {
             return BuildReport(
               inputs: [manifest],
               inputDirectories: [sources],
-              outputs: [
-                p.join(coreDir, 'FlClashCore'),
-                p.join(coreDir, 'manifest.json'),
-              ],
-              rebuilt: true,
+              outputDirectory: coreDir,
             );
           },
         );

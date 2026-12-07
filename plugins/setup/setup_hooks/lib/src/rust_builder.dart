@@ -4,6 +4,7 @@ import 'package:code_assets/code_assets.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
+import 'artifact_set.dart';
 import 'build_cache.dart';
 import 'fingerprint.dart';
 import 'options.dart';
@@ -34,9 +35,12 @@ class RustBuilder {
 
   String get _helperPath => p.join(rootDir, config.helperDir);
   String get _targetDir => cargoTargetDir(_helperPath, _environment);
-  String get _outputPath => p.join(rootDir, config.outputDir);
 
-  Future<BuildExecution> build(Target target, String coreSha256) async {
+  /// Where Cargo built the Helper pinned to [coreSha256], and what that build read.
+  Future<({String path, List<String> inputs})> build(
+    Target target,
+    String coreSha256,
+  ) async {
     final triple = target.triple;
     final args = [
       'build',
@@ -48,7 +52,7 @@ class RustBuilder {
     ];
     final env = {
       'CORE_SHA256': coreSha256,
-      'CORE_NAME': '${config.coreName}${target.executableExtension}',
+      'CORE_NAME': '$coreName${target.executableExtension}',
       ...trimmedPathEnvironment(
         checkoutDir: rootDir,
         toolchainDir: _helperPath,
@@ -62,12 +66,7 @@ class RustBuilder {
       'release',
       'helper${target.executableExtension}',
     );
-    final destDir = p.join(_outputPath, target.key);
-    final destPath = p.join(
-      destDir,
-      '${config.helperName}${target.executableExtension}',
-    );
-    return cache.run(
+    final inputs = await cache.run(
       key: '${target.key}-helper-release',
       fingerprint: () => _calculateFingerprint(
         target: target,
@@ -75,7 +74,7 @@ class RustBuilder {
         args: args,
         env: env,
       ),
-      primaryOutput: destPath,
+      primaryOutput: srcPath,
       notice: notice,
       build: () async {
         _log.info('Building Rust helper: $target');
@@ -86,14 +85,10 @@ class RustBuilder {
           workingDirectory: _helperPath,
           environment: env,
         );
-
-        ensureDir(destDir);
-        copyFile(srcPath, destPath);
-
-        _log.info('Built: $destPath');
-        return [destPath];
+        _log.info('Built: $srcPath');
       },
     );
+    return (path: srcPath, inputs: inputs);
   }
 
   Future<Fingerprint> _calculateFingerprint({

@@ -10,20 +10,6 @@ import 'fingerprint.dart';
 
 final _log = Logger('build_cache');
 
-class BuildExecution {
-  const BuildExecution({
-    required this.primaryOutput,
-    required this.rebuilt,
-    this.inputs = const [],
-    this.outputs = const [],
-  });
-
-  final String primaryOutput;
-  final bool rebuilt;
-  final List<String> inputs;
-  final List<String> outputs;
-}
-
 class BuildNotice {
   void show({required String key, required String reason}) {
     _log.warning('Rebuilding $key: $reason');
@@ -72,13 +58,17 @@ class BuildCache {
     });
   }
 
-  Future<BuildExecution> run({
+  /// Runs [build] unless the fingerprint and [primaryOutput] match the last
+  /// successful run, and returns the fingerprint's inputs. The caller holds
+  /// the target's [locked].
+  Future<List<String>> run({
     required String key,
     required Future<Fingerprint> Function() fingerprint,
     required String primaryOutput,
-    required Future<List<String>> Function() build,
+    required Future<void> Function() build,
     required BuildNotice notice,
-  }) => locked(key, () async {
+  }) async {
+    Directory(cacheDir).createSync(recursive: true);
     final currentFingerprint = await fingerprint();
     final recordFile = File(p.join(cacheDir, '${_safeKey(key)}.json'));
     final missReason = _cacheMissReason(
@@ -88,29 +78,18 @@ class BuildCache {
     );
     if (missReason == null) {
       _log.info('Cache hit: $key');
-      return BuildExecution(
-        primaryOutput: primaryOutput,
-        rebuilt: false,
-        inputs: currentFingerprint.inputs,
-        outputs: _recordedOutputs(recordFile),
-      );
+      return currentFingerprint.inputs;
     }
 
     notice.show(key: key, reason: missReason);
-    final outputs = <String>{primaryOutput, ...await build()}.toList()..sort();
-    final metadata = outputs.map(_outputMetadata).toList();
+    await build();
     _writeRecord(
       recordFile: recordFile,
       fingerprint: currentFingerprint.hash,
-      outputs: metadata,
+      outputs: [_outputMetadata(primaryOutput)],
     );
-    return BuildExecution(
-      primaryOutput: primaryOutput,
-      rebuilt: true,
-      inputs: currentFingerprint.inputs,
-      outputs: outputs,
-    );
-  });
+    return currentFingerprint.inputs;
+  }
 
   static String _safeKey(String key) =>
       key.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_');
@@ -151,15 +130,6 @@ class BuildCache {
     } on FileSystemException {
       return 'cache record is unreadable';
     }
-  }
-
-  List<String> _recordedOutputs(File recordFile) {
-    final record = jsonDecode(recordFile.readAsStringSync());
-    final outputs = (record as Map<String, dynamic>)['outputs'] as List;
-    return [
-      for (final output in outputs.whereType<Map>())
-        _resolvedPath(output['path'] as String),
-    ];
   }
 
   Map<String, Object> _outputMetadata(String outputPath) {

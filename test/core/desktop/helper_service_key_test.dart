@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/common/release_asset.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yaml/yaml.dart';
 
@@ -27,21 +28,26 @@ void main() {
     );
   });
 
-  test('every delivery step names the Helper executable the app starts', () {
+  test('every delivery step names the executables the app starts', () {
     const exe = '$appHelperService.exe';
-    const artifacts = r'${CORE_ARTIFACTS_DIR}';
-    expect(_yaml('build_config.yaml')['helper_name'], appHelperService);
+    expect(
+      File(
+        'plugins/setup/setup_hooks/lib/src/artifact_set.dart',
+      ).readAsStringSync(),
+      allOf(
+        contains("const coreName = '$coreFileName';"),
+        contains("const helperName = '$appHelperService';"),
+      ),
+    );
     // Each fragment ends where the name does, so a longer file name fails too.
     for (final MapEntry(key: path, value: arguments) in const {
       'windows/CMakeLists.txt': [
-        'set(helper_src \\"$artifacts/$exe\\")',
+        'set(helper_src \\"\\\${core_set_dir}/$exe\\")',
         'set(helper_dst \\"\${INSTALL_BUNDLE_LIB_DIR}/$exe\\")',
         'Get-Process -Name $appHelperService -ErrorAction',
-        '"$artifacts/$exe"',
       ],
-      'linux/CMakeLists.txt': ['"$artifacts/$appHelperService"'],
       'windows/packaging/exe/inno_setup.iss': [
-        '-Name FlClash,FlClashCore,$appHelperService -ErrorAction',
+        '-Name FlClash,$coreFileName,$appHelperService -ErrorAction',
         "ExpandConstant('{app}\\\\$exe')",
       ],
     }.entries) {

@@ -55,14 +55,10 @@ void main() {
       ..writeAsStringSync('stale');
   }
 
-  String output(String name) => File(
-    p.join(root.path, config.outputDir, target.key, name),
-  ).readAsStringSync();
-
   test('the Helper comes from where Cargo built it', () async {
     leaveStale(config.helperDir, 'helper');
 
-    await RustBuilder(
+    final helper = await RustBuilder(
       rootDir: root.path,
       config: config,
       cache: BuildCache(rootDir: root.path),
@@ -71,6 +67,7 @@ void main() {
       environment: {'CARGO_TARGET_DIR': inherited},
     ).build(target, 'core-sha256');
 
-    expect(output(config.helperName), 'fresh');
+    expect(helper.path, startsWith(inherited));
+    expect(File(helper.path).readAsStringSync(), 'fresh');
   });
 }

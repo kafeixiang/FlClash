@@ -41,9 +41,6 @@ void main() {
     () async {
       final root = Directory.systemTemp.createTempSync('tsnet_pin_test_');
       addTearDown(() => root.deleteSync(recursive: true));
-      File(
-        p.join(root.path, 'build_config.yaml'),
-      ).writeAsStringSync('core_name: FlClashCore\n');
 
       expect(verifyTsnetPin(_context(root, ReleaseOs.android)), isNull);
 

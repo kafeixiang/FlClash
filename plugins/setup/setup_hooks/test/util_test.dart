@@ -88,30 +88,4 @@ void main() {
       }
     });
   });
-
-  group('copyFile', () {
-    test('copies file to destination', () {
-      final src = File('${Directory.systemTemp.path}/setup_hooks_test_src.txt');
-      final dest =
-          '${Directory.systemTemp.path}/setup_hooks_test_dest/sub/file.txt';
-      src.writeAsStringSync('content');
-      try {
-        copyFile(src.path, dest);
-        expect(File(dest).existsSync(), isTrue);
-        expect(File(dest).readAsStringSync(), 'content');
-      } finally {
-        src.deleteSync();
-        Directory(
-          '${Directory.systemTemp.path}/setup_hooks_test_dest',
-        ).deleteSync(recursive: true);
-      }
-    });
-
-    test('throws BuildException for missing source', () {
-      expect(
-        () => copyFile('/nonexistent/file.txt', '/tmp/out.txt'),
-        throwsA(isA<BuildException>()),
-      );
-    });
-  });
 }

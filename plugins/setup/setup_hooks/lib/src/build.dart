@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
+import 'artifact_set.dart';
 import 'build_cache.dart';
 import 'dist.dart';
 import 'fingerprint.dart';
@@ -29,9 +30,8 @@ class BuildRequest {
 class BuildReport {
   const BuildReport({
     required this.inputs,
-    this.inputDirectories = const [],
-    required this.outputs,
-    required this.rebuilt,
+    required this.inputDirectories,
+    required this.outputDirectory,
   });
 
   final List<String> inputs;
@@ -39,100 +39,64 @@ class BuildReport {
   /// Directories whose listing the build read, so a file added there reruns
   /// the hook.
   final List<String> inputDirectories;
-  final List<String> outputs;
-  final bool rebuilt;
 
-  /// A directory dependency hashes child names, not content, so a deleted
-  /// artifact still reruns the hook without rereading the Core.
-  List<String> get outputDirectories =>
-      {for (final output in outputs) p.dirname(output)}.toList()..sort();
+  /// Holds the published set; a directory dependency hashes child names, so
+  /// a deleted set reruns the hook without rereading the Core.
+  final String outputDirectory;
 }
 
-typedef BuildEnv = ({
-  String rootDir,
-  BuildConfig config,
-  BuildCache cache,
-  BuildNotice notice,
-  List<String> harnessInputs,
-});
-
-typedef DistStep = Future<Placed> Function(BuildEnv env, Target target);
-
-typedef HelperStep =
-    Future<BuildExecution> Function(
-      BuildEnv env,
-      Target target,
-      String coreSha256,
-    );
-
-Future<Placed> _dist(BuildEnv env, Target target) =>
-    Dist(rootDir: env.rootDir, config: env.config).build(target);
-
-Future<BuildExecution> _buildHelper(
-  BuildEnv env,
-  Target target,
-  String coreSha256,
-) => RustBuilder(
-  rootDir: env.rootDir,
-  config: env.config,
-  cache: env.cache,
-  notice: env.notice,
-  harnessInputs: env.harnessInputs,
-).build(target, coreSha256);
-
-Future<BuildReport> buildPlatform(
-  BuildRequest request, {
-  DistStep dist = _dist,
-  HelperStep buildHelper = _buildHelper,
-}) async {
+Future<BuildReport> buildPlatform(BuildRequest request) async {
   final stopwatch = Stopwatch()..start();
   final target = request.target;
   final rootDir = request.rootDir;
   final config = BuildConfig.load(rootDir: rootDir);
   final cache = BuildCache(rootDir: rootDir);
-  final env = (
-    rootDir: rootDir,
-    config: config,
-    cache: cache,
-    notice: BuildNotice(),
-    harnessInputs: switch (request.harnessDir) {
-      null => const <String>[],
-      final dir => collectPackageInputs(dir),
-    },
-  );
+  final harnessInputs = switch (request.harnessDir) {
+    null => const <String>[],
+    final dir => collectPackageInputs(dir),
+  };
 
   return cache.locked(target.key, () async {
-    final placed = await dist(env, target);
+    final dist = await runDist(
+      rootDir: rootDir,
+      config: config,
+      target: target,
+    );
     final configFile = p.join(rootDir, 'build_config.yaml');
     final inputs = {
-      ...placed.files,
-      ...env.harnessInputs,
+      ...dist.manifest.files,
+      ...harnessInputs,
       if (File(configFile).existsSync()) configFile,
     };
-    final outputs = {placed.core, placed.library};
-    var rebuilt = placed.changed;
+    final ext = target.executableExtension;
+    final files = {
+      '$coreName$ext': dist.core,
+      dist.manifest.library.file: dist.library,
+    };
 
     if (target.hasHelper) {
-      final coreSha256 = await calcSha256(placed.core);
-      final helper = await buildHelper(env, target, coreSha256);
-      final manifestPath = p.join(
-        rootDir,
-        config.outputDir,
-        target.key,
-        coreManifestName,
-      );
-      writeCoreManifest(path: manifestPath, coreSha256: coreSha256);
+      final coreSha256 = dist.manifest.core.sha256;
+      final helper = await RustBuilder(
+        rootDir: rootDir,
+        config: config,
+        cache: cache,
+        notice: BuildNotice(),
+        harnessInputs: harnessInputs,
+      ).build(target, coreSha256);
+      final manifest = p.join(cache.cacheDir, target.key, coreManifestName);
+      writeCoreManifest(path: manifest, coreSha256: coreSha256);
+      files['$helperName$ext'] = helper.path;
+      files[coreManifestName] = manifest;
       inputs.addAll(helper.inputs);
-      outputs.addAll([...helper.outputs, manifestPath]);
-      rebuilt |= helper.rebuilt;
     }
 
-    _log.info('Done in ${stopwatch.elapsed}: ${outputs.join(', ')}');
+    final outputDirectory = p.join(rootDir, artifactsDir, target.key);
+    final set = await publishSet(outputDirectory, files);
+    _log.info('Done in ${stopwatch.elapsed}: $set');
     return BuildReport(
       inputs: inputs.toList()..sort(),
-      inputDirectories: placed.directories.toList()..sort(),
-      outputs: outputs.toList()..sort(),
-      rebuilt: rebuilt,
+      inputDirectories: dist.manifest.directories.toList()..sort(),
+      outputDirectory: outputDirectory,
     );
   });
 }

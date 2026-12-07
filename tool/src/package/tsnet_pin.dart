@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:fl_clash/common/release_asset.dart';
 import 'package:path/path.dart' as p;
-import 'package:yaml/yaml.dart';
 
 import 'context.dart';
 import 'linux.dart';
@@ -20,11 +19,7 @@ Task? verifyTsnetPin(PackageContext context) {
     ReleaseOs.android => null,
   };
   if (spec == null) return null;
-  final config = loadYaml(
-    File(p.join(context.root, 'build_config.yaml')).readAsStringSync(),
-  );
-  final core =
-      '${(config as YamlMap)['core_name'] ?? 'FlClashCore'}${spec.extension}';
+  final core = '$coreFileName${spec.extension}';
   return Task('check that $core pins the ${spec.library} beside it', () async {
     final bundle = switch (context.os) {
       ReleaseOs.windows => windowsBundlePath(context),

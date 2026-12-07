@@ -374,7 +374,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "for name in FlClashCore libconcord_tsnet.dylib; do\n  file=\"$SRCROOT/../libclash/macos/$name\"\n  if [ ! -f \"$file\" ]; then\n    echo \"error: $file is missing; the setup build hook did not produce it\"\n    exit 1\n  fi\n  slices=\"$(lipo -archs \"$file\")\"\n  for arch in $ARCHS; do\n    case \" $slices \" in\n      *\" $arch \"*) ;;\n      *) echo \"error: $file has no $arch slice (has: $slices)\"; exit 1 ;;\n    esac\n  done\n  if ! cmp -s \"$file\" \"$BUILT_PRODUCTS_DIR/$name\"; then\n    cp -f \"$file\" \"$BUILT_PRODUCTS_DIR/$name\"\n  fi\ndone\n";
+			shellScript = "artifacts=\"$SRCROOT/../libclash/macos\"\ncore_set=\"$(head -n 1 \"$artifacts/current\" 2>/dev/null)\"\nset_dir=\"$artifacts/$core_set\"\nif [ -z \"$core_set\" ] || [ ! -d \"$set_dir\" ]; then\n  echo \"error: no Core artifacts in $artifacts; the setup build hook did not publish them\"\n  exit 1\nfi\nfor file in \"$set_dir\"/*; do\n  name=\"$(basename \"$file\")\"\n  slices=\"$(lipo -archs \"$file\")\"\n  for arch in $ARCHS; do\n    case \" $slices \" in\n      *\" $arch \"*) ;;\n      *) echo \"error: $file has no $arch slice (has: $slices)\"; exit 1 ;;\n    esac\n  done\n  if ! cmp -s \"$file\" \"$BUILT_PRODUCTS_DIR/$name\"; then\n    cp -f \"$file\" \"$BUILT_PRODUCTS_DIR/$name\"\n  fi\ndone\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

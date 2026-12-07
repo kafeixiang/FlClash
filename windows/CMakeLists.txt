@@ -100,13 +100,19 @@ if(PLUGIN_BUNDLED_LIBRARIES)
     COMPONENT Runtime)
 endif()
 
-# Produced by the setup build hook during flutter_assemble.
+# The setup build hook publishes one set of Core artifacts during
+# flutter_assemble and names it in `current`; read it once, copy that set.
 set(CORE_ARTIFACTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../libclash/${FLUTTER_TARGET_PLATFORM}")
-# A running Debug Helper holds its exe open and the copy below fails behind an
-# opaque MSB3073; only a Debug install with a changed Helper stops it, matched
-# by path so a Helper registered from an installed release is left alone.
 install(CODE "
-  set(helper_src \"${CORE_ARTIFACTS_DIR}/FlClashHelperService.exe\")
+  file(STRINGS \"${CORE_ARTIFACTS_DIR}/current\" core_set LIMIT_COUNT 1)
+  set(core_set_dir \"${CORE_ARTIFACTS_DIR}/\${core_set}\")
+  if(NOT core_set OR NOT IS_DIRECTORY \"\${core_set_dir}\")
+    message(FATAL_ERROR \"No Core artifacts in ${CORE_ARTIFACTS_DIR}; the setup build hook did not publish them\")
+  endif()
+  # A running Debug Helper holds its exe open and the copy below fails behind
+  # an opaque MSB3073; only a Debug install with a changed Helper stops it,
+  # matched by path so a Helper registered from an installed release is left alone.
+  set(helper_src \"\${core_set_dir}/FlClashHelperService.exe\")
   set(helper_dst \"${INSTALL_BUNDLE_LIB_DIR}/FlClashHelperService.exe\")
   if(\"\${CMAKE_INSTALL_CONFIG_NAME}\" STREQUAL \"Debug\" AND EXISTS \"\${helper_dst}\")
     file(SHA256 \"\${helper_src}\" helper_src_hash)
@@ -119,14 +125,9 @@ install(CODE "
         OUTPUT_QUIET ERROR_QUIET)
     endif()
   endif()
+  file(GLOB core_set_files \"\${core_set_dir}/*\")
+  file(INSTALL \${core_set_files} DESTINATION \"${INSTALL_BUNDLE_LIB_DIR}\" USE_SOURCE_PERMISSIONS)
 " COMPONENT Runtime)
-install(FILES
-  "${CORE_ARTIFACTS_DIR}/FlClashCore.exe"
-  "${CORE_ARTIFACTS_DIR}/FlClashHelperService.exe"
-  "${CORE_ARTIFACTS_DIR}/manifest.json"
-  "${CORE_ARTIFACTS_DIR}/concord_tsnet.dll"
-  DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
-  COMPONENT Runtime)
 
 # Copy the native assets provided by the build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")

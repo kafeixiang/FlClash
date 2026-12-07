@@ -164,26 +164,3 @@ void ensureDir(String dirPath) {
     dir.createSync(recursive: true);
   }
 }
-
-void copyFile(String source, String destination) {
-  final src = File(source);
-  if (!src.existsSync()) {
-    throw BuildException('Source file not found: $source');
-  }
-  final dest = File(destination);
-  ensureDir(dest.parent.path);
-  final partial = File('$destination.$pid.tmp');
-  src.copySync(partial.path);
-  _renameOver(partial, dest);
-  _log.fine('Copied $source -> $destination');
-}
-
-void _renameOver(File from, File to) {
-  try {
-    from.renameSync(to.path);
-  } on FileSystemException {
-    // Windows refuses to rename over an existing file.
-    if (to.existsSync()) to.deleteSync();
-    from.renameSync(to.path);
-  }
-}

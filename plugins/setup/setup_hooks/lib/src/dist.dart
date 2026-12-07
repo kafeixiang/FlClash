@@ -15,116 +15,87 @@ final _log = Logger('dist');
 /// The deployment target of macos/Runner.xcodeproj, for everything the Core loads.
 const macosDeploymentTarget = '12.0';
 
-class Placed {
-  const Placed({
-    required this.core,
-    required this.library,
-    required this.files,
-    required this.directories,
-    required this.changed,
-  });
-
-  final String core;
-  final String library;
-
-  /// What the build read, by the names it used.
-  final List<String> files;
-  final List<String> directories;
-
-  final bool changed;
-}
-
-/// Builds the Core and the Tailscale library it pins with Concord's
-/// `xtask dist`, and puts both in the target's output directory.
 class Dist {
-  Dist({
-    required this.rootDir,
-    required this.config,
-    this.run = runCommandStream,
-    this.sdkRoot = macosSdkRoot,
-  });
+  const Dist(this.out, this.manifest);
 
-  final String rootDir;
-  final BuildConfig config;
-  final StreamedCommand run;
-  final String Function() sdkRoot;
+  final String out;
+  final DistManifest manifest;
 
-  String get _cacheDir => p.join(rootDir, '.dart_tool', 'setup_build_cache');
-
-  /// Cargo decides what is stale, so this runs on every call; an unchanged
-  /// build leaves both files and their times alone.
-  Future<Placed> build(Target target) async {
-    final out = p.join(_cacheDir, 'dist', target.key);
-    final plist = target.os == OS.macOS ? _infoPlist() : null;
-    _log.info('Building the Core: $target');
-    await run(
-      'cargo',
-      [
-        'run',
-        '--locked',
-        '-p',
-        'xtask',
-        '--',
-        'dist',
-        '--target',
-        target.triple,
-        '--out',
-        out,
-        '--remap',
-        '$rootDir=.',
-        if (plist != null) ...['--macos-info-plist', plist],
-      ],
-      workingDirectory: p.join(rootDir, config.concordDir),
-      environment: {
-        'CONCORD_PRODUCT_NAME': config.productName,
-        if (target.os == OS.macOS) ...{
-          'SDKROOT': sdkRoot(),
-          'MACOSX_DEPLOYMENT_TARGET': macosDeploymentTarget,
-        },
-      },
-    );
-
-    final manifest = DistManifest.read(p.join(out, 'dist.json'));
-    final destDir = p.join(rootDir, config.outputDir, target.key);
-    final core = p.join(
-      destDir,
-      '${config.coreName}${target.executableExtension}',
-    );
-    final library = p.join(destDir, manifest.library.file);
-    final changed = [
-      await place(p.join(out, manifest.core.file), core, manifest.core.sha256),
-      await place(
-        p.join(out, manifest.library.file),
-        library,
-        manifest.library.sha256,
-      ),
-    ].contains(true);
-    return Placed(
-      core: core,
-      library: library,
-      files: manifest.files,
-      directories: manifest.directories,
-      changed: changed,
-    );
-  }
-
-  /// Rewritten only when the bundle id changes, as the Core relinks on its time.
-  String _infoPlist() {
-    final file = File(p.join(_cacheDir, 'core-info.plist'));
-    final content = coreInfoPlist(config.coreBundleId);
-    if (!file.existsSync() || file.readAsStringSync() != content) {
-      ensureDir(file.parent.path);
-      file.writeAsStringSync(content, flush: true);
-    }
-    return file.path;
-  }
+  String get core => p.join(out, manifest.core.file);
+  String get library => p.join(out, manifest.library.file);
 }
 
-Future<bool> place(String from, String to, String sha256) async {
-  if (File(to).existsSync() && await calcSha256(to) == sha256) return false;
-  copyFile(from, to);
-  _log.info('Placed: $to');
-  return true;
+String _cacheDir(String rootDir) =>
+    p.join(rootDir, '.dart_tool', 'setup_build_cache');
+
+String distOut(String rootDir, Target target) =>
+    p.join(_cacheDir(rootDir), 'dist', target.key);
+
+Future<Dist> runDist({
+  required String rootDir,
+  required BuildConfig config,
+  required Target target,
+}) async {
+  final out = distOut(rootDir, target);
+  final macos = target.os == OS.macOS;
+  _log.info('Building the Core: $target');
+  await runCommandStream(
+    'cargo',
+    distArguments(
+      rootDir: rootDir,
+      target: target,
+      out: out,
+      infoPlist: macos ? writeInfoPlist(rootDir, config.coreBundleId) : null,
+    ),
+    workingDirectory: p.join(rootDir, config.concordDir),
+    environment: distEnvironment(
+      config,
+      sdkRoot: macos ? macosSdkRoot() : null,
+    ),
+  );
+  return Dist(out, DistManifest.read(p.join(out, 'dist.json')));
+}
+
+List<String> distArguments({
+  required String rootDir,
+  required Target target,
+  required String out,
+  String? infoPlist,
+}) => [
+  'run',
+  '--locked',
+  '--target',
+  'host-tuple',
+  '-p',
+  'xtask',
+  '--',
+  'dist',
+  '--target',
+  target.triple,
+  '--out',
+  out,
+  '--remap',
+  '$rootDir=.',
+  if (infoPlist != null) ...['--macos-info-plist', infoPlist],
+];
+
+Map<String, String> distEnvironment(BuildConfig config, {String? sdkRoot}) => {
+  'CONCORD_PRODUCT_NAME': config.productName,
+  if (sdkRoot != null) ...{
+    'SDKROOT': sdkRoot,
+    'MACOSX_DEPLOYMENT_TARGET': macosDeploymentTarget,
+  },
+};
+
+/// Rewritten only when the bundle id changes, as the Core relinks on its time.
+String writeInfoPlist(String rootDir, String bundleId) {
+  final file = File(p.join(_cacheDir(rootDir), 'core-info.plist'));
+  final content = coreInfoPlist(bundleId);
+  if (!file.existsSync() || file.readAsStringSync() != content) {
+    ensureDir(file.parent.path);
+    file.writeAsStringSync(content, flush: true);
+  }
+  return file.path;
 }
 
 typedef DistFile = ({String file, String sha256});
