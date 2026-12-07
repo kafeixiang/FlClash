@@ -338,17 +338,11 @@ mod tests {
 
     #[test]
     fn an_icon_that_does_not_decode_is_still_shown_by_name() {
-        let file = std::env::temp_dir().join(format!("tray-{}-status_2.png", std::process::id()));
-        std::fs::write(&file, b"\x89PNG\r\n\x1a\nnot an image").unwrap();
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
         let mut content = tray_content(&file.to_string_lossy());
         content.menu = vec![item("Show", None)];
-        let prepared = prepare(content);
-        std::fs::remove_file(&file).unwrap();
-        let (shown, degraded) = prepared.unwrap();
-        assert_eq!(
-            ksni::Tray::icon_name(&shown),
-            format!("tray-{}-status_2", std::process::id())
-        );
+        let (shown, degraded) = prepare(content).unwrap();
+        assert_eq!(ksni::Tray::icon_name(&shown), "Cargo");
         assert!(ksni::Tray::icon_pixmap(&shown).is_empty());
         assert_eq!(ksni::Tray::menu(&shown).len(), 1);
         let reason = degraded.unwrap();
@@ -385,13 +379,6 @@ mod tests {
         assert_eq!(icon.data.len(), 72 * 72 * 4);
         let (pixels, _) = icon.data.as_chunks::<4>();
         assert!(pixels.iter().any(|[alpha, ..]| *alpha != 0));
-    }
-
-    #[test]
-    fn a_file_that_is_not_an_image_is_named_in_the_error() {
-        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
-        let error = load_icon(&file).unwrap_err();
-        assert!(error.starts_with(&format!("{} could not be loaded: ", file.display())));
     }
 
     #[test]
