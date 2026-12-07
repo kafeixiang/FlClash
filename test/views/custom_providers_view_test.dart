@@ -155,6 +155,19 @@ void main() {
     expect(find.byType(InfoMessageButton), findsNWidgets(2));
   });
 
+  testWidgets('builds only the providers in view', (tester) async {
+    await pumpView(
+      tester,
+      rules: [
+        for (var i = 0; i < 60; i++)
+          Rule.parse('RULE-SET,set-$i,DIRECT', id: i + 1),
+      ],
+    );
+
+    expect(find.text('set-0'), findsOneWidget);
+    expect(find.text('set-59', skipOffstage: false), findsNothing);
+  });
+
   testWidgets('marks no provider missing until the profile data loads', (
     tester,
   ) async {

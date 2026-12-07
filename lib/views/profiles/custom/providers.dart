@@ -41,35 +41,38 @@ class CustomProvidersView extends ConsumerWidget {
           label: appLocalizations.nullTip(appLocalizations.providers),
           illustration: NullStatusIllustration.proxies,
         ),
-        child: ListView(
-          padding: context.listInsets.page().copyWith(
-            top: context.sectionsTopPadding,
-            bottom: 16 + context.bottomInset,
-          ),
-          children: [
-            generateSection(
-              title: appLocalizations.proxies,
-              items: [
-                for (final name in proxy)
-                  _ProxyProviderItem(
-                    profileId: profileId,
-                    name: name,
-                    profile: profiles[name],
-                    invalid:
-                        data != null && !data.proxyProviders.contains(name),
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: context.listInsets.page().copyWith(
+                top: context.sectionsTopPadding,
+                bottom: 16 + context.bottomInset,
+              ),
+              sliver: SliverMainAxisGroup(
+                slivers: [
+                  generateSliverSection(
+                    title: appLocalizations.proxies,
+                    items: proxy,
+                    itemBuilder: (name) => _ProxyProviderItem(
+                      profileId: profileId,
+                      name: name,
+                      profile: profiles[name],
+                      invalid:
+                          data != null && !data.proxyProviders.contains(name),
+                    ),
                   ),
-              ],
-            ),
-            generateSection(
-              title: appLocalizations.rules,
-              items: [
-                for (final name in rule)
-                  _RuleProviderItem(
-                    name: name,
-                    provider: ruleProviders[name],
-                    invalid: data != null && !data.ruleProviders.contains(name),
+                  generateSliverSection(
+                    title: appLocalizations.rules,
+                    items: rule,
+                    itemBuilder: (name) => _RuleProviderItem(
+                      name: name,
+                      provider: ruleProviders[name],
+                      invalid:
+                          data != null && !data.ruleProviders.contains(name),
+                    ),
                   ),
-              ],
+                ],
+              ),
             ),
           ],
         ),

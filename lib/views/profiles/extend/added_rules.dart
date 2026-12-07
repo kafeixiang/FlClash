@@ -462,8 +462,9 @@ class _GlobalAddedRulesItem extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final rules = ref.watch(globalRulesProvider).value ?? const <Rule>[];
     final disabled =
-        ref.watch(profileDisabledRuleIdsProvider(profileId)).value ??
-        const <int>[];
+        (ref.watch(profileDisabledRuleIdsProvider(profileId)).value ??
+                const <int>[])
+            .toSet();
     final enabled = rules.where((rule) => !disabled.contains(rule.id)).length;
     return ListItem.open(
       title: Text(context.appLocalizations.controlGlobalAddedRules),
