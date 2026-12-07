@@ -459,6 +459,21 @@ class UsageCollectorTest {
         assertTrue(source.recording)
     }
 
+    @Test
+    fun `turning the switch on opens a recording at once, without waiting for the minute`() = runTest {
+        enabled.value = false
+        collector().start(backgroundScope)
+        state.value = RunState.STARTED
+        runCurrent()
+        assertFalse(source.recording)
+
+        enabled.value = true
+        runCurrent()
+
+        assertTrue(source.recording)
+        assertEquals(1, source.takes)
+    }
+
     private companion object {
         const val MINUTE = 60_000L
     }
