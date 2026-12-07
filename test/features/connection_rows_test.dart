@@ -26,14 +26,6 @@ TrackerInfo _connection(
       : null,
 );
 
-/// Counts every connection a test opens as built, as a list tall enough to
-/// show them all would have.
-void _builtEvery(ConnectionRows rows) {
-  for (var id = 0; id < 11000; id++) {
-    rows.rowBuilt(id);
-  }
-}
-
 List<int> _ids(ConnectionRows rows) => [
   for (var index = 0; index < rows.length; index++)
     if (rows.rowAt(index) case MinuteRecord(:final item)) item,
@@ -298,7 +290,6 @@ void main() {
       'keeps off the screen', () {
     final rows = ConnectionRows();
     addTearDown(rows.dispose);
-    _builtEvery(rows);
     var log = ConnectionLog(10)
         .open([_connection(1), _connection(2, second: 1)])
         .updateTraffic({1: (upload: 0, download: 10)});
@@ -362,11 +353,10 @@ void main() {
     });
   });
 
-  Future<void> expectFreshRows(
-    WidgetTester tester, {
+  void expectFreshRows({
     required int most,
     ConnectionOrder order = ConnectionOrder.time,
-  }) async {
+  }) {
     final random = Random(7);
     for (var round = 0; round < 40; round++) {
       final rows = ConnectionRows();
@@ -415,8 +405,6 @@ void main() {
         }
         rows.update(log);
       }
-      await tester.pump();
-      await tester.pump();
       final fresh = ConnectionRows()
         ..follow(log)
         ..showWhere(shows, repeatKeyOf: repeatKeyOf, order: order);
@@ -435,22 +423,22 @@ void main() {
     }
   }
 
-  testWidgets(
+  test(
     'changes taken one by one leave the rows a fresh read of the log '
     'would show',
-    (tester) => expectFreshRows(tester, most: 4),
+    () => expectFreshRows(most: 4),
   );
 
-  testWidgets(
+  test(
     'changes taken hundreds at a time leave the rows a fresh read of the '
     'log would show',
-    (tester) => expectFreshRows(tester, most: 300),
+    () => expectFreshRows(most: 300),
   );
 
-  testWidgets('in total order, changes and traffic taken as they come leave '
-      'the rows a fresh read of the log would show', (tester) async {
-    await expectFreshRows(tester, most: 4, order: ConnectionOrder.total);
-    await expectFreshRows(tester, most: 300, order: ConnectionOrder.total);
+  test('in total order, changes and traffic taken as they come leave '
+      'the rows a fresh read of the log would show', () {
+    expectFreshRows(most: 4, order: ConnectionOrder.total);
+    expectFreshRows(most: 300, order: ConnectionOrder.total);
   });
 
   test('closing thousands of connections at once costs about what placing '
@@ -491,7 +479,6 @@ void main() {
       'top, and move as their totals pass each other', () {
     final rows = ConnectionRows();
     addTearDown(rows.dispose);
-    _builtEvery(rows);
     var log = ConnectionLog(10)
         .open([
           _connection(1),
@@ -532,7 +519,6 @@ void main() {
       'leaves', () {
     final rows = ConnectionRows();
     addTearDown(rows.dispose);
-    _builtEvery(rows);
     var log = ConnectionLog(10)
         .open([_connection(1), _connection(2, second: 1)])
         .updateTraffic({
@@ -563,7 +549,6 @@ void main() {
       'one rebuild of the rows', () {
     final rows = ConnectionRows();
     addTearDown(rows.dispose);
-    _builtEvery(rows);
     var log = ConnectionLog(
       10,
     ).open([_connection(1), _connection(2, second: 1)]);
@@ -597,7 +582,6 @@ void main() {
         ..follow(start)
         ..showWhere(null, order: ConnectionOrder.total);
       addTearDown(rows.dispose);
-      _builtEvery(rows);
       return rows;
     }
 
@@ -622,7 +606,6 @@ void main() {
       'until it follows again', () {
     final rows = ConnectionRows();
     addTearDown(rows.dispose);
-    _builtEvery(rows);
     var log = ConnectionLog(
       10,
     ).open([_connection(1), _connection(2, second: 1)]);
@@ -648,7 +631,6 @@ void main() {
       'its row shows', () {
     final rows = ConnectionRows();
     addTearDown(rows.dispose);
-    _builtEvery(rows);
     var log = ConnectionLog(1)
         .open([_connection(1), _connection(2, second: 1)])
         .updateTraffic({2: (upload: 0, download: 50)});
@@ -673,7 +655,6 @@ void main() {
       'in once it is free', () {
     final rows = ConnectionRows();
     addTearDown(rows.dispose);
-    _builtEvery(rows);
     var log = ConnectionLog(10)
         .open([_connection(1), _connection(2, second: 1)])
         .updateTraffic({
@@ -714,7 +695,6 @@ void main() {
       'order takes new rows under it', () {
     final rows = ConnectionRows();
     addTearDown(rows.dispose);
-    _builtEvery(rows);
     var log = ConnectionLog(10).open([_connection(1)]);
     rows
       ..follow(log)
@@ -746,7 +726,6 @@ void main() {
 
     setUp(() {
       rows = ConnectionRows();
-      _builtEvery(rows);
       log = ConnectionLog(10);
       samples = TrackerSamples.empty;
       at = _t0;

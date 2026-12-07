@@ -50,23 +50,23 @@ final class _Presentation {
     _indexes = null;
   }
 
-  ({bool moved, bool settled}) show(List<_Held> rows) => _publish(rows, rows);
+  bool show(List<_Held> rows) => _publish(rows);
 
-  ({bool moved, bool settled}) keep(
-    List<_Held> shown,
-    bool Function(_Held held) stillShown,
-  ) => _publish(_kept(_rows ?? shown, shown, stillShown), shown);
+  bool keep(List<_Held> shown, bool Function(_Held held) stillShown) =>
+      _publish(_kept(_rows!, shown, stillShown));
 
-  ({bool moved, bool settled}) step(List<_Held> shown) =>
-      _publish(_stepped(shown, _rows ?? shown), shown);
+  ({bool moved, bool settled}) step(List<_Held> shown) {
+    final next = _stepped(shown, _rows!);
+    return (moved: _publish(next), settled: _same(next, shown));
+  }
 
-  ({bool moved, bool settled}) _publish(List<_Held> next, List<_Held> goal) {
+  bool _publish(List<_Held> next) {
     final moved = _rows == null || !_same(_rows!, next);
     if (moved) {
       _rows = List.of(next);
       _indexes = null;
     }
-    return (moved: moved, settled: _same(next, goal));
+    return moved;
   }
 
   static bool _same(List<_Held> a, List<_Held> b) {
@@ -154,9 +154,9 @@ extension _Ranking on ConnectionRows {
     }
   }
 
-  bool _rank(ConnectionLog log) {
+  void _rank(ConnectionLog log) {
     if (!_ranked) {
-      return false;
+      return;
     }
     final moving = <_Held>[];
     for (final held in _shown) {
@@ -166,9 +166,10 @@ extension _Ranking on ConnectionRows {
         moving.add(held);
       }
     }
-    final ranked = moving.isNotEmpty && _reshown(_mergedIn(moving));
+    if (moving.isNotEmpty) {
+      _shown = _mergedIn(moving);
+    }
     _keepSpeedPlaces();
-    return ranked;
   }
 
   List<_Held> _mergedIn(List<_Held> moving) {
@@ -209,31 +210,20 @@ extension _Ranking on ConnectionRows {
       return false;
     }
     if (all) {
-      return _presentation.show(_shown).moved;
+      return _presentation.show(_shown);
     }
     if (holdsNew) {
-      return _presentation
-          .keep(
-            _shown,
-            (held) =>
-                identical(_held[held.info.id], held) &&
-                _shownIds.contains(held.info.id),
-          )
-          .moved;
+      return _presentation.keep(
+        _shown,
+        (held) =>
+            identical(_held[held.info.id], held) &&
+            _shownIds.contains(held.info.id),
+      );
     }
     final (:moved, :settled) = _presentation.step(_shown);
     if (moved && !settled) {
       _presentLater();
     }
-    return moved;
-  }
-
-  bool _reshown(List<_Held> ranked) {
-    var moved = false;
-    for (var index = 0; index < ranked.length && !moved; index++) {
-      moved = !identical(ranked[index], _shown[index]);
-    }
-    _shown = ranked;
     return moved;
   }
 }

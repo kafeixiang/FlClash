@@ -159,6 +159,72 @@ void main() {
     expect(await list.builtPerFrame(tester), everyElement(0));
   });
 
+  testWidgets('a poll midway through a ranking shows the rows it opens in '
+      'its frame and the ranking still settles', (tester) async {
+    final rows = ConnectionRows();
+    addTearDown(rows.dispose);
+    var log = _log(60);
+    rows
+      ..follow(log)
+      ..showWhere(null, order: ConnectionOrder.total);
+    final list = _List(rows);
+    await list.pump(tester);
+    log = log.updateTraffic({
+      for (var id = 1; id <= 25; id++) id: (upload: 0, download: 10000 + id),
+    });
+    rows.update(log);
+    await tester.pump();
+    await tester.pump();
+
+    log = log
+        .open([_connection(61, second: 61), _connection(62, second: 62)])
+        .updateTraffic({
+          61: (upload: 0, download: 100000),
+          62: (upload: 0, download: 90000),
+          60: (upload: 0, download: 10013),
+        });
+    rows.update(log);
+    await tester.pump();
+
+    expect(list.inView(tester).take(2), [61, 62]);
+    expect(
+      await list.builtPerFrame(tester),
+      everyElement(lessThanOrEqualTo(1)),
+    );
+    final ranked = [
+      61,
+      62,
+      for (var id = 25; id >= 14; id--) id,
+      60,
+      for (var id = 13; id >= 1; id--) id,
+      59,
+    ];
+    expect(_ids(rows).reversed.take(ranked.length), ranked);
+  });
+
+  testWidgets('switching order midway through a ranking shows the new '
+      'ranking in its first frame', (tester) async {
+    final rows = ConnectionRows();
+    addTearDown(rows.dispose);
+    var log = _log(60);
+    rows
+      ..follow(log)
+      ..showWhere(null, order: ConnectionOrder.total);
+    final list = _List(rows);
+    await list.pump(tester);
+    log = log.updateTraffic({
+      for (var id = 1; id <= 25; id++) id: (upload: 0, download: 10000 + id),
+    });
+    rows.update(log);
+    await tester.pump();
+    await tester.pump();
+
+    rows.showWhere(null, order: ConnectionOrder.speed);
+    await tester.pump();
+
+    expect(list.inView(tester), [for (var id = 25; id >= 19; id--) id]);
+  });
+
   testWidgets('following, rows opening and closing take their ranks in the '
       'frame the poll brings them, however many the list has to build', (
     tester,
@@ -194,27 +260,27 @@ void main() {
             (info) => info.id.isOdd,
             order: ConnectionOrder.total,
           ),
-          [5, 59, 57, 55, 53, 51, 49],
+          [5, 3, 59, 57, 55, 53, 51],
         ),
         (
-          'a search cleared after it matched nothing',
+          'a search cleared',
           (rows, _) => rows
-            ..showWhere((_) => false, order: ConnectionOrder.total)
+            ..showWhere((info) => info.id.isOdd, order: ConnectionOrder.total)
             ..showWhere(null, order: ConnectionOrder.total),
-          [5, 60, 59, 58, 57, 56, 55],
+          [5, 4, 3, 60, 59, 58, 57],
         ),
         (
           'a status chosen',
           (rows, _) => rows.showWhere(
-            (info) => !info.isActive,
+            (info) => info.isActive,
             order: ConnectionOrder.total,
           ),
-          [30, 20, 10],
+          [5, 4, 3, 60, 59, 58, 57],
         ),
         (
           'following again',
           (rows, log) => rows.follow(log),
-          [5, 60, 59, 58, 57, 56, 55],
+          [5, 4, 3, 60, 59, 58, 57],
         ),
       ]) {
     testWidgets('$action shows the ranking in its first frame', (tester) async {
@@ -229,6 +295,8 @@ void main() {
       rows.stopFollowing();
       log = log.close([10, 20, 30], _t0).updateTraffic({
         5: (upload: 0, download: 100000),
+        4: (upload: 0, download: 90000),
+        3: (upload: 0, download: 80000),
       });
       rows.update(log);
       await list.builtPerFrame(tester);
@@ -342,7 +410,8 @@ void main() {
   }
 
   testWidgets('a ranking whose next row the list does not build waits for '
-      'the next poll without asking for frames', (tester) async {
+      'the next poll, one that moves no row included, without asking for '
+      'frames', (tester) async {
     final rows = ConnectionRows();
     addTearDown(rows.dispose);
     var log = _log(6);
@@ -363,6 +432,11 @@ void main() {
     await tester.pump();
     expect(_ids(rows), [3, 2, 4, 5, 6, 1]);
     expect(tester.binding.hasScheduledFrame, isFalse);
+
+    rows.rowBuilt(1);
+    log = log.updateTraffic({6: (upload: 0, download: 650)});
+    rows.update(log);
+    expect(_ids(rows), [3, 4, 5, 6, 2, 1]);
   });
 
   testWidgets('a ranking among the rows the list built shows whole in the '

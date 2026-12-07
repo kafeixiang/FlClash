@@ -2221,6 +2221,65 @@ void main() {
     await teardownView(tester);
   });
 
+  testWidgets('a ranked list coming back with a search typed elsewhere shows '
+      'the ranking it missed in its first frame', (tester) async {
+    var open = [
+      for (var id = 1; id <= 40; id++)
+        _tracker(id: id, host: 'h$id.test', download: id * 10),
+    ];
+    seedRequests(open);
+    await pumpRequests(
+      tester,
+      size: _listSize,
+      connectionsReader: () async => open,
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(
+      find
+          .ancestor(
+            of: find.text('Time'),
+            matching: find.ancestor(
+              of: find.byGlyph(AppGlyphs.picker),
+              matching: find.byType(Card),
+            ),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(PopupMenu),
+        matching: find.text('Total traffic'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('DNS').first);
+    await tester.pumpAndSettle();
+
+    open = [
+      for (final tracker in open)
+        tracker.id <= 3
+            ? tracker.copyWith(download: 10000 - tracker.id)
+            : tracker,
+    ];
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '.test');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Connections').first);
+    await tester.pump();
+
+    final rows = [
+      for (final row in topDown<TrackerInfoItem>(tester)) row.trackerInfo.id,
+    ];
+    expect(rows.take(4), [1, 2, 3, 40]);
+
+    await teardownView(tester);
+  });
+
   group('a refresh builds only what changed', () {
     final full = [
       for (var index = 0; index < 499; index++) _tracker(id: index),

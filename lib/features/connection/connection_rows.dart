@@ -211,27 +211,24 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
       _rehold(log);
       return;
     }
-    final ranked = _admit(
+    _admit(
       log,
       changes.length,
       (placing) => _take(log, changes, placing: placing),
     );
-    if (changes.isEmpty && !ranked) {
-      return;
-    }
     if (_present() || changes.isNotEmpty) {
       notifyListeners();
     }
   }
 
-  bool _admit(ConnectionLog log, int count, void Function(bool placing) take) {
+  void _admit(ConnectionLog log, int count, void Function(bool placing) take) {
     final placing = count <= _placedOneByOne;
     take(placing);
     if (placing) {
-      return _rank(log);
+      _rank(log);
+    } else {
+      _reshow();
     }
-    _reshow();
-    return true;
   }
 
   void _take(
@@ -539,14 +536,12 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
     }
     _presenting = true;
     SchedulerBinding.instance
-      ..addPostFrameCallback(
-        (_) => later(() {
-          _presenting = false;
-          if (_present()) {
-            notifyListeners();
-          }
-        }),
-      )
+      ..addPostFrameCallback((_) {
+        _presenting = false;
+        if (_log != null && _present()) {
+          notifyListeners();
+        }
+      })
       ..ensureVisualUpdate();
   }
 
@@ -701,19 +696,19 @@ class ConnectionRows extends ChangeNotifier implements MinuteRows<int> {
 
   @override
   void dispose() {
+    _log = null;
     _traffic.dispose();
     super.dispose();
   }
 
   @override
-  int get length => _ranked
-      ? (_presentation.rows ?? _shown).length
-      : _shown.length + _minutes.length;
+  int get length =>
+      _ranked ? _presentation.rows!.length : _shown.length + _minutes.length;
 
   @override
   MinuteRow<int> rowAt(int index) {
     if (_ranked) {
-      final rows = _presentation.rows ?? _shown;
+      final rows = _presentation.rows!;
       return MinuteRecord(
         rows[index].info.id,
         ItemPosition.get(rows.length - 1 - index, rows.length),

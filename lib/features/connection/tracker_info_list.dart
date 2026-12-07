@@ -57,10 +57,6 @@ class _TrackerInfoRowState extends State<_TrackerInfoRow> {
   @override
   void didUpdateWidget(_TrackerInfoRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(widget.rows, oldWidget.rows)) {
-      oldWidget.rows.rowDropped(widget.id);
-      widget.rows.rowBuilt(widget.id);
-    }
     if (widget.detailTitle != oldWidget.detailTitle) {
       _take();
     } else if (identical(widget.details, _details)) {

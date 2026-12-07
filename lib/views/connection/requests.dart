@@ -138,7 +138,6 @@ class _RequestsViewState extends ConsumerState<RequestsView>
     }
     setState(() => _segment = segment);
     syncConnectionCounters();
-    _searchShown();
     switch (segment) {
       case RequestsSegment.connections:
         _connections.catchUpIfBehind();
@@ -147,6 +146,7 @@ class _RequestsViewState extends ConsumerState<RequestsView>
       case RequestsSegment.http:
         unawaited(_http.poll());
     }
+    _searchShown();
   }
 
   void _openConnection(TrackerInfo trackerInfo) {
