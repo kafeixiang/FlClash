@@ -3,7 +3,6 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:fl_clash/common/headers.dart';
 import 'package:fl_clash/common/string.dart';
 
 final class DAVException implements Exception {
@@ -108,7 +107,7 @@ class DAVTransport {
     final bytes = data is List<int> ? Uint8List.fromList(data) : Uint8List(0);
     if (response.statusCode == 206 &&
         !_coversWhole(
-          response.headers.firstValue('content-range'),
+          response.headers['content-range']?.singleOrNull,
           bytes.length,
         )) {
       throw DAVException(
@@ -208,7 +207,7 @@ class DAVTransport {
     if (!redirects.contains(response.statusCode)) {
       return null;
     }
-    final location = response.headers.firstValue('location');
+    final location = response.headers['location']?.singleOrNull;
     if (location == null || location.isEmpty) {
       return null;
     }

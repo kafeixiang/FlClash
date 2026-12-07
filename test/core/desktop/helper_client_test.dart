@@ -418,7 +418,7 @@ void main() {
     expect(await client.readiness(), HelperReadiness.ready);
   });
 
-  test('ping reads the first of repeated protocol version headers', () async {
+  test('ping rejects repeated protocol version headers', () async {
     final client = _client(
       _ResponseAdapter(
         (_) => ResponseBody.fromString(
@@ -432,7 +432,7 @@ void main() {
       ),
     );
 
-    expect(await client.readiness(), HelperReadiness.ready);
+    expect(await client.readiness(), HelperReadiness.notReady);
   });
 
   test('connection refusal reports a not-ready Helper', () async {

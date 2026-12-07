@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:fl_clash/common/constant.dart';
-import 'package:fl_clash/common/headers.dart';
 import 'package:fl_clash/common/print.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:path/path.dart' as p;
@@ -184,9 +183,8 @@ final class HelperClient {
   }
 
   HelperReadiness _readyFromOk(Response<Object?> response, bool logFailure) {
-    final protocolVersion = response.headers.firstValue(
-      helperProtocolVersionHeader,
-    );
+    final protocolVersion =
+        response.headers[helperProtocolVersionHeader]?.singleOrNull;
     final helperPath = response.data;
     if (helperPath is! String) {
       _logPingFailure('helper ping returned invalid response', logFailure);
@@ -212,9 +210,8 @@ final class HelperClient {
     bool logFailure,
   ) {
     final statusCode = response.statusCode;
-    final protocolVersion = response.headers.firstValue(
-      helperProtocolVersionHeader,
-    );
+    final protocolVersion =
+        response.headers[helperProtocolVersionHeader]?.singleOrNull;
     if (statusCode == HttpStatus.conflict) {
       final code = _mapFrom(response.data)?['code'];
       if (code == 'coreSha256Mismatch') {
