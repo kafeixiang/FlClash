@@ -181,17 +181,47 @@ final class CoreClient {
   }
 
   /// With [generation], a call the connection has moved past fails unsent.
+  /// Once [abort] completes, the call fails and the Core drops its work.
   Future<T> call<T>(
     String method, {
     Object? params,
     required Decoder<T> decode,
     Duration? timeout,
     int? generation,
+    Future<void>? abort,
   }) async {
+    var aborted = false;
+    int? sent;
+    unawaited(
+      abort?.then((_) {
+        aborted = true;
+        if (sent case final id?) {
+          _abandon(id, _cancelled(method));
+        }
+      }),
+    );
     final write = generation == null ? null : _targetedWriter(generation);
     final wait = timeout ?? _defaultTimeout;
     await ready(wait < connectTimeout ? wait : connectTimeout);
-    return _begin<T>(method, params, decode, wait, write: write).result;
+    if (aborted) {
+      throw _cancelled(method);
+    }
+    final call = _begin<T>(method, params, decode, wait, write: write);
+    sent = call.id;
+    return call.result;
+  }
+
+  static CoreMethodException _cancelled(String method) =>
+      CoreMethodException(code: 'cancelled', message: '$method was cancelled');
+
+  void _abandon(int id, Object error) {
+    final pending = _pending.remove(id);
+    if (pending == null) {
+      return;
+    }
+    pending.timer?.cancel();
+    _notify('\$/cancel', {'id': id});
+    pending.completer.completeError(error);
   }
 
   int? get readyGeneration {
@@ -306,13 +336,7 @@ final class CoreClient {
     final pending = _Pending(decode);
     _pending[id] = pending;
     pending.timer = Timer(timeout, () {
-      if (_pending.remove(id) == null) {
-        return;
-      }
-      _notify('\$/cancel', {'id': id});
-      pending.completer.completeError(
-        TimeoutException('Core method $method timed out', timeout),
-      );
+      _abandon(id, TimeoutException('Core method $method timed out', timeout));
     });
     void failed(Object error) {
       if (_pending.remove(id) == null) {

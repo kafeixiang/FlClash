@@ -146,12 +146,16 @@ void main() {
   });
 
   group('call', () {
-    Future<Future<Object?>> callStatus({Duration? timeout}) async {
+    Future<Future<Object?>> callStatus({
+      Duration? timeout,
+      Future<void>? abort,
+    }) async {
       await connect();
       final result = client.call<Object?>(
         'engine.state',
         decode: (result) => _object(result)['state'] as String,
         timeout: timeout,
+        abort: abort,
       );
       await settle();
       channel.answerHello();
@@ -187,6 +191,55 @@ void main() {
         );
       },
     );
+
+    test('cancels the call in the Core when the caller aborts it', () async {
+      final abort = Completer<void>();
+      final result = await callStatus(abort: abort.future);
+      final id = channel.lastCall('engine.state')['id'];
+      final failed = expectLater(
+        result,
+        throwsA(
+          isA<CoreMethodException>().having(
+            (error) => error.code,
+            'code',
+            'cancelled',
+          ),
+        ),
+      );
+
+      abort.complete();
+      await failed;
+
+      expect(channel.lastCall(r'$/cancel')['params'], {'id': id});
+      channel.answer(id, {'state': 'late'});
+      await settle();
+      expect(client.pendingCount, 0);
+    });
+
+    test('sends nothing for a call aborted before it is ready', () async {
+      final fresh = FakeFrameChannel();
+      final waiting = CoreClient(fresh, clientVersion: '1.2.3');
+      addTearDown(() async {
+        await waiting.close();
+        await fresh.close();
+      });
+      final abort = Completer<void>();
+      final result = waiting.call<void>(
+        'engine.state',
+        decode: (_) {},
+        abort: abort.future,
+      );
+      final failed = expectLater(result, throwsA(isA<CoreMethodException>()));
+
+      abort.complete();
+      await settle();
+      fresh.connect();
+      await settle();
+      fresh.answerHello();
+      await failed;
+
+      expect(fresh.calls('engine.state'), isEmpty);
+    });
 
     test('cancels the call in the Core when it times out', () async {
       final result = await callStatus(
