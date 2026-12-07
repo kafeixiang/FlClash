@@ -1630,9 +1630,10 @@ On Android the Core outlives the engine, and the service alone takes from it. `U
 first seen and every minute after, two as the run ends (the first may only answer a batch left over), and, once the
 switch is off, the last two of a recording still open and then `usage.stop`. The switch is the `setUsageRecording`
 command: the service channel hands it to `UsageSpool.accept` on the platform thread as it arrives, without I/O, onto an
-ordered queue (a switch equal to the queue's last, or with none queued to the one last carried out, is dropped), and
-answers once the queue up to it is carried out, so traffic between two answers is counted exactly when the first
-opened the recording. `Service.setUsageRecording` sends each switch only after the one before was answered, and
+ordered queue (a switch equal to the queue's last, or with none queued to the one last carried out, is dropped and
+answered as the one it repeats), and answers with the outcome of carrying that switch out, whichever step does it, so
+traffic between two answers is counted exactly when the first opened the recording. A switch that fails, and every
+switch queued behind it, is answered as failed; the retry the next step makes does not change that answer. `Service.setUsageRecording` sends each switch only after the one before was answered, and
 `AndroidManager` then has `UsageAction` store what a close kept. At process start `UsageCollector.launch` accepts the
 choice Flutter last saved, so a start without the engine records as the user chose; the engine's first switch is
 dropped when it equals that saved choice. Every step first carries the queue out in
