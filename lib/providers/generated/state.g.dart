@@ -230,20 +230,12 @@ final class TrayStateProvider
 
 String _$trayStateHash() => r'df275186ef901116b733003a71070d7df9d422b6';
 
-/// Measured delays of the proxies the tray lists, by group and then proxy
-/// name. Resolved like a proxy card, so a nested group shows its selection.
-
 @ProviderFor(trayDelays)
 final trayDelaysProvider = TrayDelaysProvider._();
-
-/// Measured delays of the proxies the tray lists, by group and then proxy
-/// name. Resolved like a proxy card, so a nested group shows its selection.
 
 final class TrayDelaysProvider
     extends $FunctionalProvider<TrayDelays, TrayDelays, TrayDelays>
     with $Provider<TrayDelays> {
-  /// Measured delays of the proxies the tray lists, by group and then proxy
-  /// name. Resolved like a proxy card, so a nested group shows its selection.
   TrayDelaysProvider._()
     : super(
         from: null,

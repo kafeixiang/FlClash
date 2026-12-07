@@ -893,6 +893,7 @@ void main() {
     final plain = container.listen(trayStateProvider, (_, _) {});
     expect(plain.read().groups, isEmpty);
     expect(container.read(currentGroupsStateProvider.exists), isFalse);
+    expect(container.read(selectedMapProvider.exists), isFalse);
     plain.close();
 
     trayPort = AppTray.forPlatform(isMacOS: true, isWindows: false);
@@ -921,11 +922,16 @@ void main() {
     container
         .read(appSettingProvider.notifier)
         .update((state) => state.copyWith(showTrayTitle: true));
+    container.read(trayTitleStateProvider);
     container
         .read(trafficsProvider.notifier)
         .addTraffic(const Traffic(up: 3, down: 4));
-    container.read(trayTitleStateProvider);
-    expect(titles, 1);
+
+    expect(
+      container.read(trayTitleStateProvider).traffic,
+      const Traffic(up: 3, down: 4),
+    );
+    expect(titles, 2);
   });
 
   testWidgets('tray delays take a burst of results once per window', (

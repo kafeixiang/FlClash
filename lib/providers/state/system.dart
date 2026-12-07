@@ -130,8 +130,6 @@ Map<HotAction, HotKeyAction> _trayHotKeys(Ref ref) {
   };
 }
 
-/// Measured delays of the proxies the tray lists, by group and then proxy
-/// name. Resolved like a proxy card, so a nested group shows its selection.
 @riverpod
 TrayDelays trayDelays(Ref ref) {
   // Walks every listed proxy and rebuilds the native menu, so the results of a
