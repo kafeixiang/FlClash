@@ -354,7 +354,7 @@ mod tests {
         let icon = load_icon(&file).unwrap();
         assert_eq!((icon.width, icon.height), (72, 72));
         assert_eq!(icon.data.len(), 72 * 72 * 4);
-        assert!(icon.data.chunks_exact(4).any(|pixel| pixel[0] != 0));
+        assert!(icon.data.as_chunks::<4>().0.iter().any(|[alpha, ..]| *alpha != 0));
     }
 
     #[test]
