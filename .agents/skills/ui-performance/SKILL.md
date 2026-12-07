@@ -23,7 +23,8 @@ description: Use when a FlClash page, sheet, list, menu, or transition drops fra
 4. Fix by cause with the components the rules name. Change an algorithm, then compare it against the old one copied
    into the probe under an `old_` prefix on random data, which catches more than the existing tests.
 5. Measure the same probe on the base and on the change. Where counts decide (UI Frame Budget in `.agents/rules.md`),
-   pin the one that matters in a widget test or a host probe and show it fails with the fix reverted. Never pin a time.
+   pin the one that matters in a test committed under `test/` and show it fails with the fix reverted; the scratch
+   probe below only finds and compares. Never pin a time.
 6. Stop where the evidence UI Frame Budget in `.agents/rules.md` asks for does: the pinned counts of step 5, or, for
    the costs it sends to a phone, the phone's timings. A variant that saves under a millisecond there at the largest
    data is reported and left out.

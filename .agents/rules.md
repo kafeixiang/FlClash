@@ -349,7 +349,7 @@ through its push. Check a UI change against these before moving anything to an i
 - Stop what nobody sees. Polls and tickers follow Background Work in `.agents/architecture.md`.
 - Decide from the code and from counts taken at the largest data the app expects, with the `ui-performance` skill.
   Rows built or laid out in a frame, rebuilds, repaints, queries, captures, frames requested while nothing changes, and
-  whether a stepwise update converges are deterministic: pin the ones that matter in a widget test or a host probe, as
+  whether a stepwise update converges are deterministic: pin the ones that matter in a test committed under `test/`, as
   `test/widgets/scaffold_repaint_test.dart` and `test/widgets/route_transition_repaint_test.dart` do, and show the test
   fails with the fix reverted. A change that builds only what is on screen, does bounded work per frame and settles
   is accepted on that evidence; `flutter test` timings are JIT and only rank variants against each other. Measure on
