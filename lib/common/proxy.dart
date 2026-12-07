@@ -72,7 +72,7 @@ class _LinuxSystemProxy implements SystemProxy {
 
   @override
   Future<SystemProxyFailure?> stop() async {
-    return runProxyCommands(
+    return runEveryProxyCommand(
       await rust_api.planStopSystemProxy(),
       runProxyProcess,
     );
@@ -108,6 +108,25 @@ Future<SystemProxyFailure?> runProxyCommands(
     }
   }
   return null;
+}
+
+/// A stop's commands each turn off a setting of their own, so all of them run.
+@visibleForTesting
+Future<SystemProxyFailure?> runEveryProxyCommand(
+  List<rust_api.ProxyCommand>? commands,
+  ProcessRunner run,
+) async {
+  if (commands == null || commands.isEmpty) {
+    return const SystemProxyFailure('no proxy commands for this desktop');
+  }
+  final failures = <SystemProxyFailure>[];
+  for (final command in commands) {
+    final failure = await _runProxyCommand(command, run);
+    if (failure != null && !command.optional) {
+      failures.add(failure);
+    }
+  }
+  return failures.isEmpty ? null : SystemProxyFailure(failures.join('; '));
 }
 
 Future<SystemProxyFailure?> _runProxyCommand(

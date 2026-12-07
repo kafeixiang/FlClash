@@ -165,6 +165,41 @@ void main() {
       expect(fake.ran, ['a', 'b']);
     });
 
+    test(
+      'a stop runs every command and reports each required failure',
+      () async {
+        final fake = runner({
+          'kwriteconfig6': 1,
+          'dbus-send': 1,
+          'gsettings': 0,
+        });
+        final failure = await runEveryProxyCommand([
+          command('kwriteconfig6', ['ProxyType', '0']),
+          command('dbus-send', const [], true),
+          command('gsettings', ['set', 'mode', 'none'], true),
+          command('kwriteconfig6', ['NoProxyFor', '']),
+        ], fake.run);
+        expect(
+          failure.toString(),
+          'kwriteconfig6 ProxyType 0 exited with 1: bad key; '
+          'kwriteconfig6 NoProxyFor  exited with 1: bad key',
+        );
+        expect(fake.ran, [
+          'kwriteconfig6 ProxyType 0',
+          'dbus-send',
+          'gsettings set mode none',
+          'kwriteconfig6 NoProxyFor ',
+        ]);
+      },
+    );
+
+    test('a stop with nothing to run fails', () async {
+      final fake = runner({});
+      expect(await runEveryProxyCommand(null, fake.run), isNotNull);
+      expect(await runEveryProxyCommand([], fake.run), isNotNull);
+      expect(fake.ran, isEmpty);
+    });
+
     test('a program that cannot start fails', () async {
       final fake = runner({});
       final failure = await runProxyCommands([command('gsettings')], fake.run);

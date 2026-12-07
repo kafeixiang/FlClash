@@ -34,6 +34,21 @@ pub fn run_all(
     executed
 }
 
+/// A stop's commands each turn off a setting of their own, so all of them run.
+#[cfg(any(target_os = "macos", test))]
+pub fn run_each(
+    commands: impl IntoIterator<Item = ProxyCommand>,
+    mut succeeds: impl FnMut(&ProxyCommand) -> bool,
+) -> bool {
+    let mut executed = false;
+    let mut all = true;
+    for command in commands {
+        executed = true;
+        all &= succeeds(&command);
+    }
+    executed && all
+}
+
 #[cfg(any(target_os = "macos", test))]
 pub fn spawn(command: &ProxyCommand) -> bool {
     Command::new(&command.program)
@@ -47,7 +62,7 @@ pub fn spawn(command: &ProxyCommand) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{run_all, ProxyCommand};
+    use super::{run_all, run_each, ProxyCommand};
 
     #[test]
     fn treats_an_empty_command_set_as_failure() {
@@ -68,6 +83,23 @@ mod tests {
         });
         assert!(!result);
         assert_eq!(ran, ["a", "b"]);
+    }
+
+    #[test]
+    fn runs_every_command_past_a_failure_and_reports_it() {
+        let mut ran = Vec::new();
+        let commands = [
+            ProxyCommand::new("a", ["1"]),
+            ProxyCommand::new("b", ["2"]),
+            ProxyCommand::new("c", ["3"]),
+        ];
+        let result = run_each(commands, |command| {
+            ran.push(command.program.clone());
+            command.program != "b"
+        });
+        assert!(!result);
+        assert_eq!(ran, ["a", "b", "c"]);
+        assert!(!run_each([], |_| panic!("nothing to run")));
     }
 
     #[test]
