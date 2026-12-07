@@ -64,6 +64,7 @@ List<(String, String)> _pathPrefixes({
   return [
     if (home != null && home.isNotEmpty) ..._spellings(home, '~'),
     ..._spellings(checkoutDir, '.'),
+    ..._spellings(cargoTargetDir(toolchainDir, env), '/target'),
     if (cargoHome != null && cargoHome.isNotEmpty)
       ..._spellings(cargoHome, '/cargo'),
     ..._spellings(

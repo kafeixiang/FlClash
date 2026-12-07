@@ -43,6 +43,20 @@ void main() {
     );
   });
 
+  test('the Android Core remaps the Cargo target directory after the '
+      'checkout, as path_remap.dart does', () {
+    final prefixes = braced(gradle, 'private fun pathPrefixes(');
+
+    expect(gradle, contains('pathPrefixes(rustc("-vV"), target)'));
+    expect(
+      prefixes,
+      stringContainsInOrder([
+        'checkoutDirectory.get().asFile to "."',
+        'target to "/target"',
+      ]),
+    );
+  });
+
   test('the JNI glue builds with the toolchain Concord pins', () {
     String channel(String path) => RegExp(
       r'channel\s*=\s*"([^"]+)"',

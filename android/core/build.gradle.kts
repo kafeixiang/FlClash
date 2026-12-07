@@ -148,7 +148,8 @@ abstract class CargoBuild : DefaultTask() {
         val host = bin.parentFile
         val api = androidApi.get()
         val checkout = checkoutDirectory.get().asFile.absoluteFile.normalize()
-        val prefixes = pathPrefixes(rustc("-vV"))
+        val target = workspace.get().asFile.resolve(System.getenv("CARGO_TARGET_DIR")?.ifEmpty { null } ?: "target")
+        val prefixes = pathPrefixes(rustc("-vV"), target)
         val rustflags =
             System.getenv("CARGO_ENCODED_RUSTFLAGS")?.takeIf { it.isNotEmpty() }?.split('\u001f')
                 ?: System.getenv("RUSTFLAGS").orEmpty().split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -156,7 +157,6 @@ abstract class CargoBuild : DefaultTask() {
         val built = mutableListOf<Pair<String, List<File>>>()
         abis.get().forEach { (triple, abi, clangPrefix) ->
             val underscored = triple.replace('-', '_')
-            val target = workspace.get().asFile.resolve(System.getenv("CARGO_TARGET_DIR")?.ifEmpty { null } ?: "target")
             val dist = temporaryDir.resolve("dist/$abi")
             val clang = bin.resolve("$clangPrefix$api-clang").path
             // boring-sys assembles its own Android CMake arguments, which recent CMake rejects at link time,
@@ -233,13 +233,14 @@ abstract class CargoBuild : DefaultTask() {
     }
 
     // Mirrors plugins/setup/setup_hooks/lib/src/path_remap.dart, which the Helper and rust_api builds use.
-    private fun pathPrefixes(verbose: String): List<Pair<String, String>> {
+    private fun pathPrefixes(verbose: String, target: File): List<Pair<String, String>> {
         val commit = Regex("^commit-hash: (\\S+)$", RegexOption.MULTILINE).find(verbose)?.groupValues?.get(1) ?: "unknown"
         val home = System.getenv("HOME") ?: System.getenv("USERPROFILE")
         val cargoHome = System.getenv("CARGO_HOME") ?: home?.let { "$it/.cargo" }
         return listOfNotNull(
             home?.let { File(it) to "~" },
             checkoutDirectory.get().asFile to ".",
+            target to "/target",
             cargoHome?.let { File(it) to "/cargo" },
             File(rustc("--print", "sysroot")).resolve("lib/rustlib/src/rust") to "/rustc/$commit",
         ).flatMap { (directory, placeholder) ->

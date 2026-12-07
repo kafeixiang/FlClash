@@ -45,6 +45,30 @@ void main() {
     expect(flags.last, matches(RegExp(r'^--remap-path-prefix=.+=/rustc/\S+$')));
   });
 
+  test('maps the Cargo target directory after the checkout', () {
+    final elsewhere = Directory.systemTemp.createTempSync('path_remap_target');
+    addTearDown(() => elsewhere.deleteSync(recursive: true));
+    final target = p.join(elsewhere.resolveSymbolicLinksSync(), 't');
+    for (final (dir, mapped) in [
+      (target, target),
+      ('relative', p.join(Directory.current.path, 'relative')),
+    ]) {
+      final env = environment('aarch64-apple-darwin', {
+        'CARGO_TARGET_DIR': dir,
+      });
+      final flags = targetRustflags(env);
+      final checkoutAt = flags.indexOf('--remap-path-prefix=$checkout=.');
+      final targetAt = flags.indexOf('--remap-path-prefix=$mapped=/target');
+      expect(targetAt, greaterThan(checkoutAt), reason: dir);
+      expect(checkoutAt, isNot(-1), reason: dir);
+      expect(
+        env['CFLAGS_aarch64_apple_darwin']!.split(' '),
+        contains('-ffile-prefix-map=$mapped=/target'),
+        reason: dir,
+      );
+    }
+  });
+
   test('keeps the flags the caller set', () {
     expect(
       rustflags(environment('aarch64-apple-darwin', {'RUSTFLAGS': '-C a'})),

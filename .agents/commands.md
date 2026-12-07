@@ -52,7 +52,8 @@ local path lands in a binary. With neither `RUSTFLAGS` nor
 `CARGO_ENCODED_RUSTFLAGS` set, the flags go into `CARGO_TARGET_<TRIPLE>_RUSTFLAGS`,
 which Cargo joins with `target.<triple>.rustflags` from a Cargo config but which
 leaves `build.rustflags` unread, so put custom flags under the target table.
-Either variable set, or a home, checkout or Cargo home path with a space, sends
+Either variable set, or a home, checkout, Cargo target or Cargo home path with
+a space, sends
 the flags through `CARGO_ENCODED_RUSTFLAGS` instead, and Cargo then reads no
 rustflags from its config.
 
