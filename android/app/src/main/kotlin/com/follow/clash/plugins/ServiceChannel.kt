@@ -109,10 +109,12 @@ internal class ServiceChannel(
             result.error("INVALID_ARGUMENT", "The recording switch is a boolean", null)
             return
         }
-        spool().accept(on)
-        usageCall(result) {
-            spool().applySwitches()
-            null
+        val done = spool().accept(on)
+        scope.launch(Dispatchers.IO) {
+            runCatching { spool().applySwitches() }
+            runCatching { done.await() }
+                .onSuccess { result.success(null) }
+                .onFailure { result.error("USAGE_SPOOL", it.message, null) }
         }
     }
 

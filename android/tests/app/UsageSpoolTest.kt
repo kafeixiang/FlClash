@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -352,6 +353,42 @@ class UsageSpoolTest {
         assertEquals(1 + 2 + 1, source.takes)
         assertEquals(1, source.stops)
         assertTrue(source.recording)
+    }
+
+    @Test
+    fun `a switch dropped as a repeat answers as the one it repeats`() {
+        val spool = spool(FakeSource())
+        spool.collect()
+
+        assertTrue(spool.accept(true).isCompleted)
+        val off = spool.accept(false)
+        assertSame(off, spool.accept(false))
+        assertFalse(off.isCompleted)
+        spool.collect()
+
+        assertTrue(off.isCompleted)
+        assertFalse(off.isCancelled)
+    }
+
+    @Test
+    fun `a switch queued behind one that fails fails with it, and a later success leaves both failed`() {
+        val source = FakeSource()
+        val spool = UsageSpool(dir, source)
+        source.onTake = {
+            source.onTake = {}
+            throw CoreCallException("unavailable", "the core did not answer")
+        }
+        val on = spool.accept(true)
+        val off = spool.accept(false)
+
+        assertThrows(CoreCallException::class.java) { spool.collect() }
+        assertTrue(on.isCancelled)
+        assertTrue(off.isCancelled)
+        spool.collect()
+
+        assertEquals(1, source.stops)
+        assertTrue(on.isCancelled)
+        assertTrue(off.isCancelled)
     }
 
     @Test

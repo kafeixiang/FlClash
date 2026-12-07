@@ -1438,6 +1438,53 @@ class ServiceStateMachineTest {
     }
 
     @Test
+    fun `a close a step carries out and fails is answered as a usage failure, though a retry then succeeds`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val wire = usageChannel(host)
+        val taking = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        host.source.onTake = {
+            host.source.onTake = {}
+            taking.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+        }
+        host.spool.accept(true)
+        var stepFailure: Throwable? = null
+        val step = Thread { stepFailure = runCatching { host.spool.collect() }.exceptionOrNull() }.apply { start() }
+        assertTrue(taking.await(10, TimeUnit.SECONDS))
+        host.source.onStop = {
+            host.source.onStop = {}
+            throw CoreCallException("unavailable", "the core did not answer")
+        }
+
+        val off = wire.call("setUsageRecording", false)
+        release.countDown()
+        step.join(10_000)
+        val failure = runCatching { off.await() }.exceptionOrNull()
+
+        assertTrue(stepFailure is CoreCallException)
+        assertEquals("USAGE_SPOOL", (failure as FlutterException).code)
+        assertEquals(2, host.source.stops)
+    }
+
+    @Test
+    fun `a close the command carries out itself and fails is answered as a usage failure`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val wire = usageChannel(host)
+        host.spool.accept(true)
+        host.spool.collect()
+        host.source.onStop = {
+            host.source.onStop = {}
+            throw CoreCallException("unavailable", "the core did not answer")
+        }
+
+        val failure = runCatching { wire.call("setUsageRecording", false).await() }.exceptionOrNull()
+
+        assertEquals("USAGE_SPOOL", (failure as FlutterException).code)
+        assertEquals(1, host.source.stops)
+    }
+
+    @Test
     fun `a sync is answered at once while the spool is busy`() = runTest {
         val host = FakeHost(backgroundScope)
         val wire = usageChannel(host)

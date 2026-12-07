@@ -1,6 +1,8 @@
 package com.follow.clash
 
 import com.google.gson.JsonParser
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import java.io.File
 
 internal interface UsageSource {
@@ -18,14 +20,19 @@ internal class UsageSpool(private val dir: File, private val source: UsageSource
     private val lock = Any()
     private var recording = false
 
-    private val switches = ArrayDeque<Boolean>()
+    private val switches = ArrayDeque<Switch>()
 
     // Written holding both locks, by the step that carries a switch out.
     private var enabled = false
 
     // Called on the main thread in the order the switch commands arrive, so no I/O here.
-    fun accept(on: Boolean) = synchronized(switches) {
-        if (on != (switches.lastOrNull() ?: enabled)) switches.addLast(on)
+    fun accept(on: Boolean): Deferred<Unit> = synchronized(switches) {
+        val last = switches.lastOrNull()
+        when {
+            last != null && last.on == on -> last.done
+            last == null && on == enabled -> CompletableDeferred(Unit)
+            else -> Switch(on).also(switches::addLast).done
+        }
     }
 
     fun collect() = synchronized(lock) {
@@ -57,16 +64,23 @@ internal class UsageSpool(private val dir: File, private val source: UsageSource
         check(dir.deleteRecursively()) { "Unable to clear $dir" }
     }
 
+    // A switch queued behind one that failed fails with it, so no one waits on it for a later step.
     private fun carryOut(): Boolean {
         var opened = false
         while (true) {
-            val on = synchronized(switches) { switches.firstOrNull() } ?: return opened
-            if (on) keepIfRoom() else close()
-            opened = on
+            val next = synchronized(switches) { switches.firstOrNull() } ?: return opened
+            try {
+                if (next.on) keepIfRoom() else close()
+            } catch (error: Throwable) {
+                synchronized(switches) { switches.toList() }.forEach { it.done.completeExceptionally(error) }
+                throw error
+            }
+            opened = next.on
             synchronized(switches) {
                 switches.removeFirst()
-                enabled = on
+                enabled = next.on
             }
+            next.done.complete(Unit)
         }
     }
 
@@ -117,6 +131,10 @@ internal class UsageSpool(private val dir: File, private val source: UsageSource
         if (!dir.exists()) return emptyList()
         val kept = checkNotNull(dir.listFiles { _, name -> NAME.matches(name) }) { "Unable to list $dir" }
         return kept.sortedBy { it.name.removeSuffix(".json").toLong() }
+    }
+
+    private class Switch(val on: Boolean) {
+        val done = CompletableDeferred<Unit>()
     }
 
     private companion object {
