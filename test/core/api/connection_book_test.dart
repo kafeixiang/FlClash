@@ -1,6 +1,7 @@
 import 'package:fl_clash/core/api/connection_book.dart';
 import 'package:fl_clash/core/api/core_api.dart';
 import 'package:fl_clash/core/api/dto.dart';
+import 'package:fl_clash/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 ConnectionInfo _info(
@@ -93,6 +94,28 @@ void main() {
     expect(change.closed, [2]);
     expect(book.list().map((tracker) => tracker.id), [1]);
     expect(book.list().single.download, 4);
+  });
+
+  test('reads each connection with the hash of its details as it opened', () {
+    final book = ConnectionBook()
+      ..apply(ConnectionsReset(ConnectionSnapshot([_info(1), _info(2)])));
+    final first = trackerDetailHash(book.list().first);
+    book
+      ..apply(
+        const ConnectionsChanged(
+          ConnectionDelta(
+            counters: [ConnectionCounter(id: 1, upload: 3, download: 4)],
+            closed: [2],
+          ),
+        ),
+      )
+      ..apply(
+        ConnectionsReset(ConnectionSnapshot([_info(1, upload: 9), _info(3)])),
+      );
+
+    final read = book.read();
+    expect(read.trackers.map((tracker) => tracker.id), [1, 3]);
+    expect(read.details, [first, trackerDetailHash(read.trackers.last)]);
   });
 
   test('an opened connection names the rule that decided it by position', () {

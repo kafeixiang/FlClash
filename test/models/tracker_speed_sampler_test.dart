@@ -158,6 +158,26 @@ void main() {
     expect(second.samples.slots, [-1, 0, -1]);
   });
 
+  test('takes the details the caller hashed in place of hashing each', () {
+    final first = placed(
+      pollTrackerInfos(
+        [_tracker(1), _tracker(2)],
+        TrackerSamples.empty,
+        t0,
+        details: Int64List.fromList([10, 20]),
+      ),
+    );
+
+    final second = pollTrackerInfos(
+      [_tracker(1, host: 'moved.test'), _tracker(2)],
+      first.samples,
+      at(1),
+      details: Int64List.fromList([10, 21]),
+    );
+
+    expect(ids(second), [2]);
+  });
+
   test('polls in another isolate from what the last poll kept', () async {
     final first = placed(
       pollTrackerInfos([_tracker(1)], TrackerSamples.empty, t0),

@@ -66,15 +66,16 @@ typedef ConnectionPoll = ({
   TrackerSamples samples,
 });
 
-ConnectionPoll Function(List<TrackerInfo>) pollAfter(
+ConnectionPoll Function(List<TrackerInfo>, {Int64List? details}) pollAfter(
   TrackerSamples previous,
   Int32List generations,
 ) {
-  return (trackerInfos) => pollTrackerInfos(
+  return (trackerInfos, {details}) => pollTrackerInfos(
     trackerInfos,
     previous,
     DateTime.now(),
     generations: generations,
+    details: details,
   );
 }
 
@@ -83,6 +84,7 @@ ConnectionPoll pollTrackerInfos(
   TrackerSamples previous,
   DateTime now, {
   Int32List? generations,
+  Int64List? details,
 }) {
   final nowMicros = now.microsecondsSinceEpoch;
   final previousIndex = HashMap<int, int>();
@@ -91,7 +93,7 @@ ConnectionPoll pollTrackerInfos(
   }
   final length = trackerInfos.length;
   final ids = Int64List(length);
-  final details = Int64List(length);
+  final detailHashes = Int64List(length);
   final samples = Int64List(length * _stride);
   final rankSpeeds = Float64List(length);
   final slots = Int32List(length);
@@ -100,10 +102,10 @@ ConnectionPoll pollTrackerInfos(
   final freshAt = <int>[];
   for (final (index, trackerInfo) in trackerInfos.indexed) {
     final id = trackerInfo.id;
-    final detail = _detailHashOf(trackerInfo);
+    final detail = details?[index] ?? trackerDetailHash(trackerInfo);
     final last = previousIndex[id];
     ids[index] = id;
-    details[index] = detail;
+    detailHashes[index] = detail;
     rankSpeeds[index] = _sample(
       trackerInfo,
       previous,
@@ -140,7 +142,7 @@ ConnectionPoll pollTrackerInfos(
     freshAt: Int32List.fromList(freshAt),
     samples: TrackerSamples._(
       ids,
-      details,
+      detailHashes,
       samples,
       rankSpeeds,
       slots,
@@ -193,6 +195,6 @@ double _sample(
   return rank < 1 ? 0 : rank;
 }
 
-int _detailHashOf(TrackerInfo trackerInfo) => trackerInfo
+int trackerDetailHash(TrackerInfo trackerInfo) => trackerInfo
     .copyWith(upload: 0, download: 0, uploadSpeed: null, downloadSpeed: null)
     .hashCode;

@@ -33,12 +33,16 @@ class CounterDemand extends ChangeNotifier {
 
 class ConnectionBook {
   final _open = <int, TrackerInfo>{};
+  final _details = <int, int>{};
 
   final demand = CounterDemand();
 
   int get count => _open.length;
 
-  void clear() => _open.clear();
+  void clear() {
+    _open.clear();
+    _details.clear();
+  }
 
   /// A snapshot replaces the set; only the connections new to the book are
   /// reported as opened, so a resync does not repeat the ones already seen,
@@ -47,12 +51,15 @@ class ConnectionBook {
     switch (update) {
       case ConnectionsReset(:final snapshot):
         final previous = Map.of(_open);
+        final previousDetails = Map.of(_details);
         _open.clear();
+        _details.clear();
         final opened = <TrackerInfo>[];
         final counters = <int, RequestTraffic>{};
         for (final info in snapshot.connections) {
           final known = previous[info.id];
           if (known != null) {
+            _details[info.id] = previousDetails[info.id]!;
             if (known.upload == info.upload &&
                 known.download == info.download) {
               _open[info.id] = known;
@@ -65,9 +72,7 @@ class ConnectionBook {
             counters[info.id] = (upload: info.upload, download: info.download);
             continue;
           }
-          final tracker = trackerOf(info);
-          _open[info.id] = tracker;
-          opened.add(tracker);
+          _opened(trackerOf(info), opened);
         }
         final closed = [
           for (final id in previous.keys)
@@ -87,9 +92,7 @@ class ConnectionBook {
   ConnectionChange _change(ConnectionDelta delta) {
     final opened = <TrackerInfo>[];
     for (final info in delta.opened) {
-      final tracker = trackerOf(info);
-      _open[info.id] = tracker;
-      opened.add(tracker);
+      _opened(trackerOf(info), opened);
     }
     final counters = <int, RequestTraffic>{};
     for (final counter in delta.counters) {
@@ -107,6 +110,7 @@ class ConnectionBook {
     }
     for (final id in delta.closed) {
       _open.remove(id);
+      _details.remove(id);
     }
     return (
       opened: opened,
@@ -142,5 +146,21 @@ class ConnectionBook {
     return counters;
   }
 
+  void _opened(TrackerInfo tracker, List<TrackerInfo> opened) {
+    _open[tracker.id] = tracker;
+    _details[tracker.id] = trackerDetailHash(tracker);
+    opened.add(tracker);
+  }
+
   List<TrackerInfo> list() => _open.values.toList(growable: false);
+
+  /// Hashes taken as each connection opened; only its counters move after.
+  ({List<TrackerInfo> trackers, Int64List details}) read() {
+    final trackers = list();
+    final details = Int64List(trackers.length);
+    for (final (index, tracker) in trackers.indexed) {
+      details[index] = _details[tracker.id]!;
+    }
+    return (trackers: trackers, details: details);
+  }
 }

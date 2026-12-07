@@ -21,13 +21,12 @@ class ConnectionPoller {
     final poll = pollAfter(log.samples, log.slotGenerations);
     final requestedAt = DateTime.now();
     try {
-      final polled = poll(
-        reader != null
-            ? await reader()
-            : ref.read(coreStatusProvider) == CoreStatus.connected
-            ? ref.read(connectionBookProvider).list()
-            : const [],
-      );
+      final open = reader != null
+          ? (trackers: await reader(), details: null)
+          : ref.read(coreStatusProvider) == CoreStatus.connected
+          ? ref.read(connectionBookProvider).read()
+          : (trackers: const <TrackerInfo>[], details: null);
+      final polled = poll(open.trackers, details: open.details);
       // A refresh after closing a connection can overlap a poll.
       if (read < _shownRead ||
           !mounted() ||
