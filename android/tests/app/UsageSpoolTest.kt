@@ -36,7 +36,7 @@ private class Transport(
     override fun close(session: Long) = Unit
 }
 
-private class FakeSource(vararg batches: Long) : UsageSource {
+internal class FakeSource(vararg batches: Long) : UsageSource {
     val waiting = batches.toMutableList()
     val acked = mutableListOf<Long>()
     var takes = 0
@@ -603,69 +603,6 @@ class UsageCollectorTest {
         advanceTimeBy(3 * MINUTE)
         state.value = RunState.STOPPED
         advanceTimeBy(MINUTE)
-
-        assertEquals(0, source.takes)
-    }
-
-    @Test
-    fun `closing the switch ends the recording at once, with or without a run`() = runTest {
-        val collector = collector()
-        collector.start()
-        state.value = RunState.STARTED
-        runCurrent()
-        state.value = RunState.STOPPED
-        runCurrent()
-        val taken = source.takes
-
-        collector.accept(false)
-        runCurrent()
-
-        assertEquals(taken + 2, source.takes)
-        assertEquals(1, source.stops)
-        collector.accept(true)
-        state.value = RunState.STARTED
-        runCurrent()
-        assertTrue(source.recording)
-    }
-
-    @Test
-    fun `turning the switch on opens a recording at once, without waiting for the minute`() = runTest {
-        startOn = false
-        val collector = collector()
-        collector.start()
-        state.value = RunState.STARTED
-        runCurrent()
-        assertFalse(source.recording)
-
-        collector.accept(true)
-        runCurrent()
-
-        assertTrue(source.recording)
-        assertEquals(1, source.takes)
-    }
-
-    @Test
-    fun `an off and on handed over before either step runs still stop the recording once`() = runTest {
-        val collector = collector()
-        collector.start()
-        state.value = RunState.STARTED
-        runCurrent()
-
-        collector.accept(false)
-        collector.accept(true)
-        runCurrent()
-
-        assertEquals(1, source.stops)
-        assertTrue(source.recording)
-    }
-
-    @Test
-    fun `a switch handed over again unchanged asks for no step`() = runTest {
-        val collector = collector()
-        collector.start()
-
-        collector.accept(true)
-        runCurrent()
 
         assertEquals(0, source.takes)
     }

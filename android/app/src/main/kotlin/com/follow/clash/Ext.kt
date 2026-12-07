@@ -23,23 +23,23 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 
+private val Application.flutterPreferences
+    get() = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+
 val Application.sharedState: SharedState
     get() = try {
-        val preferences = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
-        sharedStateFrom(preferences.getString("flutter.sharedState", null), preferences.getString("flutter.config", null))
+        Gson().fromJson(flutterPreferences.getString("flutter.sharedState", null), SharedState::class.java)
+            ?: SharedState()
     } catch (_: Exception) {
         SharedState()
     }
 
-// A snapshot written before the switch existed takes the user's own choice, which is on unless turned off.
-internal fun sharedStateFrom(snapshot: String?, config: String?): SharedState {
-    val state = Gson().fromJson(snapshot, SharedState::class.java) ?: return SharedState()
-    if (JsonParser.parseString(snapshot).asJsonObject.has("trafficStatistics")) return state
-    val chosen = runCatching {
-        JsonParser.parseString(config).asJsonObject.getAsJsonObject("appSettingProps")?.get("trafficStatistics")?.asBoolean
-    }.getOrNull()
-    return state.copy(trafficStatistics = chosen ?: true)
-}
+val Application.usageRecording: Boolean
+    get() = usageRecordingFrom(runCatching { flutterPreferences.getString("flutter.config", null) }.getOrNull())
+
+internal fun usageRecordingFrom(config: String?): Boolean = runCatching {
+    JsonParser.parseString(config).asJsonObject.getAsJsonObject("appSettingProps")?.get("trafficStatistics")?.asBoolean
+}.getOrNull() ?: true
 
 private var lastToast: Toast? = null
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
 import 'package:fl_clash/common/constant.dart';
@@ -194,6 +195,55 @@ void main() {
         ),
         isEmpty,
       );
+    });
+
+    List<(String, Object?)> sent() => [
+      for (final call in calls) (call.method, call.arguments),
+    ];
+
+    test('a recording switch is sent only once the one before is '
+        'answered', () async {
+      final opened = Completer<void>();
+      mockChannel((call) async {
+        if (call.arguments == true) {
+          await opened.future;
+        }
+        return null;
+      });
+
+      final on = Service().setUsageRecording(true);
+      final off = Service().setUsageRecording(false);
+      await pumpEventQueue();
+
+      expect(sent(), [('setUsageRecording', true)]);
+
+      opened.complete();
+      await on;
+      await off;
+      expect(sent(), [
+        ('setUsageRecording', true),
+        ('setUsageRecording', false),
+      ]);
+    });
+
+    test('a switch the service could not carry out still lets the next '
+        'one through', () async {
+      mockChannel((call) async {
+        if (call.arguments == true) {
+          throw PlatformException(code: 'USAGE_SPOOL');
+        }
+        return null;
+      });
+
+      final on = Service().setUsageRecording(true);
+      final off = Service().setUsageRecording(false);
+
+      await expectLater(on, throwsA(isA<PlatformException>()));
+      await off;
+      expect(sent(), [
+        ('setUsageRecording', true),
+        ('setUsageRecording', false),
+      ]);
     });
 
     test('the head of the kept usage comes back and goes by name', () async {

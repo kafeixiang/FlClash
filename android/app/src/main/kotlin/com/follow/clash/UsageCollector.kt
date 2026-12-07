@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import java.io.File
 
-/** Drives [spool] from the published run state and the switch [ServiceState] hands to [accept]. */
+/** Drives [spool] from the published run state; switches reach it as commands on the service channel. */
 internal class UsageCollector(
     private val spool: UsageSpool,
     private val runState: StateFlow<RunState>,
@@ -35,10 +35,6 @@ internal class UsageCollector(
                 }
             }
         }
-    }
-
-    fun accept(enabled: Boolean) {
-        if (spool.accept(enabled)) scope.launch { step(UsageSpool::collect) }
     }
 
     private fun step(work: UsageSpool.() -> Unit) {
@@ -65,8 +61,9 @@ internal class UsageCollector(
             UsageCollector(spool, ServiceState.runState, GlobalState + Dispatchers.IO, GlobalState::log)
         }
 
-        fun launch() = collector.start()
-
-        fun accept(enabled: Boolean) = collector.accept(enabled)
+        fun launch() {
+            spool.accept(GlobalState.application.usageRecording)
+            collector.start()
+        }
     }
 }

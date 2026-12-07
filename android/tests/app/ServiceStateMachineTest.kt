@@ -4,6 +4,7 @@ import com.follow.clash.common.AccessControlMode
 import com.follow.clash.common.BroadcastAction
 import com.follow.clash.common.RunId
 import com.follow.clash.common.extras
+import com.follow.clash.core.CoreCallException
 import com.follow.clash.models.RunObservation
 import com.follow.clash.models.SharedState
 import com.follow.clash.plugins.ServiceChannel
@@ -19,6 +20,7 @@ import com.follow.clash.service.models.VpnOptions
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.FlutterException
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.StandardMethodCodec
 import kotlinx.coroutines.CompletableDeferred
@@ -42,7 +44,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.util.WeakHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
+import kotlin.io.path.createTempDirectory
 
 private fun vpnOptions(enable: Boolean = true) = VpnOptions(
     enable = enable,
@@ -273,7 +278,8 @@ private class ServiceWire : BinaryMessenger {
         val reply = CompletableDeferred<Any?>()
         val message = codec.encodeMethodCall(MethodCall(method, arguments)).apply { flip() }
         requireNotNull(handler).onMessage(message) { envelope ->
-            reply.complete(codec.decodeEnvelope(requireNotNull(envelope).apply { flip() }))
+            runCatching { codec.decodeEnvelope(requireNotNull(envelope).apply { flip() }) }
+                .fold(reply::complete, reply::completeExceptionally)
         }
         return reply
     }
@@ -309,7 +315,8 @@ private class FakeHost(
     val logs = mutableListOf<String>()
     val notificationParams = mutableListOf<NotificationParams>()
     val mitm = mutableListOf<Boolean>()
-    val usage = mutableListOf<Boolean>()
+    val source = FakeSource()
+    val spool = UsageSpool(createTempDirectory("spool").toFile(), source)
     var setupCalls = 0
     val stoppedNotifications: Int
         get() = stopFailures.size
@@ -361,10 +368,6 @@ private class FakeHost(
 
     override fun updateMitm(enabled: Boolean) {
         mitm += enabled
-    }
-
-    override fun updateUsage(enabled: Boolean) {
-        usage += enabled
     }
 
     override fun loadSharedState(): SharedState = storedSharedState
@@ -488,28 +491,6 @@ class ServiceStateMachineTest {
         machine.sync(configuredState())
 
         assertEquals(listOf(true, false), host.mitm)
-    }
-
-    @Test
-    fun `each statistics switch a sync carries reaches the collector in the order it was accepted`() = runTest {
-        val host = FakeHost(backgroundScope)
-        val machine = host.machine
-
-        machine.sync(configuredState().copy(trafficStatistics = true))
-        machine.sync(configuredState().copy(trafficStatistics = false))
-        machine.sync(configuredState().copy(trafficStatistics = true))
-
-        assertEquals(listOf(true, false, true), host.usage)
-    }
-
-    @Test
-    fun `a start from the stored preferences hands the collector their statistics switch`() = runTest {
-        val host = FakeHost(backgroundScope)
-        host.storedSharedState = configuredState().copy(trafficStatistics = true)
-
-        host.machine.handleStartAction()
-
-        assertEquals(listOf(true), host.usage)
     }
 
     @Test
@@ -1354,7 +1335,7 @@ class ServiceStateMachineTest {
     fun `syncState applies full and patched snapshots before the handler returns`() = runTest {
         val host = FakeHost(backgroundScope)
         val wire = ServiceWire()
-        ServiceChannel(wire, host.machine, backgroundScope) { _, result -> result.notImplemented() }
+        ServiceChannel(wire, host.machine, backgroundScope, { host.spool }) { _, result -> result.notImplemented() }
         val gson = Gson()
         val full = configuredState().copy(
             currentProfileName = "A",
@@ -1385,6 +1366,74 @@ class ServiceStateMachineTest {
         assertTrue(host.lastSetupParams!!.contains("Flutter"))
         assertEquals("B", host.notificationParams.last().title)
         assertEquals(RunState.STARTED, host.machine.runState.value)
+    }
+
+    private fun TestScope.usageChannel(host: FakeHost) = ServiceWire().also { wire ->
+        ServiceChannel(wire, host.machine, backgroundScope, { host.spool }) { _, result -> result.notImplemented() }
+    }
+
+    @Test
+    fun `from off, what moves between the answers to an on and an off is counted`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val wire = usageChannel(host)
+
+        assertNull(wire.call("setUsageRecording", true).await())
+        host.source.traffic(7)
+        assertNull(wire.call("setUsageRecording", false).await())
+
+        assertEquals(listOf(7L), host.source.acked)
+        assertEquals(1, host.source.stops)
+    }
+
+    @Test
+    fun `from on, only what moves between the answers to the reopening and the last off is counted`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val wire = usageChannel(host)
+        assertNull(wire.call("setUsageRecording", true).await())
+
+        assertNull(wire.call("setUsageRecording", false).await())
+        host.source.traffic(7)
+        assertNull(wire.call("setUsageRecording", true).await())
+        host.source.traffic(8)
+        assertNull(wire.call("setUsageRecording", false).await())
+
+        assertEquals(listOf(8L), host.source.acked)
+        assertEquals(2, host.source.stops)
+    }
+
+    @Test
+    fun `a switch the spool cannot carry out is answered as a usage failure`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val wire = usageChannel(host)
+        host.source.onTake = { throw CoreCallException("unavailable", "the core did not answer") }
+
+        val failure = runCatching { wire.call("setUsageRecording", true).await() }.exceptionOrNull()
+
+        assertEquals("USAGE_SPOOL", (failure as FlutterException).code)
+    }
+
+    @Test
+    fun `a sync is answered at once while the spool is busy`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val wire = usageChannel(host)
+        val taking = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        host.source.onTake = {
+            host.source.onTake = {}
+            taking.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+        }
+        host.spool.accept(true)
+        var stepFailure: Throwable? = null
+        val step = Thread { stepFailure = runCatching { host.spool.collect() }.exceptionOrNull() }.apply { start() }
+        assertTrue(taking.await(10, TimeUnit.SECONDS))
+
+        val sync = wire.call("syncState", Gson().toJson(configuredState()))
+
+        assertTrue(sync.isCompleted)
+        release.countDown()
+        step.join(10_000)
+        assertNull(stepFailure)
     }
 
     @Test
@@ -1817,7 +1866,7 @@ class ServiceStateMachineTest {
     fun `a stopped report queued for start 1 cannot be sent under restart 2`() = runTest {
         val host = FakeHost(backgroundScope)
         val wire = ServiceWire()
-        val channel = ServiceChannel(wire, host.machine, backgroundScope) { _, result -> result.notImplemented() }
+        val channel = ServiceChannel(wire, host.machine, backgroundScope, { host.spool }) { _, result -> result.notImplemented() }
         host.stopDelivery = channel::notifyStopped
         val main = QueuedMain()
         Dispatchers.setMain(main)

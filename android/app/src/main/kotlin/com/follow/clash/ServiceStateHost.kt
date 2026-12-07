@@ -30,8 +30,6 @@ internal interface ServiceStateHost {
 
     fun updateMitm(enabled: Boolean)
 
-    fun updateUsage(enabled: Boolean)
-
     fun loadSharedState(): SharedState
 
     fun isVpnPermissionGranted(): Boolean
@@ -112,8 +110,6 @@ internal object AndroidServiceStateHost : ServiceStateHost {
         ServiceConfig.updateNotificationParams(params)
 
     override fun updateMitm(enabled: Boolean) = ServiceConfig.updateMitm(enabled)
-
-    override fun updateUsage(enabled: Boolean) = UsageCollector.accept(enabled)
 
     override fun loadSharedState(): SharedState = GlobalState.application.sharedState
 

@@ -23,7 +23,7 @@ internal class UsageSpool(private val dir: File, private val source: UsageSource
     // Written holding both locks, by the step that carries a switch out.
     private var enabled = false
 
-    // Called under the service's shared-state lock in the order it accepted each switch, so no I/O here.
+    // Called on the main thread in the order the switch commands arrive, so no I/O here.
     fun accept(on: Boolean): Boolean = synchronized(switches) {
         if (on == (switches.lastOrNull() ?: enabled)) return false
         switches.addLast(on)
@@ -33,6 +33,10 @@ internal class UsageSpool(private val dir: File, private val source: UsageSource
     fun collect() = synchronized(lock) {
         val opened = carryOut()
         if (enabled && !opened) keepIfRoom()
+    }
+
+    fun applySwitches() {
+        synchronized(lock) { carryOut() }
     }
 
     fun endRun() = synchronized(lock) {

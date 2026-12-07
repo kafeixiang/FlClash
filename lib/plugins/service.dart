@@ -170,6 +170,16 @@ class Service {
         '';
   }
 
+  Future<void> _recordingSwitch = Future.value();
+
+  Future<void> setUsageRecording(bool on) {
+    final sent = _recordingSwitch.then(
+      (_) => methodChannel.invokeMethod<void>('setUsageRecording', on),
+    );
+    _recordingSwitch = sent.catchError((_) {});
+    return sent;
+  }
+
   Future<void> collectUsage() =>
       methodChannel.invokeMethod<void>('collectUsage');
 

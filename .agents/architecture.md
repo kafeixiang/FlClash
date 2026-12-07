@@ -407,6 +407,10 @@ Android deliberately keeps Flutter requests optimistic and the native layer auth
   without `setupParams` is a patch that only carries the general fields, and the engine's first sync is full. A start
   from preferences waits until every sync at or below its claim has an outcome, unless a newer full sync is applied
   already, and then takes every field from the syncs, and from the stored preferences only what no sync carried.
+- The service channel keeps state snapshots apart from commands. `SharedState` carries only fields where the newest
+  value is all that counts and a replay changes nothing, and `syncState` answers once the sync is applied. A switch
+  with a side effect the caller must know took effect is its own command, answered once carried out and sent only
+  after the one before was answered, as `setUsageRecording` is for traffic statistics.
 - A start that does not bring the service up gives its intent back and takes down whatever it left running, unless a
   newer request has claimed the service. A failed start therefore always ends in `STOPPED`, whichever step refused it.
   The one start that mints no request is a repeat on a settled run of the same kind, which Flutter sends every time it
@@ -1624,9 +1628,14 @@ after it. Backups of the system leave `usage.sqlite` and its files out (`res/xml
 On Android the Core outlives the engine, and the service alone takes from it. `UsageSpool` (`android/app`), driven by
 `UsageCollector` from the published run state and never an owner of service intent, takes a batch when a run is
 first seen and every minute after, two as the run ends (the first may only answer a batch left over), and, once the
-switch is off, the last two of a recording still open and then `usage.stop`. `ServiceStateMachine` hands each switch it
-publishes to `UsageSpool.accept` under its shared-state lock, without I/O, onto an ordered queue (a switch equal to the
-queue's last, or with none queued to the one last carried out, is dropped). Every step first carries the queue out in
+switch is off, the last two of a recording still open and then `usage.stop`. The switch is the `setUsageRecording`
+command: the service channel hands it to `UsageSpool.accept` on the platform thread as it arrives, without I/O, onto an
+ordered queue (a switch equal to the queue's last, or with none queued to the one last carried out, is dropped), and
+answers once the queue up to it is carried out, so traffic between two answers is counted exactly when the first
+opened the recording. `Service.setUsageRecording` sends each switch only after the one before was answered, and
+`AndroidManager` then has `UsageAction` store what a close kept. At process start `UsageCollector.launch` accepts the
+choice Flutter last saved, so a start without the engine records as the user chose; the engine's first switch equals
+it and is dropped. Every step first carries the queue out in
 order, an on opening the recording with a take and an off closing it, and drops a switch only once it is done, so
 switches that land while a step runs are each carried out and a failed one is tried again by the next step. Each take, the write of `<batch id>.json` and its ack
 are one step under one lock; with 2000 files in the spool a periodic step writes and acks no new one: the batch stays

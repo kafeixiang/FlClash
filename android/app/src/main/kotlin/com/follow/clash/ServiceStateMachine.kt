@@ -287,7 +287,6 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
     }
 
     private fun publishSharedState() {
-        host.updateUsage(sharedState.trafficStatistics)
         host.updateNotificationParams(notificationParams(sharedState))
         host.updateMitm(sharedState.mitm)
     }

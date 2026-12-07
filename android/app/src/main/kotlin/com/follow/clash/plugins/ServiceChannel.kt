@@ -3,6 +3,7 @@ package com.follow.clash.plugins
 import com.follow.clash.ServiceStateMachine
 import com.follow.clash.StartFailure
 import com.follow.clash.UsageCollector
+import com.follow.clash.UsageSpool
 import com.follow.clash.common.Components
 import com.follow.clash.models.RunObservation
 import com.follow.clash.models.SharedState
@@ -20,6 +21,7 @@ internal class ServiceChannel(
     messenger: BinaryMessenger,
     private val machine: ServiceStateMachine,
     private val scope: CoroutineScope,
+    private val spool: () -> UsageSpool = { UsageCollector.spool },
     private val onPluginCall: MethodChannel.MethodCallHandler,
 ) : MethodChannel.MethodCallHandler {
     private val channel = MethodChannel(messenger, NAME)
@@ -39,19 +41,20 @@ internal class ServiceChannel(
             "start" -> run(call, result, machine::requestStart)
             "restart" -> run(call, result, machine::requestRestart)
             "stop" -> stop(call, result)
+            "setUsageRecording" -> setUsageRecording(call, result)
             "collectUsage" -> usageCall(result) {
-                UsageCollector.spool.collect()
+                spool().collect()
                 null
             }
             "headUsage" -> usageCall(result) {
-                UsageCollector.spool.head()?.let { mapOf("file" to it.file, "batch" to it.batch) }
+                spool().head()?.let { mapOf("file" to it.file, "batch" to it.batch) }
             }
             "dropUsage" -> usageCall(result) {
-                UsageCollector.spool.discard(call.arguments as String)
+                spool().discard(call.arguments as String)
                 null
             }
             "clearUsage" -> usageCall(result) {
-                UsageCollector.spool.clear()
+                spool().clear()
                 null
             }
             else -> onPluginCall.onMethodCall(call, result)
@@ -98,6 +101,19 @@ internal class ServiceChannel(
         val revision = call.argument<Int>("revision")
         machine.requestStop { recordCommand(revision) }
         result.success(null)
+    }
+
+    private fun setUsageRecording(call: MethodCall, result: MethodChannel.Result) {
+        val on = call.arguments as? Boolean
+        if (on == null) {
+            result.error("INVALID_ARGUMENT", "The recording switch is a boolean", null)
+            return
+        }
+        spool().accept(on)
+        usageCall(result) {
+            spool().applySwitches()
+            null
+        }
     }
 
     private fun usageCall(result: MethodChannel.Result, work: () -> Any?) {
