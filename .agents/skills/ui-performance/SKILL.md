@@ -24,9 +24,9 @@ description: Use when a FlClash page, sheet, list, menu, or transition drops fra
    into the probe under an `old_` prefix on random data, which catches more than the existing tests.
 5. Measure the same probe on the base and on the change. Pin a count that matters in a widget test, show it fails with
    the fix reverted, and never pin a time.
-6. Stop where the numbers do. A count that falls with the fix and a test that fails with it reverted decide the change
-   (UI Frame Budget in `.agents/rules.md`). Timings decide only between variants whose counts are equal, and there a
-   variant that saves under a millisecond at the largest data is reported and left out.
+6. Stop where the evidence UI Frame Budget in `.agents/rules.md` asks for does: a count that falls with the fix and a
+   test that fails with it reverted, or, for the costs it sends to a phone, the phone's timings. A variant that saves
+   under a millisecond there at the largest data is reported and left out.
 
 ## Probes
 
