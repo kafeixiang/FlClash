@@ -17,27 +17,31 @@ use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 const RETRY_INTERVAL: Duration = Duration::from_secs(2);
 
 enum Command {
-    Show(Shown),
+    Show(Item),
     Hide,
-}
-
-#[derive(Clone)]
-struct Shown {
-    content: TrayContent,
-    pixmap: Icon,
 }
 
 static COMMANDS: OnceLock<Option<UnboundedSender<Command>>> = OnceLock::new();
 
-pub fn show(content: TrayContent) -> Result<(), String> {
-    if !Path::new(&content.image.path).is_file() {
-        return Err(format!("no icon file at {}", content.image.path));
-    }
-    let pixmap = load_icon(Path::new(&content.image.path))?;
+pub fn show(content: TrayContent) -> Result<Option<String>, String> {
+    let (item, degraded) = prepare(content)?;
     let commands = commands().ok_or("the tray thread did not start")?;
     commands
-        .send(Command::Show(Shown { content, pixmap }))
-        .map_err(|_| "the tray thread has stopped".into())
+        .send(Command::Show(item))
+        .map_err(|_| "the tray thread has stopped")?;
+    Ok(degraded)
+}
+
+fn prepare(content: TrayContent) -> Result<(Item, Option<String>), String> {
+    let file = Path::new(&content.image.path);
+    if !file.is_file() {
+        return Err(format!("no icon file at {}", content.image.path));
+    }
+    let (pixmap, degraded) = match load_icon(file) {
+        Ok(icon) => (vec![icon], None),
+        Err(reason) => (Vec::new(), Some(reason)),
+    };
+    Ok((Item { content, pixmap }, degraded))
 }
 
 pub fn set_title(_title: String) -> bool {
@@ -74,7 +78,7 @@ fn commands() -> Option<&'static UnboundedSender<Command>> {
 // `show` answered before a spawn can fail (no bus or watcher yet at sign-in).
 async fn serve(mut inbox: UnboundedReceiver<Command>) {
     let mut shown: Option<Handle<Item>> = None;
-    let mut unshown: Option<Shown> = None;
+    let mut unshown: Option<Item> = None;
     loop {
         let next = match unshown.take() {
             Some(wanted) => tokio::select! {
@@ -96,14 +100,13 @@ async fn serve(mut inbox: UnboundedReceiver<Command>) {
                     handle
                         .update(|item| {
                             if let Some(wanted) = pending.take() {
-                                item.0 = wanted;
+                                *item = wanted;
                             }
                         })
                         .await;
                 }
                 if let Some(wanted) = pending {
-                    let item = Item(wanted.clone());
-                    match item.assume_sni_available(true).spawn().await {
+                    match wanted.clone().assume_sni_available(true).spawn().await {
                         Ok(handle) => shown = Some(handle),
                         Err(_) => unshown = Some(wanted),
                     }
@@ -118,11 +121,15 @@ async fn serve(mut inbox: UnboundedReceiver<Command>) {
     }
 }
 
-struct Item(Shown);
+#[derive(Clone)]
+struct Item {
+    content: TrayContent,
+    pixmap: Vec<Icon>,
+}
 
 impl ksni::Tray for Item {
     fn id(&self) -> String {
-        self.0.content.id.clone()
+        self.content.id.clone()
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
@@ -138,32 +145,32 @@ impl ksni::Tray for Item {
     }
 
     fn title(&self) -> String {
-        self.0.content.tool_tip.clone()
+        self.content.tool_tip.clone()
     }
 
     fn icon_theme_path(&self) -> String {
-        icon_parts(&self.0.content.image.path).0
+        icon_parts(&self.content.image.path).0
     }
 
     fn icon_name(&self) -> String {
-        icon_parts(&self.0.content.image.path).1
+        icon_parts(&self.content.image.path).1
     }
 
     // Hosts that look the name up in the system theme alone, such as
     // Cinnamon's xapp-sn-watcher, fall back to the pixmap.
     fn icon_pixmap(&self) -> Vec<Icon> {
-        vec![self.0.pixmap.clone()]
+        self.pixmap.clone()
     }
 
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
-            title: self.0.content.tool_tip.clone(),
+            title: self.content.tool_tip.clone(),
             ..ToolTip::default()
         }
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
-        menu_items(&self.0.content.menu)
+        menu_items(&self.content.menu)
     }
 }
 
@@ -294,12 +301,11 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_missing_icon_file_is_named_in_the_error() {
-        let content = TrayContent {
+    fn tray_content(path: &str) -> TrayContent {
+        TrayContent {
             id: String::new(),
             image: crate::api::tray::TrayImage {
-                path: "/nonexistent/status_1.png".into(),
+                path: path.into(),
                 pngs: Vec::new(),
                 template: false,
                 size: 16,
@@ -308,9 +314,13 @@ mod tests {
             tool_tip: String::new(),
             title: String::new(),
             menu: Vec::new(),
-        };
+        }
+    }
+
+    #[test]
+    fn a_missing_icon_file_is_named_in_the_error() {
         assert_eq!(
-            show(content),
+            show(tray_content("/nonexistent/status_1.png")),
             Err("no icon file at /nonexistent/status_1.png".into())
         );
     }
@@ -324,6 +334,25 @@ mod tests {
                 "status_1".to_owned()
             ),
         );
+    }
+
+    #[test]
+    fn an_icon_that_does_not_decode_is_still_shown_by_name() {
+        let file = std::env::temp_dir().join(format!("tray-{}-status_2.png", std::process::id()));
+        std::fs::write(&file, b"\x89PNG\r\n\x1a\nnot an image").unwrap();
+        let mut content = tray_content(&file.to_string_lossy());
+        content.menu = vec![item("Show", None)];
+        let prepared = prepare(content);
+        std::fs::remove_file(&file).unwrap();
+        let (shown, degraded) = prepared.unwrap();
+        assert_eq!(
+            ksni::Tray::icon_name(&shown),
+            format!("tray-{}-status_2", std::process::id())
+        );
+        assert!(ksni::Tray::icon_pixmap(&shown).is_empty());
+        assert_eq!(ksni::Tray::menu(&shown).len(), 1);
+        let reason = degraded.unwrap();
+        assert!(reason.starts_with(&format!("{} could not be loaded: ", file.display())));
     }
 
     #[test]

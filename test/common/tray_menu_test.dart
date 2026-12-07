@@ -176,6 +176,29 @@ void main() {
     );
   });
 
+  test('SystemAction.updateTray logs a tray shown without its icon image, '
+      'with the reason', () async {
+    globalState.container = container;
+    trayPort = tray;
+    addTearDown(() => trayPort = null);
+    final wasAttached = globalState.isAttach;
+    globalState.isAttach = true;
+    addTearDown(() => globalState.isAttach = wasAttached);
+    host.imageMissing = 'status_2.png could not be loaded';
+
+    await container.read(systemActionProvider.notifier).updateTray();
+
+    expect(showCall(), isNotNull);
+    expect(
+      container
+          .read(logsProvider)
+          .list
+          .where((log) => log.logLevel == LogLevel.error)
+          .map((log) => log.payload),
+      contains(contains('status_2.png could not be loaded')),
+    );
+  });
+
   test('builds the stopped menu without the running-only toggles', () async {
     await update(_trayState());
 

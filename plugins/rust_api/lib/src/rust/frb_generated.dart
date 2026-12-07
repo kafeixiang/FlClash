@@ -261,7 +261,7 @@ abstract class RustLibApi extends BaseApi {
 
   bool crateApiTraySetTrayTitle({required String title});
 
-  void crateApiTrayShowTray({required TrayContent content});
+  String? crateApiTrayShowTray({required TrayContent content});
 
   Future<bool> crateApiProxyStartSystemProxy({
     required int port,
@@ -1824,7 +1824,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "set_tray_title", argNames: ["title"]);
 
   @override
-  void crateApiTrayShowTray({required TrayContent content}) {
+  String? crateApiTrayShowTray({required TrayContent content}) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
@@ -1833,7 +1833,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 46)!;
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_unit,
+          decodeSuccessData: sse_decode_opt_String,
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiTrayShowTrayConstMeta,

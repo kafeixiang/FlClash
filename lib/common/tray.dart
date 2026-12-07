@@ -9,6 +9,7 @@ import 'l10n_labels.dart';
 import 'app_ports.dart';
 import 'constant.dart';
 import 'keyboard.dart';
+import 'print.dart';
 import 'provider_reader.dart';
 import 'system.dart';
 import 'window.dart';
@@ -93,7 +94,7 @@ class AppTray implements TrayPort {
     if (_isShutDown) {
       return;
     }
-    await Tray.instance.show(
+    final imageMissing = await Tray.instance.show(
       TraySpec(
         icon: TrayIcon.asset(
           getTrayIcon(
@@ -111,6 +112,12 @@ class AppTray implements TrayPort {
         menu: _buildMenu(trayState: trayState, read: read),
       ),
     );
+    if (imageMissing != null) {
+      commonPrint.log(
+        'Tray shown without its icon image: $imageMissing',
+        logLevel: LogLevel.error,
+      );
+    }
     await updateTitle(showTrayTitle: trayState.showTrayTitle, traffic: traffic);
   }
 
