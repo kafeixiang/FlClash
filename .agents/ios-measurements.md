@@ -1,8 +1,8 @@
 # iOS Measurements
 
-Values in this file were measured on the Xcode 27 / iOS 27 simulator (iPhone 17, 402×874 pt unless stated). "Match iOS"
-means match these measurements, not an impression of iOS. Items marked "Deliberate deviation" are product decisions,
-not defects.
+Values in this file were measured on the Xcode 27 / iOS 27 simulator (a 402×874 pt iPhone viewport unless stated).
+"Match iOS" means match these measurements, not an impression of iOS. Items marked "Deliberate deviation" are product
+decisions, not defects.
 
 Sizes are pt on the iOS side and dp on the FlClash side. FlClash's current behaviour is documented in
 `.agents/architecture.md` (App Bar Actions, Popup Motion, Bottom Sheet Motion, Liquid Glass including the banner glass)
@@ -154,7 +154,7 @@ tuning.
 
 ## Tab bar layout
 
-- Measured on iPhone 16e, 17 and 17 Pro Max (390, 402, 440 pt) with a UITabBarController, and on a standalone
+- Measured on iPhone viewports 390, 402 and 440 pt wide with a UITabBarController, and on a standalone
   UITabBar swept from 300 to 480 pt wide, dumping view frames. The bar is 62 high and 21 from the screen's sides and
   bottom at every width, the 34 pt home indicator inset included; its items stand 4 in from its ends and are 54 high.
   Two or three items take 86 each and center the bar (188 and 274 wide); four and five fill the width.
@@ -384,8 +384,8 @@ white, 150 ms scroll view delay, no scaling, hover 4%). Measurements:
 ## Inset grouped list
 
 Measured from `UITableView(style: .insetGrouped)` with `UIListContentConfiguration` cells (`cell`, `subtitleCell`,
-`valueCell`) and `titleForHeader`/`titleForFooter`, on iPhone SE (375), 13 mini (375), 16e (390), 16 Pro and 17 Pro
-(402), iPhone 11 (414), Pro Max (440), iPad mini and iPad Pro 13, and in a table narrowed to a set width inside the
+`valueCell`) and `titleForHeader`/`titleForFooter`, on iPhone viewports 375, 390, 402, 414 and 440 pt wide,
+iPad viewports 744 and 1032 pt wide, and in a table narrowed to a set width inside the
 window. Text positions are label frames; UIKit sets a label `font.lineHeight` tall (body 20.29, subheadline 17.90,
 footnote 15.51), so baselines are compared, not boxes.
 
@@ -534,7 +534,7 @@ CAAnimation; it is a spring inside the UIKit process, with initial velocity = re
   editor line-number gutter selects the whole line on press. In tests a single-frame `pump(duration)` does not advance a
   ticker; call `pump()` first.
 
-## Text selection and edit menu (iOS 27.0 24A5380i, iPhone 17 Pro)
+## Text selection and edit menu (iOS 27.0 24A5380i, 402 pt iPhone viewport)
 
 - Edit menu `_UIEditMenuListView` (Liquid Glass): a capsule 44 high with corner radius 22 and no arrow; width = 4 + the
   cells, and on overflow a 36 dp trailing chevron is added (a 36×36 circle filled (116,116,128,.08) with 4 dp inner
