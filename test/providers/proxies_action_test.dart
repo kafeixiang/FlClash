@@ -743,33 +743,52 @@ void main() {
       expect(container.read(delayTestingGroupsProvider), isEmpty);
     });
 
-    for (final (reason, error) in <(String, Object)>[
-      (
-        'the transport is gone',
+    test('drops the whole window once the transport is gone', () async {
+      final probes = _stubProbes(mocks.api);
+      final container = _delayContainer(buildContainer);
+      final run = actionOf(
+        container,
+      ).delayTest(_nodes('HK', maxConcurrentDelayTests * 3));
+      await pumpEventQueue();
+
+      probes.first.fail(
         const CoreMethodException(
           code: 'transport_disconnected',
           message: 'the Core is gone',
         ),
-      ),
-      ('a call outlasts its guard', TimeoutException('no answer')),
-    ]) {
-      test('drops the whole window once $reason', () async {
-        final probes = _stubProbes(mocks.api);
-        final container = _delayContainer(buildContainer);
-        final run = actionOf(
-          container,
-        ).delayTest(_nodes('HK', maxConcurrentDelayTests * 3));
-        await pumpEventQueue();
+      );
+      await run;
 
-        probes.first.fail(error);
-        await run;
+      expect(probes, hasLength(maxConcurrentDelayTests));
+      expect(probes.skip(1).every((probe) => probe.aborted), isTrue);
+      expect(container.read(delayDataSourceProvider), isEmpty);
+      expect(container.read(pendingDelayTestsProvider), isEmpty);
+    });
 
-        expect(probes, hasLength(maxConcurrentDelayTests));
-        expect(probes.skip(1).every((probe) => probe.aborted), isTrue);
-        expect(container.read(delayDataSourceProvider), isEmpty);
-        expect(container.read(pendingDelayTestsProvider), isEmpty);
-      });
-    }
+    test('a call past its guard drops only its own node', () async {
+      final probes = _stubProbes(mocks.api);
+      final container = _delayContainer(buildContainer);
+      final nodes = _nodes('HK', maxConcurrentDelayTests + 1);
+      final run = actionOf(container).delayTest(nodes);
+      await pumpEventQueue();
+
+      probes.first.fail(TimeoutException('no answer'));
+      await pumpEventQueue();
+
+      expect(probes, hasLength(nodes.length));
+      expect(probes.any((probe) => probe.aborted), isFalse);
+      expect(phaseOf(container, 'HK-0'), isNull);
+      for (final probe in probes.skip(1)) {
+        probe.answer(10);
+      }
+      await run;
+
+      expect(
+        container.read(delayDataSourceProvider)[_testUrl]?.keys,
+        nodes.skip(1).map((node) => node.name),
+      );
+      expect(container.read(pendingDelayTestsProvider), isEmpty);
+    });
 
     test('a node the Core refuses leaves the others running', () async {
       _stubProbes(mocks.api, (probe) {

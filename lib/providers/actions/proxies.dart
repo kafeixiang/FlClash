@@ -409,7 +409,7 @@ class ProxiesAction extends _$ProxiesAction {
         'Delay test failed for ${target.proxyName}: $error',
         logLevel: coreFailureLogLevel(error),
       );
-      if (isUnansweredCoreError(error)) {
+      if (error is CoreMethodException && error.isCoreUnavailable) {
         cancelDelayTests();
       }
     }
