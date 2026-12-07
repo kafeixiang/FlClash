@@ -26,8 +26,8 @@ description: Use when a FlClash page, sheet, list, menu, or transition drops fra
    pin the one that matters in a test committed under `test/` and show it fails with the fix reverted; the scratch
    probe below only finds and compares. Never pin a time.
 6. Stop where the evidence UI Frame Budget in `.agents/rules.md` asks for does: the pinned counts of step 5, or, for
-   the costs it sends to a phone, the phone's timings. A variant that saves under a millisecond there at the largest
-   data is reported and left out.
+   the costs it sends to a phone, the phone's missed vsyncs. A variant that removes none and saves under a millisecond
+   at the largest data is reported and left out.
 
 ## Probes
 
