@@ -200,9 +200,14 @@ leaving a repo-wide policy as a comment reaches only the reader of that one file
   subscription it held; do not keep a session alive for a host that cannot answer. The service and the app reach the Core
   without a Flutter engine through `Core.kt`'s typed calls, and those must not block the Core's own threads.
 - Delay-test progress lives in `pendingDelayTestsProvider`, never as a sentinel value in `DelayDataSource`, so a result
-  and the state of a test cannot overwrite each other and no card spins on after the Core restarts. The run owns its
-  keys and releases them in a `finally`, so nothing depends on a reply arriving; core status leaving `connected`
-  cancels every run in flight.
+  and the state of a test cannot overwrite each other and no card spins on after the Core restarts. A test owns its
+  key until its `delay.test` call settles, which the call's guard bounds, so nothing depends on a reply arriving; core
+  status leaving `connected` cancels every test queued or in flight.
+- Every delay test goes through the one window `ProxiesAction` holds, `maxConcurrentDelayTests` wide across groups,
+  test URLs and requests; only a tap on a single node starts beside it. A node already queued or in flight under the
+  same URL is awaited, not sent again. Cancelling aborts the calls in flight, which sends `$/cancel`, so the Core drops
+  their probes and no answer from the replaced config lands. A call past its guard, or a Core that cannot be reached,
+  cancels the whole window.
 - Whether a key FlClash sends takes effect is what `concord -t` reports through `tool/check_sent_config.dart` and what
   `test/core/sent_config_golden_test.dart` pins, never what a search for the key name suggests.
 

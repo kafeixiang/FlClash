@@ -487,24 +487,14 @@ class DelayDataSource extends _$DelayDataSource with AutoDisposeNotifierMixin {
     return {};
   }
 
-  void setDelay(Delay delay) {
-    setDelays([delay]);
-  }
-
   /// Publishes a live view, so a dependent that keeps the map must copy it.
-  void setDelays(Iterable<Delay> delays) {
+  void setDelay(Delay delay) {
     final delayMap = _ownedDelayMap();
-    var changed = false;
-    for (final delay in delays) {
-      if (delayMap[delay.url]?[delay.name] == delay.value) {
-        continue;
-      }
-      (delayMap[delay.url] ??= {})[delay.name] = delay.value;
-      changed = true;
+    if (delayMap[delay.url]?[delay.name] == delay.value) {
+      return;
     }
-    if (changed) {
-      value = _published = UnmodifiableMapView(delayMap);
-    }
+    (delayMap[delay.url] ??= {})[delay.name] = delay.value;
+    value = _published = UnmodifiableMapView(delayMap);
   }
 
   DelayMap _ownedDelayMap() {
@@ -521,8 +511,6 @@ class DelayDataSource extends _$DelayDataSource with AutoDisposeNotifierMixin {
 @Riverpod(keepAlive: true)
 class PendingDelayTests extends _$PendingDelayTests
     with AutoDisposeNotifierMixin {
-  final Map<String, int> _holds = {};
-  final Map<String, int> _runs = {};
   final Map<String, DelayTestPhase> _phases = {};
 
   @override
@@ -530,49 +518,10 @@ class PendingDelayTests extends _$PendingDelayTests
     return const <String, DelayTestPhase>{};
   }
 
-  /// [finished] keys had started, so they give up their run as well as their
-  /// hold; [released] keys never started.
-  void apply({
-    Iterable<String> acquired = const [],
-    Iterable<String> started = const [],
-    Iterable<String> finished = const [],
-    Iterable<String> released = const [],
-  }) {
-    final touched = <String>{};
-    for (final key in acquired) {
-      _holds[key] = (_holds[key] ?? 0) + 1;
-      touched.add(key);
-    }
-    for (final key in started) {
-      if (_holds.containsKey(key)) {
-        _runs[key] = (_runs[key] ?? 0) + 1;
-        touched.add(key);
-      }
-    }
-    for (final key in finished) {
-      _decrement(_runs, key);
-      _decrement(_holds, key);
-      touched.add(key);
-    }
-    for (final key in released) {
-      _decrement(_holds, key);
-      touched.add(key);
-    }
+  void queue(Iterable<String> keys) {
     var changed = false;
-    for (final key in touched) {
-      final phase = !_holds.containsKey(key)
-          ? null
-          : _runs.containsKey(key)
-          ? DelayTestPhase.running
-          : DelayTestPhase.queued;
-      if (_phases[key] == phase) {
-        continue;
-      }
-      if (phase == null) {
-        _phases.remove(key);
-      } else {
-        _phases[key] = phase;
-      }
+    for (final key in keys) {
+      _phases[key] = DelayTestPhase.queued;
       changed = true;
     }
     if (changed) {
@@ -580,26 +529,23 @@ class PendingDelayTests extends _$PendingDelayTests
     }
   }
 
-  void clear() {
-    if (_holds.isEmpty) {
-      return;
-    }
-    _holds.clear();
-    _runs.clear();
-    _phases.clear();
+  void start(String key) {
+    _phases[key] = DelayTestPhase.running;
     _publish();
   }
 
-  void _decrement(Map<String, int> counts, String key) {
-    final count = counts[key];
-    if (count == null) {
+  void finish(String key) {
+    if (_phases.remove(key) != null) {
+      _publish();
+    }
+  }
+
+  void clear() {
+    if (_phases.isEmpty) {
       return;
     }
-    if (count > 1) {
-      counts[key] = count - 1;
-    } else {
-      counts.remove(key);
-    }
+    _phases.clear();
+    _publish();
   }
 
   // A copy per publish would make a run over n nodes O(n²). The view is live,

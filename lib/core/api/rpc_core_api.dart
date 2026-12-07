@@ -32,6 +32,7 @@ final class RpcCoreApi implements CoreApi {
     Object? params,
     Duration? timeout,
     int? generation,
+    Future<void>? abort,
   }) {
     return client.call<T>(
       method,
@@ -39,6 +40,7 @@ final class RpcCoreApi implements CoreApi {
       decode: decode,
       timeout: timeout,
       generation: generation,
+      abort: abort,
     );
   }
 
@@ -285,36 +287,18 @@ final class RpcCoreApi implements CoreApi {
   );
 
   @override
-  Future<DelayResult> testDelay(String proxy, {String? url, int? timeout}) =>
-      _call(
-        'delay.test',
-        (r) => DelayResult.fromJson(_object(r)),
-        params: {'proxy': proxy, 'url': ?url, 'timeout': ?timeout},
-        timeout: delayTestGuardDuration,
-      );
-
-  @override
-  Stream<DelayRunEvent> runDelays(
-    List<String> proxies, {
+  Future<DelayResult> testDelay(
+    String proxy, {
     String? url,
     int? timeout,
-    int? concurrency,
-  }) {
-    return client
-        .watch<Object?, DelayRunEvent>(
-          'delay.run',
-          params: {
-            'proxies': proxies,
-            'url': ?url,
-            'timeout': ?timeout,
-            'concurrency': ?concurrency,
-          },
-          decodeEvent: DelayRunEvent.fromJson,
-          isLast: (event) => event is DelayRunDone,
-          maxBatchMs: 100,
-        )
-        .expand((frame) => frame.events);
-  }
+    Future<void>? abort,
+  }) => _call(
+    'delay.test',
+    (r) => DelayResult.fromJson(_object(r)),
+    params: {'proxy': proxy, 'url': ?url, 'timeout': ?timeout},
+    timeout: delayTestGuardDuration,
+    abort: abort,
+  );
 
   @override
   Future<Map<int, String>> validateProxies(List<JsonMap> proxies) => _call(

@@ -17,6 +17,7 @@ const _notCalledByDart = {
   'tun.stop',
   'dns.flushFakeIp',
   'dns.query',
+  'delay.run',
   'provider.healthCheck',
   'proxy.states',
 };
@@ -103,9 +104,6 @@ final Map<String, _Call> _calls = {
   'proxy.select': (api) => api.selectProxy('g', 'p'),
   'proxy.definition': (api) => api.proxyDefinition('p'),
   'delay.test': (api) => api.testDelay('p', url: 'http://u', timeout: 1000),
-  'delay.run': (api) => api
-      .runDelays(['a', 'b'], url: 'http://u', timeout: 1000, concurrency: 4)
-      .toList(),
   'validate.proxies': (api) => api.validateProxies([
     {'name': 'a'},
   ]),

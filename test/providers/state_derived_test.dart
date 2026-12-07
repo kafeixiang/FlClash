@@ -787,6 +787,37 @@ void main() {
     });
   });
 
+  testWidgets('tray delays take a burst of results once per window', (
+    tester,
+  ) async {
+    final container = ProviderContainer(
+      overrides: [profilesProvider.overrideWith(TestProfiles.new)],
+    );
+    addTearDown(container.dispose);
+    final nodes = [
+      for (var i = 0; i < 10; i++) Proxy(name: 'N$i', type: 'Direct'),
+    ];
+    container.read(groupsProvider.notifier).value = [
+      Group(name: 'G', type: GroupType.Selector, hidden: false, all: nodes),
+    ];
+    final seen = <int>[];
+    container.listen(
+      trayDelaysProvider,
+      (_, next) => seen.add(next['G']?.length ?? 0),
+    );
+
+    for (final node in nodes) {
+      container
+          .read(delayDataSourceProvider.notifier)
+          .setDelay(Delay(name: node.name, url: defaultTestUrl, value: 42));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(seen, isEmpty);
+    await tester.pump(renderThrottleDuration);
+
+    expect(seen, [nodes.length]);
+  });
+
   test('tray hotkeys leave out bindings that cannot fire', () {
     container.listen(trayStateProvider, (_, _) {});
     container

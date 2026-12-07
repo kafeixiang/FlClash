@@ -133,7 +133,14 @@ Map<HotAction, HotKeyAction> _trayHotKeys(Ref ref) {
 /// name. Resolved like a proxy card, so a nested group shows its selection.
 @riverpod
 Map<String, Map<String, int>> trayDelays(Ref ref) {
-  final delayMap = ref.watch(delayDataSourceProvider);
+  // Walks every listed proxy and rebuilds the native menu, so the results of a
+  // running delay test reach it together.
+  Timer? refresh;
+  ref.listen(delayDataSourceProvider, (_, _) {
+    refresh ??= Timer(renderThrottleDuration, ref.invalidateSelf);
+  });
+  ref.onDispose(() => refresh?.cancel());
+  final delayMap = ref.read(delayDataSourceProvider);
   if (delayMap.isEmpty) {
     return const {};
   }

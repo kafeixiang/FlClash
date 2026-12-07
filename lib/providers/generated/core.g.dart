@@ -48,7 +48,7 @@ final class CoreHandlerProvider
   }
 }
 
-String _$coreHandlerHash() => r'b00cbd733d546e4edd1a0b9b98e9ace46da1eff2';
+String _$coreHandlerHash() => r'c26c73c4332f83048a4a57b8c2e98da27edce88f';
 
 /// Whether the Core runs in its own process rather than inside the app.
 

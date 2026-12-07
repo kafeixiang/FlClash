@@ -109,16 +109,7 @@ const downloadTimeoutDuration = Duration(seconds: 20);
 /// A healthy source answers within a second; past this the outbound is down.
 const outboundIpTimeoutDuration = Duration(seconds: 6);
 
-/// The Core may spend a method's own timeout twice, once queueing for a probe
-/// slot and once on the request, before the transport is considered
-/// unresponsive. [budgetFactor] covers methods that spend it more than once.
-Duration coreGuardFor(int timeout, {int budgetFactor = 2}) =>
-    Duration(milliseconds: timeout * budgetFactor) + const Duration(seconds: 5);
-
-/// Kept in step with the Core's service sweep budget.
-const serviceSweepBudgetFactor = 6;
-
-/// The width of one `delay.run`.
+/// Each test in flight holds one of the 200 requests the Core admits at once.
 const maxConcurrentDelayTests = 32;
 const maxConcurrentImports = 4;
 const maxConcurrentIconLoads = 8;

@@ -80,10 +80,6 @@ final Map<String, _Vocabulary> _vocabularies = {
 /// Each union of the schema whose branches Dart tells apart, and whether it
 /// read a branch as the one it is.
 final Map<String, bool Function(Json branch)> _unions = {
-  'DelayRunEvent': (branch) => switch (DelayRunEvent.fromJson(branch)) {
-    DelayRunResult() => branch['type'] == 'result',
-    DelayRunDone() => branch['type'] == 'done',
-  },
   'CoreEvent': (branch) => CoreEventDto.fromJson(branch) is! UnknownCoreEvent,
   'StateChangeKind': (branch) => switch (StateChangedEvent.fromJson({
     'seq': 1,
@@ -121,6 +117,7 @@ const _argumentTypes = {
 /// Closed sets and unions Dart keeps as the wire's own string or never reads:
 /// a value it does not know reaches the views as text, not as a decode.
 const _keptAsText = {
+  'DelayRunEvent',
   'Network',
   'MeshState',
   'MeshPath',

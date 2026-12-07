@@ -8,7 +8,6 @@ file-exempt lib/models/clash_config.dart
 file-exempt lib/ui/icons/app_glyphs.dart
 file-lines lib/database/database.dart 818
 file-lines lib/models/common.dart 1121
-file-lines lib/providers/app.dart 845
 file-lines lib/providers/database.dart 1185
 file-lines lib/providers/state/custom.dart 1091
 file-lines lib/views/dashboard/widgets/connections_table.dart 935

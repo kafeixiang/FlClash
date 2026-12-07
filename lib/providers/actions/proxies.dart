@@ -14,48 +14,24 @@ class _DelayTestTarget {
 
 typedef _DelayTestBatch = ({List<Proxy> proxies, String? testUrl});
 
-class _DelayTestJob {
-  _DelayTestJob(Iterable<String> keys, this.timeout) : held = keys.toSet();
-
-  final Set<String> held;
-  final Duration timeout;
-  final Set<String> started = {};
-  bool cancelled = false;
-  StreamSubscription<DelayRunEvent>? _subscription;
-  Completer<void>? _running;
-
-  void cancel() {
-    cancelled = true;
-    held.clear();
-    unawaited(_subscription?.cancel());
-    final running = _running;
-    if (running != null && !running.isCompleted) {
-      running.complete();
-    }
-  }
+/// The tests queued or running, shared by every request until all have settled.
+class _DelayWindow {
+  final TaskPool pool = TaskPool(maxConcurrentDelayTests);
+  final Map<String, Future<void>> probes = {};
+  final Completer<void> cancelled = Completer<void>();
 }
 
 @Riverpod(keepAlive: true)
 class ProxiesAction extends _$ProxiesAction {
   CoreController get _core => ref.read(coreHandlerProvider);
 
-  final TaskPool _delayRunPool = TaskPool(1);
-
-  final List<_DelayTestJob> _delayTestJobs = [];
-
-  final List<Delay> _bufferedDelays = [];
-
-  final List<String> _bufferedStarts = [];
-
-  final List<String> _bufferedFinishes = [];
-
-  Timer? _delayFlushTimer;
+  _DelayWindow? _delayWindow;
 
   final Map<String, String> _pendingSelectedRollback = {};
 
   @override
   void build() {
-    ref.onDispose(() => _delayFlushTimer?.cancel());
+    ref.onDispose(() => _delayWindow?.cancelled.complete());
     ref.listen(coreStatusProvider, (_, next) {
       if (next != CoreStatus.connected) {
         cancelDelayTests();
@@ -64,38 +40,10 @@ class ProxiesAction extends _$ProxiesAction {
   }
 
   void cancelDelayTests() {
-    for (final job in _delayTestJobs) {
-      job.cancel();
-    }
-    _delayFlushTimer?.cancel();
-    _delayFlushTimer = null;
-    _bufferedDelays.clear();
-    _bufferedStarts.clear();
-    _bufferedFinishes.clear();
+    final window = _delayWindow;
+    _delayWindow = null;
+    window?.cancelled.complete();
     ref.read(pendingDelayTestsProvider.notifier).clear();
-  }
-
-  void _scheduleDelayFlush() {
-    _delayFlushTimer ??= Timer(renderThrottleDuration, _flushDelayResults);
-  }
-
-  void _flushDelayResults() {
-    _delayFlushTimer?.cancel();
-    _delayFlushTimer = null;
-    if (_bufferedDelays.isNotEmpty) {
-      final delays = List.of(_bufferedDelays);
-      _bufferedDelays.clear();
-      ref.read(delayDataSourceProvider.notifier).setDelays(delays);
-    }
-    if (_bufferedStarts.isNotEmpty || _bufferedFinishes.isNotEmpty) {
-      final started = List.of(_bufferedStarts);
-      final finished = List.of(_bufferedFinishes);
-      _bufferedStarts.clear();
-      _bufferedFinishes.clear();
-      ref
-          .read(pendingDelayTestsProvider.notifier)
-          .apply(started: started, finished: finished);
-    }
   }
 
   void updateGroupsDebounce([Duration? duration]) {
@@ -182,8 +130,7 @@ class ProxiesAction extends _$ProxiesAction {
   }
 
   void setDelay(Delay delay) {
-    _bufferedDelays.add(delay);
-    _scheduleDelayFlush();
+    ref.read(delayDataSourceProvider.notifier).setDelay(delay);
   }
 
   Future<void> changeProxy({
@@ -319,10 +266,11 @@ class ProxiesAction extends _$ProxiesAction {
     dialogs.showBanner(appLocalizations.addedToLocalProxies(name));
   }
 
+  /// A tap on one node does not wait behind the tests already queued.
   Future<void> proxyDelayTest(Proxy proxy, [String? testUrl]) {
     return _runDelayTests([
       (proxies: [proxy], testUrl: testUrl),
-    ]);
+    ], queued: false);
   }
 
   Future<void> delayTest(List<Proxy> proxies, [String? testUrl]) async {
@@ -399,158 +347,71 @@ class ProxiesAction extends _$ProxiesAction {
     return targets;
   }
 
-  Future<void> _runDelayTests(List<_DelayTestBatch> batches) async {
+  Future<void> _runDelayTests(
+    List<_DelayTestBatch> batches, {
+    bool queued = true,
+  }) async {
     final targets = _resolveDelayTestTargets(batches);
     if (targets.isEmpty) {
       return;
     }
+    final window = _delayWindow ??= _DelayWindow();
     final pending = ref.read(pendingDelayTestsProvider.notifier);
-    final job = _DelayTestJob(
-      targets.map((target) => target.key),
-      Duration(milliseconds: ref.read(appSettingProvider).delayTestTimeout),
-    );
-    _delayTestJobs.add(job);
-    pending.apply(acquired: job.held);
-    try {
-      if (targets.length == 1) {
-        await _runDelayTest(job, targets.single);
-      } else {
-        for (final group in _groupByTestUrl(targets)) {
-          if (job.cancelled) {
-            break;
-          }
-          await _delayRunPool.run(() => _runDelayGroup(job, group));
+    final timeout = ref.read(appSettingProvider).delayTestTimeout;
+    final added = [
+      for (final target in targets)
+        if (!window.probes.containsKey(target.key)) target,
+    ];
+    pending.queue(added.map((target) => target.key));
+    for (final target in added) {
+      Future<void> probe() => _probeDelay(window, target, timeout);
+      final settled = queued ? window.pool.run(probe) : probe();
+      window.probes[target.key] = settled.whenComplete(() {
+        window.probes.remove(target.key);
+        if (window.cancelled.isCompleted) {
+          return;
         }
-      }
-    } finally {
-      _delayTestJobs.remove(job);
-      _flushDelayResults();
-      final abandoned = job.held.toList();
-      job.held.clear();
-      pending.apply(
-        finished: abandoned.where(job.started.contains),
-        released: abandoned.where((key) => !job.started.contains(key)),
-      );
+        pending.finish(target.key);
+        if (window.probes.isEmpty) {
+          _delayWindow = null;
+        }
+      });
     }
+    await Future.wait([
+      for (final target in targets) window.probes[target.key]!,
+    ]);
   }
 
-  Iterable<List<_DelayTestTarget>> _groupByTestUrl(
-    List<_DelayTestTarget> targets,
-  ) {
-    final groups = <String, List<_DelayTestTarget>>{};
-    for (final target in targets) {
-      (groups[target.testUrl] ??= []).add(target);
+  Future<void> _probeDelay(
+    _DelayWindow window,
+    _DelayTestTarget target,
+    int timeout,
+  ) async {
+    if (window.cancelled.isCompleted) {
+      return;
     }
-    return groups.values;
-  }
-
-  void _finishDelayTest(_DelayTestJob job, String key) {
-    if (job.held.remove(key)) {
-      _bufferedFinishes.add(key);
-      _scheduleDelayFlush();
-    }
-  }
-
-  Future<void> _runDelayTest(_DelayTestJob job, _DelayTestTarget target) async {
-    job.started.add(target.key);
-    ref.read(pendingDelayTestsProvider.notifier).apply(started: [target.key]);
+    ref.read(pendingDelayTestsProvider.notifier).start(target.key);
     try {
       final result = await _core.api.testDelay(
         target.proxyName,
         url: target.testUrl,
-        timeout: job.timeout.inMilliseconds,
+        timeout: timeout,
+        abort: window.cancelled.future,
       );
-      if (!job.cancelled) {
+      if (!window.cancelled.isCompleted) {
         setDelay(delayOf(result));
       }
     } catch (error) {
-      _logDelayFailure(job, target.proxyName, error);
-    } finally {
-      _finishDelayTest(job, target.key);
+      if (window.cancelled.isCompleted) {
+        return;
+      }
+      commonPrint.log(
+        'Delay test failed for ${target.proxyName}: $error',
+        logLevel: coreFailureLogLevel(error),
+      );
+      if (isUnansweredCoreError(error)) {
+        cancelDelayTests();
+      }
     }
-  }
-
-  Future<void> _runDelayGroup(
-    _DelayTestJob job,
-    List<_DelayTestTarget> group,
-  ) async {
-    if (job.cancelled) {
-      return;
-    }
-    final testUrl = group.first.testUrl;
-    final width = group.length < maxConcurrentDelayTests
-        ? group.length
-        : maxConcurrentDelayTests;
-    var next = width;
-    final firstWave = group.take(width).map((target) => target.key).toList();
-    job.started.addAll(firstWave);
-    ref.read(pendingDelayTestsProvider.notifier).apply(started: firstWave);
-    final rounds = (group.length / width).ceil();
-    final running = job._running = Completer<void>();
-    final guard = Timer(
-      coreGuardFor(job.timeout.inMilliseconds, budgetFactor: rounds * 2),
-      () {
-        commonPrint.log(
-          'Delay run on $testUrl ran past its guard',
-          logLevel: LogLevel.warning,
-        );
-        job.cancel();
-      },
-    );
-    job._subscription = _core.api
-        .runDelays(
-          [for (final target in group) target.proxyName],
-          url: testUrl,
-          timeout: job.timeout.inMilliseconds,
-          concurrency: width,
-        )
-        .listen(
-          (event) {
-            if (job.cancelled || event is! DelayRunResult) {
-              if (event is DelayRunDone && !running.isCompleted) {
-                running.complete();
-              }
-              return;
-            }
-            setDelay(delayOf(event.result));
-            _finishDelayTest(job, delayTestKey(testUrl, event.result.name));
-            if (next < group.length) {
-              final key = group[next++].key;
-              job.started.add(key);
-              _bufferedStarts.add(key);
-              _scheduleDelayFlush();
-            }
-          },
-          onError: (Object error) {
-            _logDelayFailure(job, testUrl, error);
-            if (!running.isCompleted) {
-              running.complete();
-            }
-          },
-          onDone: () {
-            if (!running.isCompleted) {
-              running.complete();
-            }
-          },
-          cancelOnError: true,
-        );
-    try {
-      await running.future;
-    } finally {
-      guard.cancel();
-      await job._subscription?.cancel();
-      job._subscription = null;
-      job._running = null;
-    }
-  }
-
-  void _logDelayFailure(_DelayTestJob job, String what, Object error) {
-    if (error is CoreMethodException && error.isCoreUnavailable) {
-      job.cancelled = true;
-    }
-    commonPrint.log(
-      'Delay test failed for $what: $error',
-      logLevel: coreFailureLogLevel(error),
-    );
   }
 }

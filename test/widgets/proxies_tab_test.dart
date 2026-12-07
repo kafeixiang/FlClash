@@ -1,9 +1,14 @@
+import 'dart:async';
 import 'dart:math';
 
+import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
+import 'package:fl_clash/providers/core.dart';
 import 'package:fl_clash/providers/database.dart';
 import 'package:fl_clash/providers/state.dart';
 import 'package:fl_clash/state.dart';
@@ -17,7 +22,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 
+import '../helpers/core_mocks.dart';
 import '../helpers/glyph_finders.dart';
 import '../helpers/test_app.dart';
 import '../helpers/test_profiles.dart';
@@ -37,11 +44,14 @@ class _TabStateNotifier extends Notifier<ProxiesTabState> {
 void main() {
   late ProviderContainer globalContainer;
   late ProviderSubscription<Profile?> currentProfileSubscription;
+  late CoreMocks mocks;
 
   setUp(() {
+    mocks = coreMocks();
     final profile = Profile.normal().copyWith(currentGroupName: 'B');
     globalContainer = ProviderContainer(
       overrides: [
+        coreHandlerProvider.overrideWithValue(mocks.controller),
         currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
         profilesProvider.overrideWith(() => TestProfiles([profile])),
         currentGroupsStateProvider.overrideWithValue(
@@ -270,6 +280,83 @@ void main() {
       tester.getRect(find.text('B-41', findRichText: true).first).top,
       firstRowTop,
     );
+  });
+
+  testWidgets('each result of a large delay test rebuilds only its own node', (
+    tester,
+  ) async {
+    final answers = <Completer<DelayResult>>[];
+    final names = <String>[];
+    when(
+      () => mocks.api.testDelay(
+        any(),
+        url: any(named: 'url'),
+        timeout: any(named: 'timeout'),
+        abort: any(named: 'abort'),
+      ),
+    ).thenAnswer((invocation) {
+      names.add(invocation.positionalArguments.single as String);
+      answers.add(Completer<DelayResult>());
+      return answers.last.future;
+    });
+    final group = Group(
+      type: GroupType.Selector,
+      name: 'B',
+      all: [for (var i = 0; i < 240; i++) Proxy(name: 'B-$i', type: 'ss')],
+    );
+    globalContainer.read(groupsProvider.notifier).value = [group];
+    globalContainer
+        .read(_tabStateProvider.notifier)
+        .set(_tabState([_group('A'), group]));
+    await pumpTabView(tester);
+    await tester.pumpAndSettle();
+    final built = tester
+        .widgetList(find.byType(ProxyCard, skipOffstage: false))
+        .length;
+    expect(built, inExclusiveRange(0, group.all.length));
+    int changed(int index) =>
+        (index < built ? 1 : 0) +
+        (index + maxConcurrentDelayTests < built ? 1 : 0);
+
+    final rebuilt = <String, int>{};
+    debugOnRebuildDirtyWidget = (element, _) {
+      final type = '${element.widget.runtimeType}';
+      rebuilt[type] = (rebuilt[type] ?? 0) + 1;
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = null);
+    final run = globalContainer
+        .read(proxiesActionProvider.notifier)
+        .delayTest(group.all);
+    await tester.pump();
+    await tester.pump();
+    expect(rebuilt['_DelayText'], built);
+
+    for (var index = 0; index < group.all.length; index++) {
+      rebuilt.clear();
+      answers[index].complete(
+        DelayResult(
+          name: names[index],
+          url: defaultTestUrl,
+          value: 1000 + index,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        find.text('${1000 + index} ms', skipOffstage: false),
+        index < built ? findsOneWidget : findsNothing,
+      );
+      expect(rebuilt['_DelayText'] ?? 0, changed(index), reason: '$index');
+      if (index < group.all.length - 1) {
+        expect(rebuilt['ProxyCard'], isNull, reason: '$index');
+        expect(rebuilt['ProxyGroupView'], isNull, reason: '$index');
+        expect(rebuilt['ProxiesTabView'], isNull, reason: '$index');
+      }
+    }
+    await run;
+    debugOnRebuildDirtyWidget = null;
+    await tester.pumpAndSettle();
   });
 
   testWidgets('cards rest where the grid clips them, clear of the tabs', (

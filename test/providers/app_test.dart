@@ -517,26 +517,6 @@ void main() {
         url: {'B': 20},
       });
     });
-
-    test('applies a batch of delays as one state change', () {
-      const url = 'https://test.example';
-      final changes = <DelayMap>[];
-      container.listen(delayDataSourceProvider, (_, next) => changes.add(next));
-
-      container.read(delayDataSourceProvider.notifier).setDelays([
-        const Delay(name: 'A', url: url, value: 10),
-        const Delay(name: 'B', url: url, value: -1),
-        const Delay(name: 'A', url: url, value: 20),
-        const Delay(name: 'A', url: 'https://other.example', value: 30),
-      ]);
-
-      expect(changes, [
-        {
-          url: {'A': 20, 'B': -1},
-          'https://other.example': {'A': 30},
-        },
-      ]);
-    });
   });
 
   group('Loading provider', () {

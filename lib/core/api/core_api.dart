@@ -251,13 +251,11 @@ abstract interface class CoreApi {
 
   Future<JsonMap?> proxyDefinition(String name);
 
-  Future<DelayResult> testDelay(String proxy, {String? url, int? timeout});
-
-  Stream<DelayRunEvent> runDelays(
-    List<String> proxies, {
+  Future<DelayResult> testDelay(
+    String proxy, {
     String? url,
     int? timeout,
-    int? concurrency,
+    Future<void>? abort,
   });
 
   Future<Map<int, String>> validateProxies(List<JsonMap> proxies);

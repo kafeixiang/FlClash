@@ -485,26 +485,6 @@ class DelayResult {
 }
 
 @immutable
-sealed class DelayRunEvent {
-  const DelayRunEvent();
-
-  factory DelayRunEvent.fromJson(JsonMap json) => switch (json['type']) {
-    'result' => DelayRunResult(DelayResult.fromJson(json)),
-    _ => const DelayRunDone(),
-  };
-}
-
-final class DelayRunResult extends DelayRunEvent {
-  final DelayResult result;
-
-  const DelayRunResult(this.result);
-}
-
-final class DelayRunDone extends DelayRunEvent {
-  const DelayRunDone();
-}
-
-@immutable
 class SubscriptionInfoDto {
   final int upload;
   final int download;
