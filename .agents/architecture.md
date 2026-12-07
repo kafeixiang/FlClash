@@ -479,10 +479,10 @@ Quick Settings, notification, revoke, and Always-on VPN paths converge on the sa
 
 `concord/` is the Rust core: its own git repository (remote `concord-net/concord`), checked out in the FlClash root and not
 tracked by it. It reads Clash YAML and speaks JSON-RPC 2.0 on every platform. `concord_dir` in `build_config.yaml` names
-the workspace (default `concord`). On desktop `plugins/setup/setup_hooks/lib/src/concord_builder.dart` runs
-`cargo build --release -p concord-desktop` and installs the built `concord` as `core_name` (`FlClashCore`); on Android
-the `:core` module's `cargoCore` task builds `concord-android` into `libconcord.so` and the JNI glue in
-`android/core/jni` over its C ABI. Both builds set `CONCORD_PRODUCT_NAME` from `product_name`, the name Concord gives the MITM CA and the
+the workspace (default `concord`). Both platforms build the Core with Concord's `cargo run -p xtask -- dist`: on desktop
+`plugins/setup/setup_hooks/lib/src/dist.dart` runs it and places the `concord` it publishes as `core_name`
+(`FlClashCore`); on Android the `:core` module's `cargoCore` task runs it per ABI for `libconcord.so` and builds the JNI
+glue in `android/core/jni` over its C ABI. Both builds set `CONCORD_PRODUCT_NAME` from `product_name`, the name Concord gives the MITM CA and the
 Android TUN device. `concord-api` (`concord/crates/api`) is the typed service crate over `concord-rpc`.
 
 The Dart side speaks one protocol, JSON-RPC 2.0 with subscriptions, described by `concord/schema/api.json`
@@ -1872,8 +1872,8 @@ What the hook protocol forces:
 - `PATH` arrives unextended, so `runCommand` appends the Homebrew and `~/.cargo/bin` locations that Xcode's and Gradle's
   stripped `PATH` hides.
 - `SDKROOT` does not arrive either, and inside Xcode's build phases `clang` on `PATH` is the toolchain's own, which
-  finds no system header without it. Both macOS compiles, the Core's and the Tailscale library's, get `SDKROOT` from
-  `xcrun`. A `flutter test` whose `PATH` picks `/usr/bin/clang`, which supplies an SDK itself, can fill the cache and
+  finds no system header without it. The hook gives the `cargo` that runs dist `SDKROOT` from `xcrun`, and dist hands
+  it on to the Core's and the Tailscale library's compiles. A `flutter test` whose `PATH` picks `/usr/bin/clang`, which supplies an SDK itself, can fill the cache and
   hide a missing one, so only a cold build proves it.
 - The hook does not know the build mode: the protocol carries none and `linkingEnabled` only says whether link hooks
   run, so nothing in the hook branches on debug versus release. It cannot tell `flutter test` from a build either; the
@@ -1882,47 +1882,50 @@ What the hook protocol forces:
 - The hook declares the files it read but the *directories* it wrote: `hooks_runner` hashes a file by content and a
   directory by child names, so `libclash/macos/` catches a deleted artifact without MD5-ing a 55 MB Core on every
   build. A rebuild touches those directories after the runner's cutoff, so the next build runs the hook once more and
-  setup's cache answers it; that extra run is expected.
+  Cargo answers it; that extra run is expected. It also declares every directory dist lists as read, so a source file
+  added to one, such as a new `.go` file in a vendored package, reruns the hook.
 - The runner discards hook output on success, even under `-v`, so the hook mirrors it into
   `.dart_tool/setup_build_cache/hook.log` (rotated at 512 KB), one `===` header per invocation.
 
 Platform projects copy the artifacts out of `libclash/`; application code must not import `plugins/setup`. Every
 desktop platform also gets Concord's Tailscale library (`libconcord_tsnet.dylib`, `libconcord_tsnet.so`,
-`concord_tsnet.dll`), built first with `concord/crates/tsnet/go/build.sh` because the Core compiles in its SHA-256
-(`CONCORD_TSNET_SHA256`) and loads it only when the bytes match; packaging checks the bundled Core still names the
-bundled library's hash:
+`concord_tsnet.dll`). dist builds it through the Core's build script, the Core compiles in its SHA-256 and loads it only
+when the bytes match, and `dist.json` names both files, their hashes and every file and directory the build read;
+packaging checks the bundled Core still names the bundled library's hash:
 
-- Android: nothing. The hook returns without building, because the `:core` Gradle module builds every ABI of
-  `libconcord.so` and `libcore_jni.so` in one `cargoCore` task, and the Tailscale library per ABI in `tsnetLibrary`,
-  unpinned: the APK signature and the app-private library directory protect it.
-- macOS: a standalone `FlClashCore` and the library, both in `Contents/MacOS`. The hook signs the library ad hoc
-  before hashing it, and `Copy Core` copies it without re-signing, so the bytes the Core pins are the ones it loads
+- Android: nothing. The hook returns without building, because the `:core` Gradle module runs dist for every ABI in
+  one `cargoCore` task, builds `libcore_jni.so` against it, and syncs exactly the three named files of this run's ABIs
+  into its output, so an ABI left out of a later build leaves nothing behind. The library is unpinned there: the APK
+  signature and the app-private library directory protect it.
+- macOS: a standalone `FlClashCore` and the library, both in `Contents/MacOS`, from `libclash/macos/`. dist signs the
+  library ad hoc before the Core hashes it, and `Copy Core` copies it without re-signing, so the bytes the Core pins are the ones it loads
   when TUN mode makes it setuid root. `Release.xcconfig` pins release and profile `ARCHS` to the host because
   flutter_tools otherwise builds a universal binary and every artifact ships one slice; the hook skips a non-host slice
   for the same reason. The `Stage Core` phase copies the Core after the hook may have rewritten it and fails when it is
   missing or lacks a slice for `ARCHS`, so a skipped hook cannot stage a stale Core silently; it stages the library
   the same way.
 - Linux and Windows: `FlClashCore`, the library, the Rust `FlClashHelperService`, and a `manifest.json` holding
-  `coreSha256`; the Core builds before the Helper because the Helper embeds its hash. The CMake `install` rules copy them, and the Windows bundle
+  `coreSha256`, in `libclash/<Flutter target platform>/` (`libclash/windows-arm64/`), which CMake reads as
+  `libclash/${FLUTTER_TARGET_PLATFORM}`, so building one architecture never rewrites another's artifacts and a skipped
+  hook still finds its own; the Core builds before the Helper because the Helper embeds its hash. The CMake `install` rules copy them, and the Windows bundle
   places `manifest.json` beside the executable. A Helper running from a Debug build keeps its exe open and the install
   fails behind an opaque `MSB3073`, so `windows/CMakeLists.txt` stops it from an `install(CODE)` step for the `Debug`
   configuration only, and only when the staged Helper differs from the installed one; that step is where the
   configuration is known, and a Release install never stops a registered service. The step matches the process by
   executable path rather than image name, so a Helper registered from an installed release keeps running.
 
-Setup keeps its own cache under `.dart_tool/setup_build_cache/v1/` because it builds the Rust core and, on Windows and
-Linux, a Rust helper:
+The Core and the library have no cache of setup's own: Cargo decides what is stale, and the Core's build script reruns
+Go when any file Go reads changes, a local `replace` target included. The hook runs dist on every call, under the
+target's lock in `.dart_tool/setup_build_cache/v1/`:
 
-- Tailscale library fingerprints cover `concord/crates/tsnet/go`, the target, the cgo environment and the Go version
-  (`GOTOOLCHAIN=local go env GOVERSION`, the release `build.sh` builds with).
-- Core fingerprints cover every file of the Concord workspace outside `target/`, the effective build configuration,
-  `setup_hooks` sources, the cargo arguments, the cargo and rustc versions, and the library's SHA-256 the Core pins.
-  Helper fingerprints cover its Rust sources and manifests, Cargo/Rust toolchains and flags, and the expected Core
-  SHA256.
-- A hit requires the fingerprint and every recorded output's path, size and modification state to match, and skips
-  compilation and copying.
-- Records are written only after a successful build, under per-target locks. Compilation happens in a staging
-  directory and moves into place on success, so a failed build never destroys the previous artifacts.
+- dist publishes into `.dart_tool/setup_build_cache/dist/<target>/`, and the hook copies each file into `libclash/` only
+  when its SHA-256 differs from the placed one, so an unchanged build leaves the artifacts and their modification times
+  alone.
+- A failed dist leaves no `dist.json`; the hook fails and the placed artifacts stay as they were.
+- On Windows and Linux the Helper keeps a fingerprint cache under the same directory. Its fingerprints cover its Rust
+  sources and manifests, Cargo/Rust toolchains and flags, and the expected Core SHA256. A hit requires the fingerprint
+  and every recorded output's path, size and modification state to match; records are written only after a successful
+  build.
 - `flutter clean` removes `.dart_tool` and forces one full rebuild; deleting `.dart_tool/setup_build_cache/` does the
   same without a clean.
 
@@ -1966,7 +1969,8 @@ Windows helper integrity/version check:
 
 Build configuration defaults live in `plugins/setup/setup_hooks/lib/src/options.dart` and can be overridden via the root
 `build_config.yaml`, which holds `concord_dir`, `core_name`, `core_bundle_id`, `product_name`, `output_dir`, `helper_dir`
-and `helper_name`. On macOS the hook links `core_bundle_id` into the Core as its `__info_plist`, so codesign signs the
+and `helper_name`. On macOS the hook hands dist a plist with `core_bundle_id`, which it links into the Core as its
+`__info_plist`, so codesign signs the
 Core under that identifier instead of `FlClashCore-<hash>`; macOS 27 shows a Core that is not root the sockets of other
 processes, which `PROCESS-NAME` rules need, only when its identifier contains a dot.
 

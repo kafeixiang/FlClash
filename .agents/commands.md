@@ -32,11 +32,14 @@ Artifacts land in `dist/` as `FlClash-<version>-<os>-<arch>[-<form>].<ext>`, wit
 The desktop Concord core and the Rust helper build automatically: Flutter runs
 `plugins/setup/hook/build.dart` on every `flutter build` and `flutter test`,
 and the hook drives `CoreBuilder` from the `setup_hooks` package in
-`plugins/setup/setup_hooks/`, which runs `cargo build` for `concord-desktop` and the Helper. Artifacts land in
-`libclash/`. Android's Core is `libconcord.so` with the JNI glue `libcore_jni.so`, which the `:core` Gradle
-module builds with its `cargoCore` task before anything compiles against it; that needs `cargo` on `PATH` and the NDK from AGP. The hook reruns only when Concord,
-Helper, or `setup_hooks` inputs change; the fingerprint cache lives in
-`.dart_tool/setup_build_cache/`. To force a rebuild, delete that directory:
+`plugins/setup/setup_hooks/`, which runs Concord's `cargo run -p xtask -- dist` for the Core and the Tailscale
+library and `cargo build` for the Helper. Artifacts land in `libclash/<target>/`: `macos`, or Flutter's target
+platform such as `linux-x64` or `windows-arm64`. Android's Core is `libconcord.so` with the JNI glue `libcore_jni.so`,
+which the `:core` Gradle module builds with its `cargoCore` task (dist per ABI, then the glue) before anything compiles
+against it; that needs `cargo` and `go` on `PATH` and the NDK from AGP. Flutter reruns the hook only when a file or
+directory the last dist read, the Helper, or `setup_hooks` changes, and Cargo then decides what to rebuild. The hook's
+state lives in `.dart_tool/setup_build_cache/`; delete it to make the hook rebuild the Helper and place every artifact
+again:
 
 ```bash
 rm -rf .dart_tool/setup_build_cache
