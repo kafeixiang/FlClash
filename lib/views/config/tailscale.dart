@@ -338,13 +338,6 @@ class _TailscaleAdvancedView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final appLocalizations = context.appLocalizations;
-    final dialer = ref.watch(
-      tailscaleSettingProvider.select((state) => state.dialerProxy),
-    );
-    final groups = [
-      for (final group in ref.watch(groupsProvider))
-        if (group.name != GroupName.GLOBAL.name) group.name,
-    ];
     return BaseScaffold(
       title: appLocalizations.advancedOptions,
       body: ListView(
@@ -366,21 +359,6 @@ class _TailscaleAdvancedView extends ConsumerWidget {
                 select: (state) => state.exitNodeAllowLanAccess,
                 update: (state, value) =>
                     state.copyWith(exitNodeAllowLanAccess: value),
-              ),
-              ListItem<String>.options(
-                title: Text(appLocalizations.dialerProxy),
-                options: [
-                  '',
-                  ...groups,
-                  if (dialer.isNotEmpty && !groups.contains(dialer)) dialer,
-                ],
-                value: dialer,
-                textBuilder: (value) =>
-                    value.isEmpty ? appLocalizations.none : value,
-                onChanged: (value) => _updateTailscale(
-                  ref,
-                  (state) => state.copyWith(dialerProxy: value),
-                ),
               ),
             ],
           ),

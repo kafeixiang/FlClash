@@ -543,7 +543,6 @@ abstract class Tailscale with _$Tailscale {
     @Default(false) bool acceptRoutes,
     @Default('') String exitNode,
     @Default(false) bool exitNodeAllowLanAccess,
-    @Default('') String dialerProxy,
   }) = _Tailscale;
 
   factory Tailscale.fromJson(Map<String, Object?> json) =>
@@ -553,8 +552,7 @@ abstract class Tailscale with _$Tailscale {
 const tailscaleOutbound = 'TAILSCALE';
 
 extension TailscaleExt on Tailscale {
-  /// The Core refuses a whole config whose dialer it cannot find.
-  Map<String, Object> coreJson(Set<String> dialers) => {
+  Map<String, Object> coreJson() => {
     'enable': true,
     'accept-routes': acceptRoutes,
     'ephemeral': ephemeral,
@@ -563,7 +561,6 @@ extension TailscaleExt on Tailscale {
     if (authKey.isNotEmpty) 'auth-key': authKey,
     if (controlUrl.isNotEmpty) 'control-url': controlUrl,
     if (exitNode.isNotEmpty) 'exit-node': exitNode,
-    if (dialers.contains(dialerProxy)) 'dialer-proxy': dialerProxy,
   };
 }
 

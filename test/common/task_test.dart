@@ -1339,12 +1339,7 @@ void main() {
 
     test('on replaces the mesh section the profile brought', () async {
       final config = await build(
-        const Tailscale(
-          enable: true,
-          hostname: 'laptop',
-          acceptRoutes: true,
-          dialerProxy: 'node',
-        ),
+        const Tailscale(enable: true, hostname: 'laptop', acceptRoutes: true),
       );
 
       expect(config['mesh'], {
@@ -1354,24 +1349,12 @@ void main() {
           'ephemeral': false,
           'exit-node-allow-lan-access': false,
           'hostname': 'laptop',
-          'dialer-proxy': 'node',
         },
       });
       expect(config['rules'], [
         'DOMAIN-SUFFIX,ts.net,TAILSCALE',
         'MATCH,DIRECT',
       ]);
-    });
-
-    test('a dialer the profile lacks is left out', () async {
-      final config = await build(
-        const Tailscale(enable: true, dialerProxy: 'gone'),
-      );
-
-      expect(
-        (config['mesh'] as YamlMap)['tailscale'],
-        isNot(contains('dialer-proxy')),
-      );
     });
   });
 

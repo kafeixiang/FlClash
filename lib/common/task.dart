@@ -511,11 +511,7 @@ void _applyMesh(Map<dynamic, dynamic> rawConfig, MakeRealProfileState data) {
   if (!tailscale.enable) {
     return;
   }
-  rawConfig['mesh'] = {
-    'tailscale': tailscale.coreJson(
-      data.outboundNames ?? outboundNamesOf(rawConfig),
-    ),
-  };
+  rawConfig['mesh'] = {'tailscale': tailscale.coreJson()};
 }
 
 Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
