@@ -519,14 +519,13 @@ class PendingDelayTests extends _$PendingDelayTests
   }
 
   void queue(Iterable<String> keys) {
-    var changed = false;
+    if (keys.isEmpty) {
+      return;
+    }
     for (final key in keys) {
       _phases[key] = DelayTestPhase.queued;
-      changed = true;
     }
-    if (changed) {
-      _publish();
-    }
+    _publish();
   }
 
   void start(String key) {

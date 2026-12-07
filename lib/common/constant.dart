@@ -74,9 +74,9 @@ double systemTextScaleOf(BuildContext context) {
   return WidgetsBinding.instance.platformDispatcher.textScaleFactor;
 }
 
-/// How long, in milliseconds, the Core may spend on one manual delay test. It
-/// spends this twice in the worst case - once queueing for a slot, once on the
-/// probe itself - so the guard below has to outlast twice the longest option.
+/// Milliseconds one manual delay test may take. The Core uses the longest
+/// health-check timeout the config declares for the address instead, so a probe
+/// can outlast the guard below.
 const delayTestTimeoutOptions = [500, 1000, 2000, 5000, 8000];
 
 const defaultDelayTestTimeout = 8000;
