@@ -1527,6 +1527,29 @@ class ServiceStateMachineTest {
     }
 
     @Test
+    fun `a clear whose stop took effect but failed to answer still has the next on record`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val wire = usageChannel(host)
+        assertNull(wire.call("setUsageRecording", true).await())
+        host.source.traffic(5)
+        host.spool.collect()
+        host.source.onStop = {
+            host.source.onStop = {}
+            throw CoreCallException("unavailable", "the core did not answer")
+        }
+
+        val failure = runCatching { wire.call("clearUsage", null).await() }.exceptionOrNull()
+        assertEquals("USAGE_SPOOL", (failure as FlutterException).code)
+        assertEquals("5.json", host.spool.head()?.file)
+
+        assertNull(wire.call("setUsageRecording", true).await())
+        host.source.traffic(7)
+        assertNull(wire.call("setUsageRecording", false).await())
+
+        assertEquals(listOf(5L, 7L), host.source.acked)
+    }
+
+    @Test
     fun `a sync is answered at once while the spool is busy`() = runTest {
         val host = FakeHost(backgroundScope)
         val wire = usageChannel(host)
