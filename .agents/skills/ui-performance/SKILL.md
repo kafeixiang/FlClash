@@ -22,7 +22,8 @@ description: Use when a FlClash page, sheet, list, menu, or transition drops fra
    rank variants.
 4. Fix by cause with the components the rules name. Change an algorithm, then compare it against the old one copied
    into the probe under an `old_` prefix on random data, which catches more than the existing tests.
-5. Measure the same probe on the base and on the change. Pin a count that matters in a widget test; never pin a time.
+5. Measure the same probe on the base and on the change. Pin a count that matters in a widget test, show it fails with
+   the fix reverted, and never pin a time.
 6. Stop where the numbers do. A change that moves timings only within noise, or saves under a millisecond at the
    largest data, is reported and left out.
 
@@ -66,8 +67,9 @@ device pixel ratio of 2 the logical viewport is half of it.
 
 ### Device numbers
 
-`flutter test` is JIT on the host. A case near the budget, raster cost, and anything glass-related are settled on a
-profile build:
+Counts decide by default (UI Frame Budget in `.agents/rules.md`). A profile build on a device is for the cost counts
+cannot show: a new shader, offscreen pass or `saveLayer`, glass, a platform view, an engine-level path, or a screen
+whose counts are right that users still report dropping frames:
 
 - Android: `flutter build apk --profile` keeps the release package name, so install it on an emulator or a device
   without the user's release build, or give it a suffix temporarily and restore the build file at once. Read frames

@@ -902,8 +902,8 @@ over it, as iOS's does, and lets go 0.2 s after the change, as LiquidGlassKit's 
   lens moves, which both capture at full resolution. Three was measured before a menu's capture was held to eight
   screen pixels to one, and two, which glass uses, has not been timed. Reading the backdrop under each pane
   instead adds 27 to 61 ms to the same frames. A software renderer weighs passes and texture reads unlike a
-  phone's GPU, so the figures rank the captures rather than price them. On a Mi 11 (Vulkan, 120 Hz) they do not carry
-  over: a trial that drew every band of a capture in one blur pass cut an alert's offscreen passes from about 14 to 4 yet saved
+  phone's GPU, so the figures rank the captures rather than price them. On a 120 Hz Android phone (Vulkan) they do
+  not carry over: a trial that drew every band of a capture in one blur pass cut an alert's offscreen passes from about 14 to 4 yet saved
   only 0.35 ms of waiting before the frame started, with raster time, dropped frames and GPU work unchanged. What costs
   there is shading the panes: GPU work (busy share times clock) is about 145 on a still page without glass and 375 to
   404 with an alert open, of which the alert's pane takes about 110 and its shadow 39. A still screen draws no frames.
@@ -920,8 +920,8 @@ over it, as iOS's does, and lets go 0.2 s after the change, as LiquidGlassKit's 
   every one of those sums comes to nothing; a pixel inside it takes its sample, tint, contrast and glow by the same
   sums and skips the rest, so a frame is what it was, bit for bit. A lens bends to its middle and a shaded end fades
   without end, so they have no such rectangle, nor has a pane outlined by a path; goo takes its first pill. On a
-  Mi 11 a frame with an alert open takes 17 to 23 of about 375 units less GPU work (busy share times clock), a still
-  page 3 to 4 of about 200, and the slowest tenth of the frames of an alert's entry finish 0.5 to 1.7 ms sooner.
+  120 Hz Android phone a frame with an alert open takes 17 to 23 of about 375 units less GPU work (busy share times
+  clock), a still page 3 to 4 of about 200, and the slowest tenth of the frames of an alert's entry finish 0.5 to 1.7 ms sooner.
 - Glass builds no pipelines ahead of use. A warm-up that rendered panes offscreen once the first frame landed was
   dropped: after an install, with no pipeline cache on disk, it compiled on the raster thread just as the app was first
   used, to spare the first menu and lens only a few pipelines.

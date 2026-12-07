@@ -347,15 +347,16 @@ through its push. Check a UI change against these before moving anything to an i
   with `scheduleTask(..., Priority.idle)`: while a ticker runs, the scheduler posts that task again on every turn of
   the event loop and spins the UI isolate.
 - Stop what nobody sees. Polls and tickers follow Background Work in `.agents/architecture.md`.
-- Decide on measurements taken at the largest data the app expects, with the `ui-performance` skill. Rebuild, repaint,
-  query and capture counts are deterministic and can be pinned in a widget test, as
-  `test/widgets/scaffold_repaint_test.dart` and `test/widgets/route_transition_repaint_test.dart` do; `flutter test`
-  timings are JIT and only rank variants against each other, so a case near the budget is settled on a 120 Hz phone:
-  missed vsyncs from `atrace`, release builds of the base and the change installed in turn, and frame times from a
-  profile build to find the cause. A missed vsync before the page moves counts against the one allowed at the start,
-  and any after it fails the bar. Accessibility services, which many users run, make every frame that changes a
-  route spend 5 to 7 ms on semantics; measure with the phone as it is used. A change that leaves missed vsyncs within
-  noise is reverted, however sound its reasoning. No gate checks this section.
+- Decide from the code and from counts taken at the largest data the app expects, with the `ui-performance` skill.
+  Rows built or laid out in a frame, rebuilds, repaints, queries, captures, frames requested while nothing changes, and
+  whether a stepwise update converges are deterministic: pin the ones that matter in a widget test or a host probe, as
+  `test/widgets/scaffold_repaint_test.dart` and `test/widgets/route_transition_repaint_test.dart` do, and show the test
+  fails with the fix reverted. A change that builds only what is on screen, does bounded work per frame and settles
+  is accepted on that evidence; `flutter test` timings are JIT and only rank variants against each other. Measure on
+  a 120 Hz Android phone only where counts cannot show the cost: a new shader, offscreen pass or `saveLayer`, a
+  platform view, an engine-level path, or a screen whose counts are right that users still report dropping frames.
+  Accessibility services, which many users run, make every frame that changes a route spend 5 to 7 ms on semantics,
+  so a phone run keeps them as the user has them. No gate checks this section.
 
 ### UI Isolate Work
 
