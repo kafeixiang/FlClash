@@ -2,7 +2,6 @@ use crate::api::wifi::WifiSsidPermission;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use std::collections::HashMap;
-use std::process::{Command, Stdio};
 use std::time::Duration;
 use tokio::time::timeout;
 use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Type};
@@ -163,14 +162,13 @@ async fn connman(connection: &Connection) -> Option<String> {
 }
 
 fn nmcli() -> Option<String> {
-    let output = Command::new("nmcli")
-        .args(["--terse", "--fields", "active,ssid", "device", "wifi"])
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()
-        .filter(|output| output.status.success())?;
+    let output = crate::child::output(
+        "nmcli",
+        &["--terse", "--fields", "active,ssid", "device", "wifi"],
+        &[("LC_ALL", "C")],
+    )
+    .ok()
+    .filter(|output| output.status.success())?;
     super::nmcli::active_ssid(&String::from_utf8_lossy(&output.stdout))
 }
 

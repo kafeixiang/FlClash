@@ -1,3 +1,4 @@
+#[cfg(not(target_os = "linux"))]
 use std::process::{Command, Stdio};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,13 +39,16 @@ pub fn run_all(
 }
 
 pub fn spawn(command: &ProxyCommand) -> bool {
-    Command::new(&command.program)
+    #[cfg(target_os = "linux")]
+    let status = crate::child::status(&command.program, &command.args);
+    #[cfg(not(target_os = "linux"))]
+    let status = Command::new(&command.program)
         .args(&command.args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+        .status();
+    status.is_ok_and(|status| status.success())
 }
 
 #[cfg(test)]

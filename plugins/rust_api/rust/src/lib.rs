@@ -1,5 +1,7 @@
 pub mod api;
 mod app_icon;
+#[cfg(target_os = "linux")]
+mod child;
 mod device;
 mod editor;
 mod fonts;
