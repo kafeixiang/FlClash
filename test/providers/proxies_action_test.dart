@@ -185,6 +185,45 @@ void main() {
       expect(groups.single.all.map((proxy) => proxy.name), ['HK-01']);
     });
 
+    test('sorts by the delays measured when it sorts by delay', () async {
+      when(mocks.api.proxyGroups).thenAnswer(
+        (_) async => const ProxyGroupsDto(
+          order: ['Proxy'],
+          groups: [
+            GroupInfo(
+              name: 'Proxy',
+              type: 'Selector',
+              now: 'Slow',
+              all: ['Slow', 'Fast'],
+              testUrl: '',
+              hidden: false,
+              icon: '',
+              emptyFallback: '',
+            ),
+          ],
+          nodes: [
+            NodeInfo(name: 'Slow', type: 'ss'),
+            NodeInfo(name: 'Fast', type: 'ss'),
+          ],
+        ),
+      );
+      final container = buildContainer();
+      container
+          .read(proxiesStyleSettingProvider.notifier)
+          .update((state) => state.copyWith(sortType: ProxiesSortType.delay));
+      final testUrl = container.read(patchClashConfigProvider).testUrl;
+      container.read(delayDataSourceProvider.notifier)
+        ..setDelay(Delay(url: testUrl, name: 'Slow', value: 300))
+        ..setDelay(Delay(url: testUrl, name: 'Fast', value: 40));
+
+      await actionOf(container).updateGroups();
+
+      expect(container.read(groupsProvider).single.all.map((p) => p.name), [
+        'Fast',
+        'Slow',
+      ]);
+    });
+
     test(
       'publishes the groups once a retry succeeds after core throws',
       () async {

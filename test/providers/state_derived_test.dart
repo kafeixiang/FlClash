@@ -363,7 +363,7 @@ void main() {
     expect(names('hk'), ['HK 02']);
   });
 
-  test('a search builds the text of each proxy once across queries', () {
+  test('a search keeps the text of each proxy by proxy', () {
     container
         .read(groupsProvider.notifier)
         .update(
