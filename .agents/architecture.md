@@ -1260,8 +1260,8 @@ which runs every one of those rebuilds inside the layout phase; in a profile tra
 - A widget high in the tree reads the aspect it needs (`MediaQuery.paddingOf`, `viewInsetsOf`, ...), never
   `MediaQuery.of` or `MediaQuery.removePadding(context: ...)` on its own context, which subscribes it to every inset
   change. Move such a read into a small widget of its own below it, as `_AppMediaQuery` in `ThemeManager`,
-  `_BodyPadding` in `lib/pages/home.dart`, `_KeyboardViewport` in `prism_ui/lib/snap_sheet.dart` and the `SafeArea` around
-  the docked search field in `Scaffold` do.
+  `_BodyPadding` in `lib/pages/home.dart`, `_SidePaddingRemoved` in `AppSidebarContainer`, `_KeyboardViewport` in
+  `prism_ui/lib/snap_sheet.dart` and the `SafeArea` around the docked search field in `Scaffold` do.
 - A bottom sheet makes room for the keyboard itself: the keyboard raises the sheet's foot (Bottom Sheet Motion), and
   `_WithoutKeyboard` removes the bottom inset from the content's `MediaQuery`, so nothing inside a sheet,
   `Scaffold` included, adds keyboard space. A nested sheet must not carry the keyboard through its pages:

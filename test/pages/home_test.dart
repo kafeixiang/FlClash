@@ -1421,6 +1421,81 @@ void main() {
     expect(find.byType(TextField), findsNothing);
   });
 
+  testWidgets('a keyboard over a home page leaves the container around it', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final focusNode = FocusNode();
+    addTearDown(focusNode.dispose);
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    var pageBuilds = 0;
+    final container = ProviderContainer(
+      overrides: [
+        navigationItemsStateProvider.overrideWithValue(
+          NavigationItemsState(
+            value: [
+              NavigationItem(
+                glyph: AppGlyphs.dashboard,
+                label: PageLabel.dashboard,
+                builder: (_) => Builder(
+                  builder: (context) {
+                    MediaQuery.viewInsetsOf(context);
+                    pageBuilds++;
+                    return EditableText(
+                      controller: controller,
+                      focusNode: focusNode,
+                      style: const TextStyle(),
+                      cursorColor: const Color(0xFF000000),
+                      backgroundCursorColor: const Color(0xFF000000),
+                    );
+                  },
+                ),
+              ),
+              NavigationItem(
+                glyph: AppGlyphs.tools,
+                label: PageLabel.tools,
+                builder: (_) => const SizedBox.shrink(),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    globalState.container = container;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const _ThemeManagedTestApp(),
+      ),
+    );
+    await tester.pump();
+    focusNode.requestFocus();
+    await tester.pump();
+
+    var containerBuilds = 0;
+    pageBuilds = 0;
+    debugOnRebuildDirtyWidget = (element, _) {
+      if (element.widget is AppSidebarContainer) {
+        containerBuilds++;
+      }
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = null);
+    for (var frame = 1; frame <= 10; frame++) {
+      tester.view.viewInsets = FakeViewPadding(bottom: 90.0 * frame);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    debugOnRebuildDirtyWidget = null;
+
+    expect(
+      (container: containerBuilds, page: pageBuilds),
+      (container: 0, page: 10),
+    );
+  });
+
   testWidgets('a page kept alive off screen stops asking for frames', (
     tester,
   ) async {
