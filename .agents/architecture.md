@@ -906,8 +906,8 @@ over it, as iOS's does, and lets go 0.2 s after the change, as LiquidGlassKit's 
   not carry over: a trial that drew every band of a capture in one blur pass cut an alert's offscreen passes from
   about 14 to 4 yet saved only 0.35 ms of waiting before the frame started, with raster time, dropped frames and GPU
   work unchanged. What costs there is shading the panes: GPU work (busy share times clock) is about 145 on a still
-  page without glass and 375 to
-  404 with an alert open, of which the alert's pane takes about 110 and its shadow 39. A still screen draws no frames.
+  page without glass and 375 to 404 with an alert open, of which the alert's pane takes about 110 and its shadow 39.
+  A still screen draws no frames.
 - Rendered under `flutter test --enable-impeller` at density 3, against a capture with a sigma over three pixels, one
   pixel blurs text under the dark dock into blocks that set 16% of its pixels apart side by side (CIEDE2000 above 2),
   and two sets 0.5% apart. Reading a coarse capture through a bicubic filter barely helps: the blocks are in the
