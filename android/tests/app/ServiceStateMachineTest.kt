@@ -1485,6 +1485,48 @@ class ServiceStateMachineTest {
     }
 
     @Test
+    fun `an on after a clear is answered only once a step has opened the recording again`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val wire = usageChannel(host)
+        assertNull(wire.call("setUsageRecording", true).await())
+        assertNull(wire.call("clearUsage", null).await())
+        val taking = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        host.source.onTake = {
+            host.source.onTake = {}
+            taking.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+        }
+        val step = Thread { host.spool.collect() }.apply { start() }
+        assertTrue(taking.await(10, TimeUnit.SECONDS))
+
+        val on = wire.call("setUsageRecording", true)
+
+        assertFalse(on.isCompleted)
+        release.countDown()
+        assertNull(on.await())
+        step.join(10_000)
+        host.source.traffic(7)
+        assertNull(wire.call("setUsageRecording", false).await())
+        assertEquals(listOf(7L), host.source.acked)
+    }
+
+    @Test
+    fun `an on sent right after a clear opens the recording again before it is answered`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val wire = usageChannel(host)
+        assertNull(wire.call("setUsageRecording", true).await())
+        assertNull(wire.call("clearUsage", null).await())
+
+        assertNull(wire.call("setUsageRecording", true).await())
+        host.source.traffic(7)
+        assertNull(wire.call("setUsageRecording", false).await())
+
+        assertEquals(listOf(7L), host.source.acked)
+        assertEquals(2, host.source.stops)
+    }
+
+    @Test
     fun `a sync is answered at once while the spool is busy`() = runTest {
         val host = FakeHost(backgroundScope)
         val wire = usageChannel(host)

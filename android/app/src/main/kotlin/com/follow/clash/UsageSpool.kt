@@ -61,6 +61,12 @@ internal class UsageSpool(private val dir: File, private val source: UsageSource
 
     fun clear() = synchronized(lock) {
         stop()
+        synchronized(switches) {
+            if (switches.isEmpty() && enabled) {
+                enabled = false
+                switches.addLast(Switch(true))
+            }
+        }
         check(dir.deleteRecursively()) { "Unable to clear $dir" }
     }
 

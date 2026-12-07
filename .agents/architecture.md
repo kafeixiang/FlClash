@@ -1647,7 +1647,8 @@ dropping each once stored; the last collection before an exit or a restart only 
 running and the run's end has the service take. The database tells a batch from the last stored one only, which is
 enough with one taker: ids reach it in order, and a file stored but not dropped comes again under the same id. Only
 that side deletes. Clearing app data
-stops the Core's recording, then clears the spool, after `UsageAction.close` has waited for the step in flight; a Core
+stops the Core's recording, then, with the switch on and nothing queued, queues an on in place of the one carried out,
+so the next step, or an on sent again, reopens the recording before it is answered; then it clears the spool, after `UsageAction.close` has waited for the step in flight; a Core
 that did not start holds nothing to stop (the JNI open answers 0 for that alone), while a session that failed to open, greet or
 send fails the clear and leaves the spool. `ingest` builds its statements `usageIngestSlice` entries at a time, so a batch of tens of thousands never holds
 the UI isolate for a frame. Counts of a process the system kills are lost with the Core's memory.
