@@ -272,7 +272,9 @@ class ExitsSection extends ConsumerWidget {
     final own = ref.watch(profileRulesProvider(profileId)).value ?? const [];
     final global = ref.watch(globalRulesProvider).value ?? const [];
     final disabled =
-        ref.watch(profileDisabledRuleIdsProvider(profileId)).value ?? const [];
+        (ref.watch(profileDisabledRuleIdsProvider(profileId)).value ??
+                const <int>[])
+            .toSet();
     return {
       ...customExitsOf([
         ...own,

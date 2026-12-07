@@ -180,8 +180,12 @@ class _RuleProviderItem extends StatefulWidget {
   State<_RuleProviderItem> createState() => _RuleProviderItemState();
 }
 
-class _RuleProviderItemState extends State<_RuleProviderItem> {
+class _RuleProviderItemState extends State<_RuleProviderItem>
+    with AutomaticKeepAliveClientMixin {
   late Future<DateTime?> _lastModified;
+
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void initState() {
@@ -207,6 +211,7 @@ class _RuleProviderItemState extends State<_RuleProviderItem> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     return FutureBuilder(
       future: _lastModified,
       builder: (context, snapshot) {

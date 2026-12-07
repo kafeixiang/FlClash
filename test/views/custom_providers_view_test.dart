@@ -37,16 +37,16 @@ class _TestProfileRules extends ProfileRules {
   Stream<List<Rule>> build(int profileId) => Stream.value(rules);
 }
 
+const _cn = ClashProvider(
+  id: 1,
+  label: 'cn',
+  url: 'https://example.com/cn.yaml',
+  behavior: RuleProviderBehavior.domain,
+);
+
 class _TestClashProviders extends ClashProviders {
   @override
-  Stream<List<ClashProvider>> build() => Stream.value(const [
-    ClashProvider(
-      id: 1,
-      label: 'cn',
-      url: 'https://example.com/cn.yaml',
-      behavior: RuleProviderBehavior.domain,
-    ),
-  ]);
+  Stream<List<ClashProvider>> build() => Stream.value(const [_cn]);
 }
 
 class _TestCustomProxies extends CustomProxies {
@@ -166,6 +166,38 @@ void main() {
 
     expect(find.text('set-0'), findsOneWidget);
     expect(find.text('set-59', skipOffstage: false), findsNothing);
+  });
+
+  testWidgets('a rule set scrolled back to shows when its file changed at '
+      'once', (tester) async {
+    await tester.runAsync(() async {
+      await File(await _cn.path).create(recursive: true);
+    });
+    await pumpView(
+      tester,
+      rules: [
+        Rule.parse('RULE-SET,cn,DIRECT', id: 1),
+        for (var i = 1; i < 60; i++)
+          Rule.parse('RULE-SET,set-$i,DIRECT', id: i + 1),
+      ],
+    );
+    for (var step = 0; step < 5; step++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    expect(find.byType(LastUpdateTimeText), findsOneWidget);
+    final scrollable = find.byType(Scrollable).first;
+
+    await tester.drag(scrollable, const Offset(0, -3000));
+    await tester.pump();
+    expect(find.text('cn'), findsNothing);
+    await tester.drag(scrollable, const Offset(0, 3000));
+    await tester.pump();
+
+    expect(find.text('cn'), findsOneWidget);
+    expect(find.byType(LastUpdateTimeText), findsOneWidget);
   });
 
   testWidgets('marks no provider missing until the profile data loads', (
