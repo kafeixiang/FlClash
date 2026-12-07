@@ -51,11 +51,20 @@ void main() {
     });
 
     test('the CMake installs read the set the hook publishes', () {
+      for (final path in ['windows/CMakeLists.txt', 'linux/CMakeLists.txt']) {
+        expect(
+          RegExp(
+            r'^set\(CORE_ARTIFACTS_DIR "([^"]*)"\)$',
+            multiLine: true,
+          ).firstMatch(File(path).readAsStringSync())?[1],
+          '\${CMAKE_CURRENT_SOURCE_DIR}/../$root/\${FLUTTER_TARGET_PLATFORM}',
+          reason: path,
+        );
+      }
       const exe = '$appHelperService.exe';
       // Each fragment ends where the name does, so a longer name fails too.
       for (final MapEntry(key: path, value: fragments) in {
         'windows/CMakeLists.txt': [
-          '/../$root/\${FLUTTER_TARGET_PLATFORM}")',
           '\${CORE_ARTIFACTS_DIR}/$current\\"',
           'set(core_manifest_file \\"\\\${core_set_dir}/$manifest\\")',
           'set(helper_src \\"\\\${core_set_dir}/$exe\\")',
@@ -63,7 +72,6 @@ void main() {
           'Get-Process -Name $appHelperService -ErrorAction',
         ],
         'linux/CMakeLists.txt': [
-          '/../$root/\${FLUTTER_TARGET_PLATFORM}")',
           '\${CORE_ARTIFACTS_DIR}/$current\\"',
           'set(core_manifest_file \\"\\\${core_set_dir}/$manifest\\")',
         ],
@@ -99,10 +107,16 @@ void main() {
           field(field(build[1]!, 'fileRef'), 'path'),
       ];
       final stage = phase('Stage Core');
+      final outputs =
+          RegExp(
+            r'\boutputPaths = \((.*?)\);',
+            dotAll: true,
+          ).firstMatch(stage)?[1] ??
+          '';
       final staged = [
         for (final output in RegExp(
           r'"\$\(BUILT_PRODUCTS_DIR\)/([^"]+)"',
-        ).allMatches(stage))
+        ).allMatches(outputs))
           output[1]!,
       ];
 

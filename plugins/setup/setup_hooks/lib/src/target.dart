@@ -19,13 +19,6 @@ class Target {
   String get executableExtension => os == OS.windows ? '.exe' : '';
 
   @override
-  bool operator ==(Object other) =>
-      other is Target && other.os == os && other.architecture == architecture;
-
-  @override
-  int get hashCode => Object.hash(os, architecture);
-
-  @override
   String toString() => '$os/$architecture';
 }
 

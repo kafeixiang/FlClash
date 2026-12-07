@@ -31,6 +31,7 @@ class BuildReport {
     required this.inputs,
     required this.inputDirectories,
     required this.outputDirectory,
+    required this.current,
   });
 
   final List<String> inputs;
@@ -42,6 +43,9 @@ class BuildReport {
   /// The published set; a directory dependency hashes child names, so a
   /// member removed from it reruns the hook.
   final String outputDirectory;
+
+  /// The pointer installers read to choose the set.
+  final String current;
 }
 
 Future<BuildReport> buildPlatform(BuildRequest request) async {
@@ -95,6 +99,7 @@ Future<BuildReport> buildPlatform(BuildRequest request) async {
       inputs: inputs.toList()..sort(),
       inputDirectories: dist.manifest.directories.toList()..sort(),
       outputDirectory: set,
+      current: p.join(p.dirname(set), currentName),
     );
   });
 }

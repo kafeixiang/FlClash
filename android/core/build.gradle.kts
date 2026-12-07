@@ -214,11 +214,11 @@ abstract class CargoBuild : DefaultTask() {
             val published = listOf("core", "tsnet").map { dist.resolve((manifest[it] as Map<*, *>)["file"] as String) }
             built += abi to published + target.resolve("$triple/release/libcore_jni.so")
         }
-        // Only this run's ABIs, and only their named files, so nothing from an earlier selection stays.
-        fileSystemOperations.sync {
-            into(outputDirectory)
-            built.forEach { (abi, files) -> from(files) { into(abi) } }
-        }
+        // Only this run's ABIs, and only their named files, so nothing from an earlier selection stays;
+        // copyTo fails on a missing source where a copy spec would skip it.
+        val out = outputDirectory.get().asFile
+        fileSystemOperations.delete { delete(out) }
+        built.forEach { (abi, files) -> files.forEach { it.copyTo(out.resolve("$abi/${it.name}"), overwrite = true) } }
     }
 
     private fun rustc(vararg args: String): String {

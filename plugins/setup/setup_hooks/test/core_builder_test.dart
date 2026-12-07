@@ -6,7 +6,6 @@ import 'package:path/path.dart' as p;
 import 'package:setup_hooks/src/build.dart';
 import 'package:setup_hooks/src/core_builder.dart';
 import 'package:setup_hooks/src/error.dart';
-import 'package:setup_hooks/src/target.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -100,7 +99,8 @@ void main() {
 
       expect(request.rootDir, repository.path);
       expect(request.harnessDir, p.join(packageRoot.path, 'setup_hooks'));
-      expect(request.target, const Target(OS.linux, Architecture.x64));
+      expect(request.target.os, OS.linux);
+      expect(request.target.architecture, Architecture.x64);
     });
 
     test('skips the macOS slice the host does not run', () {
@@ -117,8 +117,9 @@ void main() {
             .requestFor(
               buildInput(os: OS.macOS, architecture: Architecture.arm64),
             )!
-            .target,
-        const Target(OS.macOS, Architecture.arm64),
+            .target
+            .architecture,
+        Architecture.arm64,
       );
     });
 
@@ -182,6 +183,8 @@ void main() {
         final manifest = p.join(repository.path, 'concord', 'Cargo.toml');
         final sources = p.join(repository.path, 'concord', 'xtask', 'src');
         final coreDir = p.join(repository.path, 'libclash', 'linux-x64');
+        final set = p.join(coreDir, '0123456789abcdef');
+        final current = p.join(coreDir, 'current');
         BuildRequest? seen;
         final builder = CoreBuilder(
           build: (request) async {
@@ -189,7 +192,8 @@ void main() {
             return BuildReport(
               inputs: [manifest],
               inputDirectories: [sources],
-              outputDirectory: coreDir,
+              outputDirectory: set,
+              current: current,
             );
           },
         );
@@ -200,11 +204,13 @@ void main() {
           output: output,
         );
 
-        expect(seen?.target, const Target(OS.linux, Architecture.x64));
+        expect(seen?.target.os, OS.linux);
+        expect(seen?.target.architecture, Architecture.x64);
         expect(BuildOutput(output.json).dependencies, [
           Uri.file(manifest),
           Uri.directory(sources),
-          Uri.directory(coreDir),
+          Uri.directory(set),
+          Uri.file(current),
         ]);
       },
     );

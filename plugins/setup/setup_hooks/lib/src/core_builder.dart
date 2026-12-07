@@ -92,6 +92,7 @@ final class CoreBuilder implements Builder {
       for (final path in report.inputs) Uri.file(path),
       for (final path in report.inputDirectories) Uri.directory(path),
       Uri.directory(report.outputDirectory),
+      Uri.file(report.current),
     ]);
   }
 
