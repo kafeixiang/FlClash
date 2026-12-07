@@ -409,6 +409,35 @@ class UsageSpoolTest {
         assertFalse(source.recording)
     }
 
+    private fun flipBehindAFailingHead(flips: Int) {
+        val source = FakeSource()
+        val spool = spool(source)
+        spool.collect()
+        var failing = true
+        source.onStop = { if (failing) throw CoreCallException("unavailable", "the core did not answer") }
+        val answers = (0 until flips).map { flip ->
+            spool.accept(flip % 2 == 1).also { runCatching { spool.applySwitches() } }
+        }
+        failing = false
+        val takes = source.takes
+        val stops = source.stops
+
+        spool.applySwitches()
+
+        assertTrue(source.takes - takes <= 3)
+        assertEquals(1, source.stops - stops)
+        assertEquals(flips % 2 == 0, source.recording)
+        assertTrue(answers.all { it.isCompleted })
+    }
+
+    @Test
+    fun `flips behind a head that keeps failing do not pile up, and the last one ending on wins`() =
+        flipBehindAFailingHead(1000)
+
+    @Test
+    fun `flips behind a head that keeps failing do not pile up, and the last one ending off wins`() =
+        flipBehindAFailingHead(1001)
+
     @Test
     fun `the oldest comes first and a batch number is ordered as a number`() {
         val source = FakeSource(9, 10, 100)
