@@ -2187,17 +2187,18 @@ nothing is shown natively).
   it as `HTTOP`. The module therefore owns the view placement on `WM_SIZE`. On both versions the top resize band is as
   tall as the sizing frame of the other edges: the module subclasses the `FLUTTERVIEW` child, which answers
   `HTTRANSPARENT` inside the band so the top-level window takes the hit test, except over the caption buttons, whose
-  width `WindowHeaderBar` reports through `setCaptionButtonsWidth`; until it does, the band is only the strip above. Mica extends the whole frame, under which
-  DWM would draw its own caption buttons, so a hidden title bar under Mica clears `WS_SYSMENU`. Fullscreen is emulated:
-  the module raises `enterFullScreen` and `leaveFullScreen` itself and mutes `WM_SIZE` while it is on. Single instance:
-  the runner calls the exported `flclash_find_running_window`, `flclash_forward_links` and `flclash_activate_window`
-  before any engine exists; the activate message is registered from the executable path and allowed through UIPI, with
-  the links' `WM_COPYDATA`, so a non-elevated launcher reaches an elevated instance. `flclash_find_running_window`
-  first claims a session-local mutex named from the same path: a launch that finds it taken waits up to ten seconds
-  for the other instance's window instead of exiting on the data-directory lock with its link, and an elevated
-  owner's mutex, which a non-elevated launch is denied, counts as taken. The runner's window exists before its engine,
-  and a message it gets until then is dropped with the default answer 0, so each link and the activate message are
-  resent until rust_api answers `HANDLED`.
+  width `WindowHeaderBar` reports through `setCaptionButtonsWidth`. Until it does, only the one-pixel row above
+  resizes, and on Windows 10 under an accent effect, which has no such row, the top edge does not. Mica extends the
+  whole frame, under which DWM would draw its own caption buttons, so a hidden title bar under Mica clears `WS_SYSMENU`.
+  Fullscreen is emulated: the module raises `enterFullScreen` and `leaveFullScreen` itself and mutes `WM_SIZE` while it
+  is on. Single instance: the runner calls the exported `flclash_find_running_window`, `flclash_forward_links` and
+  `flclash_activate_window` before any engine exists; the activate message is registered from the executable path and
+  allowed through UIPI, with the links' `WM_COPYDATA`, so a non-elevated launcher reaches an elevated instance.
+  `flclash_find_running_window` first claims a session-local mutex named from the same path: a launch that finds it
+  taken waits up to ten seconds for the other instance's window instead of exiting on the data-directory lock with its
+  link, and an elevated owner's mutex, which a non-elevated launch is denied, counts as taken. The runner's window
+  exists before its engine, and a message it gets until then is dropped with the default answer 0, so each link and the
+  activate message are resent until rust_api answers `HANDLED`.
 - Links (`package:rust_api/link.dart`, which replaced `app_links`) share one buffer in `window/link.rs`: a link that
   arrives while no Dart listener can take it waits for the next listener, so each is delivered once. The first listen
   adds the process's own `://` arguments on Windows and Linux. A relaunch forwards its arguments: on Windows by

@@ -19,10 +19,7 @@ pub struct TopBand {
 
 impl TopBand {
     pub fn contains(&self, x: i32, y: i32) -> bool {
-        y >= self.top
-            && y < self.top + self.height
-            && x >= self.left
-            && x < self.right.min(self.buttons_left)
+        y >= self.top && y < self.top + self.height && x >= self.left && x < self.buttons_left
     }
 
     pub fn edge(&self, x: i32) -> TopEdge {
@@ -69,7 +66,7 @@ mod tests {
         assert!(BAND.contains(100, 50));
         assert!(!BAND.contains(99, 50));
         let unreported = TopBand {
-            buttons_left: i32::MAX,
+            buttons_left: BAND.right,
             ..BAND
         };
         assert!(unreported.contains(899, 50));
