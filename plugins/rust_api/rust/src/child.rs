@@ -1,8 +1,8 @@
 //! While a `dart:io` process is alive, the Dart VM's exit code thread
 //! (`runtime/bin/process_linux.cc`, `ExitCodeHandlerEntry`) loops on `wait()`
 //! and reaps any child of the app, so a `std::process::Command` child fails its
-//! own wait with `ECHILD`. A child with no exit signal is a clone child, which
-//! `wait()` without `__WCLONE` or `__WALL` never reports (waitpid(2)).
+//! own wait with `ECHILD`. A clone child, one with no exit signal, is hidden from
+//! a plain `wait()` (waitpid(2)) until it execs, so it runs the program instead.
 
 use std::ffi::{CString, OsStr, OsString};
 use std::fs::{File, OpenOptions};
@@ -35,7 +35,7 @@ fn run<S: AsRef<OsStr>>(
 ) -> io::Result<Output> {
     let child = spawn(program, args, env, capture)?;
     let read = child.read_output();
-    let status = wait(child.pid)?;
+    let status = child.wait()?;
     Ok(Output {
         status,
         stdout: read?,
@@ -46,6 +46,7 @@ fn run<S: AsRef<OsStr>>(
 struct Spawned {
     pid: libc::pid_t,
     stdout: Option<File>,
+    status: File,
 }
 
 impl Spawned {
@@ -55,6 +56,14 @@ impl Spawned {
             pipe.read_to_end(&mut stdout)?;
         }
         Ok(stdout)
+    }
+
+    fn wait(self) -> io::Result<ExitStatus> {
+        let status = read_i32(&self.status);
+        reap(self.pid)?;
+        status
+            .map(ExitStatus::from_raw)
+            .ok_or_else(|| io::Error::other("the program's parent ended without its wait status"))
     }
 }
 
@@ -77,7 +86,8 @@ fn spawn<S: AsRef<OsStr>>(
         .read(true)
         .write(true)
         .open("/dev/null")?;
-    let (report_read, report_write) = pipe()?;
+    let (error_read, error_write) = pipe()?;
+    let (status_read, status_write) = pipe()?;
     let (stdout_read, stdout_write) = if capture {
         let (read, write) = pipe()?;
         (Some(read), Some(write))
@@ -94,73 +104,102 @@ fn spawn<S: AsRef<OsStr>>(
             &argv_ptrs,
             &envp_ptrs,
             [null.as_raw_fd(), stdout_fd, null.as_raw_fd()],
-            report_write.as_raw_fd(),
+            error_write.as_raw_fd(),
+            status_write.as_raw_fd(),
         )
     }?;
-    drop(report_write);
+    drop(error_write);
+    drop(status_write);
     drop(stdout_write);
 
-    if let Some(errno) = exec_error(report_read) {
-        wait(pid)?;
-        return Err(io::Error::from_raw_os_error(errno));
-    }
-    Ok(Spawned {
+    let spawned = Spawned {
         pid,
         stdout: stdout_read.map(File::from),
-    })
+        status: File::from(status_read),
+    };
+    match read_i32(&File::from(error_read)) {
+        Some(errno) => {
+            spawned.wait()?;
+            Err(io::Error::from_raw_os_error(errno))
+        }
+        None => Ok(spawned),
+    }
 }
 
-/// Safety: `argv` and `envp` hold valid C strings and end with null. The child
-/// is a copy of a multithreaded process, so it makes only async-signal-safe
-/// calls; it sends a failed exec's errno to `report`.
+/// Safety: `argv` and `envp` hold valid C strings and end with null. Both
+/// processes are copies of a multithreaded process, so they make only
+/// async-signal-safe calls; a failed exec sends its errno to `error`.
 unsafe fn clone_exec(
     path: &CString,
     argv: &[*const c_char],
     envp: &[*const c_char],
     stdio: [RawFd; 3],
-    report: RawFd,
+    error: RawFd,
+    status: RawFd,
 ) -> io::Result<libc::pid_t> {
-    let pid = libc::syscall(libc::SYS_clone, 0usize, 0usize, 0usize, 0usize, 0usize);
-    if pid < 0 {
+    let clone = |exit_signal: libc::c_int| {
+        libc::syscall(libc::SYS_clone, exit_signal as libc::c_ulong, 0, 0, 0, 0)
+    };
+    let parent = clone(0);
+    if parent < 0 {
         return Err(io::Error::last_os_error());
     }
-    if pid > 0 {
-        return Ok(pid as libc::pid_t);
+    if parent > 0 {
+        return Ok(parent as libc::pid_t);
     }
 
-    let mut unblocked: libc::sigset_t = std::mem::zeroed();
-    libc::sigemptyset(&mut unblocked);
-    libc::pthread_sigmask(libc::SIG_SETMASK, &unblocked, std::ptr::null_mut());
-    libc::signal(libc::SIGPIPE, libc::SIG_DFL);
-    if stdio
-        .iter()
-        .zip(0..)
-        .all(|(&fd, target)| libc::dup2(fd, target) == target)
-    {
-        libc::execve(path.as_ptr(), argv.as_ptr(), envp.as_ptr());
+    let mut signals: libc::sigset_t = std::mem::zeroed();
+    libc::sigfillset(&mut signals);
+    libc::pthread_sigmask(libc::SIG_SETMASK, &signals, std::ptr::null_mut());
+    let program = clone(libc::SIGCHLD);
+    if program == 0 {
+        libc::sigemptyset(&mut signals);
+        libc::pthread_sigmask(libc::SIG_SETMASK, &signals, std::ptr::null_mut());
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+        if stdio
+            .iter()
+            .zip(0..)
+            .all(|(&fd, target)| libc::dup2(fd, target) == target)
+        {
+            libc::execve(path.as_ptr(), argv.as_ptr(), envp.as_ptr());
+        }
     }
-    let errno = (*libc::__errno_location()).to_ne_bytes();
-    libc::write(report, errno.as_ptr().cast(), errno.len());
-    libc::_exit(127)
+    if program <= 0 {
+        let errno = (*libc::__errno_location()).to_ne_bytes();
+        libc::write(error, errno.as_ptr().cast(), errno.len());
+        libc::_exit(127);
+    }
+    libc::close(error);
+    let mut wait_status: libc::c_int = 0;
+    loop {
+        if libc::waitpid(program as libc::pid_t, &mut wait_status, 0) == program as libc::pid_t {
+            let bytes = wait_status.to_ne_bytes();
+            libc::write(status, bytes.as_ptr().cast(), bytes.len());
+            break;
+        }
+        if *libc::__errno_location() != libc::EINTR {
+            break;
+        }
+    }
+    libc::_exit(0)
 }
 
-fn exec_error(report: OwnedFd) -> Option<i32> {
-    let mut errno = [0u8; 4];
-    let mut report = File::from(report);
+fn read_i32(mut file: &File) -> Option<i32> {
+    let mut bytes = [0u8; 4];
     loop {
-        match report.read(&mut errno) {
-            Ok(4) => return Some(i32::from_ne_bytes(errno)),
+        match file.read(&mut bytes) {
+            Ok(4) => return Some(i32::from_ne_bytes(bytes)),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             _ => return None,
         }
     }
 }
 
-fn wait(pid: libc::pid_t) -> io::Result<ExitStatus> {
+fn reap(pid: libc::pid_t) -> io::Result<()> {
     let mut status = 0;
     loop {
         if unsafe { libc::waitpid(pid, &mut status, libc::__WALL) } == pid {
-            return Ok(ExitStatus::from_raw(status));
+            return Ok(());
         }
         let error = io::Error::last_os_error();
         if error.kind() != io::ErrorKind::Interrupted {
@@ -252,7 +291,33 @@ mod tests {
         waitid(child.pid, libc::__WALL).unwrap();
         let plain = waitid(child.pid, libc::WNOHANG).unwrap_err();
         assert_eq!(plain.raw_os_error(), Some(libc::ECHILD));
-        assert!(wait(child.pid).unwrap().success());
+        assert!(child.wait().unwrap().success());
+    }
+
+    #[test]
+    fn a_concurrent_wait_for_any_child_takes_none_of_ours() {
+        let other = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let other = other.id() as libc::pid_t;
+        let reaper = std::thread::spawn(move || {
+            let mut taken = Vec::new();
+            loop {
+                match unsafe { libc::wait(std::ptr::null_mut()) } {
+                    pid if pid == other => return taken,
+                    pid if pid > 0 => taken.push(pid),
+                    _ if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted => {}
+                    _ => return taken,
+                }
+            }
+        });
+        let results: Vec<_> = (0..50).map(|_| status("true", &[""; 0])).collect();
+        unsafe { libc::kill(other, libc::SIGKILL) };
+        assert_eq!(reaper.join().unwrap(), Vec::<libc::pid_t>::new());
+        assert!(results
+            .iter()
+            .all(|result| result.as_ref().is_ok_and(ExitStatus::success)));
     }
 
     #[test]
