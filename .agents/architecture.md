@@ -919,7 +919,7 @@ over it, as iOS's does, and lets go 0.2 s after the change, as LiquidGlassKit's 
   bevel and all the rim draws (the highlight and its tail, the line, the parted colors, the shine's bands), where
   every one of those sums comes to nothing; a pixel inside it takes its sample, tint, contrast and glow by the same
   sums and skips the rest, so a frame is what it was, bit for bit. A lens bends to its middle and a shaded end fades
-  without end, so they have no such rectangle, nor has a pane outlined by a path; goo takes its first pill. On a
+  without end, so they have no such rectangle; goo takes its first pill. On a
   Snapdragon 888 phone a frame with an alert open takes 17 to 23 of about 375 units less GPU work (busy share times
   clock), a still page 3 to 4 of about 200, and the slowest tenth of the frames of an alert's entry finish 0.5 to
   1.7 ms sooner.
