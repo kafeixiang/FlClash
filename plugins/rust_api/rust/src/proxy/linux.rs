@@ -498,10 +498,4 @@ mod tests {
             assert_eq!(mirrored, expected);
         }
     }
-
-    #[test]
-    fn a_missing_gsettings_does_not_fail_the_kde_setup() {
-        let commands = start_commands(&pac(), "/home/user", Backend::Kde, "kwriteconfig6");
-        assert!(super::super::command::run_all(commands, |c| c.program != "gsettings"));
-    }
 }

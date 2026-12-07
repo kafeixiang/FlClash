@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:fl_clash/common/constant.dart';
@@ -66,13 +67,28 @@ class _LinuxSystemProxy implements SystemProxy {
       bypassDomain: bypassDomain,
       pacScript: pacScript,
     );
-    return runProxyCommands(commands, Process.run);
+    return runProxyCommands(commands, runProxyProcess);
   }
 
   @override
   Future<SystemProxyFailure?> stop() async {
-    return runProxyCommands(await rust_api.planStopSystemProxy(), Process.run);
+    return runProxyCommands(
+      await rust_api.planStopSystemProxy(),
+      runProxyProcess,
+    );
   }
+}
+
+/// stdout stays bytes, as nothing reads it, and stderr is decoded leniently:
+/// a strict decoder throws on a stray byte and loses the exit code.
+@visibleForTesting
+Future<ProcessResult> runProxyProcess(String executable, List<String> args) {
+  return Process.run(
+    executable,
+    args,
+    stdoutEncoding: null,
+    stderrEncoding: const Utf8Codec(allowMalformed: true),
+  );
 }
 
 /// Runs [commands] in order until one that is not optional fails. No plan, or

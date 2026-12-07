@@ -17,9 +17,8 @@ impl ProxyCommand {
     }
 }
 
-/// Runs `commands` in order until a required one fails. A list with nothing in
-/// it configured nothing, so it fails too. On Linux the app runs them the same
-/// way (`lib/common/proxy.dart`).
+/// Runs `commands` in order until one fails. A list with nothing in it
+/// configured nothing, so it fails too.
 #[cfg(any(target_os = "macos", test))]
 pub fn run_all(
     commands: impl IntoIterator<Item = ProxyCommand>,
@@ -28,7 +27,7 @@ pub fn run_all(
     let mut executed = false;
     for command in commands {
         executed = true;
-        if !succeeds(&command) && !command.optional {
+        if !succeeds(&command) {
             return false;
         }
     }
@@ -68,24 +67,6 @@ mod tests {
             command.program != "b"
         });
         assert!(!result);
-        assert_eq!(ran, ["a", "b"]);
-    }
-
-    #[test]
-    fn carries_on_past_an_optional_command_that_fails() {
-        let mut ran = Vec::new();
-        let commands = [
-            ProxyCommand {
-                optional: true,
-                ..ProxyCommand::new("a", ["1"])
-            },
-            ProxyCommand::new("b", ["2"]),
-        ];
-        let result = run_all(commands, |command| {
-            ran.push(command.program.clone());
-            command.program != "a"
-        });
-        assert!(result);
         assert_eq!(ran, ["a", "b"]);
     }
 

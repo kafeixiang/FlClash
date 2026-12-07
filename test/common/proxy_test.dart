@@ -185,18 +185,37 @@ void main() {
         try {
           for (var i = 0; i < 50; i++) {
             expect(
-              await runProxyCommands([command('true')], Process.run),
+              await runProxyCommands([command('true')], runProxyProcess),
               isNull,
             );
           }
           final failure = await runProxyCommands([
             command('sh', ['-c', 'exit 3']),
-          ], Process.run);
+          ], runProxyProcess);
           expect(failure.toString(), 'sh -c exit 3 exited with 3');
         } finally {
           other.kill();
           await other.exitCode;
         }
+      },
+      skip: Platform.isWindows,
+    );
+
+    test(
+      'bytes that are not UTF-8 keep the exit code and the plan going',
+      () async {
+        const badBytes = r"printf '\377\376 out'; printf '\377 err' >&2";
+        expect(
+          await runProxyCommands([
+            command('sh', ['-c', '$badBytes; exit 1'], true),
+            command('sh', ['-c', badBytes]),
+          ], runProxyProcess),
+          isNull,
+        );
+        final failure = await runProxyCommands([
+          command('sh', ['-c', '$badBytes; exit 4']),
+        ], runProxyProcess);
+        expect(failure.toString(), contains('exited with 4: \uFFFD err'));
       },
       skip: Platform.isWindows,
     );
