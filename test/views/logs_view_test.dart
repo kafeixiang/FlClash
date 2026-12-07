@@ -12,6 +12,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../helpers/page_activity.dart';
 import '../helpers/route_cover.dart';
 import '../helpers/scrollbar.dart';
 import '../helpers/test_app.dart';
@@ -353,6 +354,41 @@ void main() {
     debugOnRebuildDirtyWidget = null;
 
     expect(built, 1);
+  });
+
+  testWidgets('a page off screen leaves the logs until it shows again', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    container = ProviderContainer();
+    addTearDown(container.dispose);
+    globalState.container = container;
+    final active = ValueNotifier(true);
+    addTearDown(active.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: TestApp(child: keptPage(active, const LogsView())),
+      ),
+    );
+    await tester.pump();
+    active.value = false;
+    await tester.pump();
+
+    container
+        .read(logsProvider.notifier)
+        .add(const Log(payload: 'away', dateTime: '2024-01-01 12:00:00'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(find.text('away', skipOffstage: false), findsNothing);
+
+    active.value = true;
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('away'), findsOneWidget);
   });
 
   testWidgets('a page pushed over the logs and popped rebuilds none of them', (

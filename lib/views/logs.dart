@@ -109,6 +109,8 @@ class _LogsViewState extends ConsumerState<LogsView>
   );
   LogTable? _table;
   ({double width, Map<String, double> overrides})? _tableKey;
+  var _pageActive = true;
+  var _behind = false;
 
   @override
   String get tableId => 'logs';
@@ -177,9 +179,28 @@ class _LogsViewState extends ConsumerState<LogsView>
     _filters.offer(_listController.value.logs);
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _table = null;
+    _pageActive = isPageActiveOf(context);
+    if (_pageActive && _behind) {
+      _behind = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          updateWhenRouteSettled(() => _setLogs(ref.read(logsProvider).list));
+        }
+      });
+    }
+  }
+
   void updateLogsThrottler() {
     throttler.call(FunctionTag.logs, () {
       if (!mounted) {
+        return;
+      }
+      if (!_pageActive) {
+        _behind = true;
         return;
       }
       updateWhenRouteSettled(() => _setLogs(ref.read(logsProvider).list));
@@ -211,12 +232,6 @@ class _LogsViewState extends ConsumerState<LogsView>
       columns,
       tableColumnWidths(columns, width, columnWidths),
     );
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _table = null;
   }
 
   @override

@@ -11,6 +11,7 @@ import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/connection/requests.dart';
 import 'package:fl_clash/widgets/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -24,6 +25,7 @@ import '../helpers/detail_tabs.dart';
 import '../helpers/glyph_finders.dart';
 import '../helpers/hidden_segments.dart';
 import '../helpers/keep_alive.dart';
+import '../helpers/page_activity.dart';
 import '../helpers/record_lines.dart';
 import '../helpers/scrollbar.dart';
 import '../helpers/status_menu.dart';
@@ -108,6 +110,7 @@ void main() {
     ConnectionStatus status = ConnectionStatus.all,
     Future<List<TrackerInfo>> Function()? connectionsReader,
     bool hotKeys = false,
+    ValueListenable<bool>? active,
   }) async {
     container.read(viewSizeProvider.notifier).update((_) => size);
     tester.view.physicalSize = size;
@@ -115,9 +118,11 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final app = TestApp(
-      child: RequestsView(status: status, connectionsReader: connectionsReader),
+    final view = RequestsView(
+      status: status,
+      connectionsReader: connectionsReader,
     );
+    final app = TestApp(child: active == null ? view : keptPage(active, view));
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -161,9 +166,9 @@ void main() {
     matching: find.byGlyph(AppGlyphs.close),
   );
 
-  Finder targetOf(String host) => find.descendant(
-    of: find.byType(TrackerInfoItem),
-    matching: find.textContaining(host),
+  Finder targetOf(String host, {bool skipOffstage = true}) => find.descendant(
+    of: find.byType(TrackerInfoItem, skipOffstage: skipOffstage),
+    matching: find.textContaining(host, skipOffstage: skipOffstage),
   );
 
   List<W> topDown<W extends Widget>(WidgetTester tester) =>
@@ -340,6 +345,30 @@ void main() {
     await tester.pump();
     await tester.pump();
 
+    expect(targetOf('gamma.test'), findsWidgets);
+
+    await teardownView(tester);
+  });
+
+  testWidgets('a page off screen leaves its rows until it shows again', (
+    tester,
+  ) async {
+    seedRequests([_tracker(id: 1, host: 'alpha.test')]);
+    final active = ValueNotifier(true);
+    addTearDown(active.dispose);
+    await pumpRequests(tester, active: active);
+    active.value = false;
+    await tester.pump();
+
+    addRequest(_tracker(id: 3, host: 'gamma.test'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(targetOf('gamma.test', skipOffstage: false), findsNothing);
+
+    active.value = true;
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
     expect(targetOf('gamma.test'), findsWidgets);
 
     await teardownView(tester);

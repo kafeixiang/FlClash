@@ -170,9 +170,10 @@ void main() {
 
   testWidgets('a rule set scrolled back to shows when its file changed at '
       'once', (tester) async {
-    await tester.runAsync(() async {
-      await File(await _cn.path).create(recursive: true);
+    final cached = await tester.runAsync(() async {
+      return File(await _cn.path).create(recursive: true);
     });
+    addTearDown(() => cached?.deleteSync());
     await pumpView(
       tester,
       rules: [

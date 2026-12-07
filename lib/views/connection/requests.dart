@@ -76,7 +76,7 @@ class _RequestsViewState extends ConsumerState<RequestsView>
       initialStatus: widget.status,
       connectionsReader: widget.connectionsReader,
       isMounted: () => mounted,
-      isShowing: () => _segment == RequestsSegment.connections,
+      isShowing: () => isPageActive && _segment == RequestsSegment.connections,
       updateWhenRouteSettled: (update) =>
           updateWhenRouteSettled(update, key: RequestsSegment.connections),
       onSelectionGone: _closeSheet,
@@ -84,7 +84,7 @@ class _RequestsViewState extends ConsumerState<RequestsView>
     _dns = DnsSegmentController(
       ref: ref,
       isMounted: () => mounted,
-      isShowing: () => _segment == RequestsSegment.dns,
+      isShowing: () => isPageActive && _segment == RequestsSegment.dns,
       updateWhenRouteSettled: (update) =>
           updateWhenRouteSettled(update, key: RequestsSegment.dns),
     );
@@ -139,14 +139,26 @@ class _RequestsViewState extends ConsumerState<RequestsView>
     setState(() => _segment = segment);
     syncConnectionCounters();
     switch (segment) {
+      case RequestsSegment.http:
+        unawaited(_http.poll());
+      case _:
+        _catchUpShown();
+    }
+    _searchShown();
+  }
+
+  @override
+  void didActivatePage() => _catchUpShown();
+
+  void _catchUpShown() {
+    switch (_segment) {
       case RequestsSegment.connections:
         _connections.catchUpIfBehind();
       case RequestsSegment.dns:
         _dns.catchUpIfBehind();
       case RequestsSegment.http:
-        unawaited(_http.poll());
+        break;
     }
-    _searchShown();
   }
 
   void _openConnection(TrackerInfo trackerInfo) {
