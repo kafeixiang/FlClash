@@ -100,7 +100,7 @@ void main() {
 
       expect(request.rootDir, repository.path);
       expect(request.harnessDir, p.join(packageRoot.path, 'setup_hooks'));
-      expect(request.target, Target.linuxAmd64);
+      expect(request.target, const Target(OS.linux, Architecture.x64));
     });
 
     test('skips the macOS slice the host does not run', () {
@@ -118,7 +118,7 @@ void main() {
               buildInput(os: OS.macOS, architecture: Architecture.arm64),
             )!
             .target,
-        Target.macosArm64,
+        const Target(OS.macOS, Architecture.arm64),
       );
     });
 
@@ -177,16 +177,18 @@ void main() {
 
   group('run', () {
     test(
-      'reports read files and written directories as dependencies',
+      'reports read files, listed directories and written directories as dependencies',
       () async {
         final manifest = p.join(repository.path, 'concord', 'Cargo.toml');
-        final coreDir = p.join(repository.path, 'libclash', 'linux');
+        final sources = p.join(repository.path, 'concord', 'xtask', 'src');
+        final coreDir = p.join(repository.path, 'libclash', 'linux-x64');
         BuildRequest? seen;
         final builder = CoreBuilder(
           build: (request) async {
             seen = request;
             return BuildReport(
               inputs: [manifest],
+              inputDirectories: [sources],
               outputs: [
                 p.join(coreDir, 'FlClashCore'),
                 p.join(coreDir, 'manifest.json'),
@@ -202,9 +204,10 @@ void main() {
           output: output,
         );
 
-        expect(seen?.target, Target.linuxAmd64);
+        expect(seen?.target, const Target(OS.linux, Architecture.x64));
         expect(BuildOutput(output.json).dependencies, [
           Uri.file(manifest),
+          Uri.directory(sources),
           Uri.directory(coreDir),
         ]);
       },

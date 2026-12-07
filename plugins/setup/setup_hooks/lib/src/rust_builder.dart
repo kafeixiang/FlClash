@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:code_assets/code_assets.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
@@ -36,13 +37,13 @@ class RustBuilder {
   String get _outputPath => p.join(rootDir, config.outputDir);
 
   Future<BuildExecution> build(Target target, String coreSha256) async {
-    final triple = target.rustTriple;
+    final triple = target.triple;
     final args = [
       'build',
       '--locked',
       '--target',
       triple,
-      if (target.goos == 'windows') ...['--features', 'windows-service'],
+      if (target.os == OS.windows) ...['--features', 'windows-service'],
       '--release',
     ];
     final env = {
@@ -61,13 +62,13 @@ class RustBuilder {
       'release',
       'helper${target.executableExtension}',
     );
-    final destDir = p.join(_outputPath, target.platformDir);
+    final destDir = p.join(_outputPath, target.key);
     final destPath = p.join(
       destDir,
       '${config.helperName}${target.executableExtension}',
     );
     return cache.run(
-      key: '${target.platformDir}-${target.goarch}-helper-release',
+      key: '${target.key}-helper-release',
       fingerprint: () => _calculateFingerprint(
         target: target,
         coreSha256: coreSha256,
@@ -104,7 +105,7 @@ class RustBuilder {
     final builder = FingerprintBuilder(rootDir: rootDir)
       ..addValue('cache_schema', BuildCache.schemaVersion)
       ..addValue('kind', 'helper')
-      ..addValue('target', {'goos': target.goos, 'goarch': target.goarch})
+      ..addValue('target', target.triple)
       ..addValue('arguments', args)
       ..addValue('core_sha256', coreSha256)
       ..addValue('environment', {..._rustEnvironment(), ...env})

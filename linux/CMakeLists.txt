@@ -108,7 +108,7 @@ foreach(bundled_library ${PLUGIN_BUNDLED_LIBRARIES})
 endforeach(bundled_library)
 
 # Produced by the setup build hook during flutter_assemble.
-set(CORE_ARTIFACTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../libclash/linux")
+set(CORE_ARTIFACTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../libclash/${FLUTTER_TARGET_PLATFORM}")
 install(PROGRAMS
   "${CORE_ARTIFACTS_DIR}/FlClashCore"
   "${CORE_ARTIFACTS_DIR}/FlClashHelperService"

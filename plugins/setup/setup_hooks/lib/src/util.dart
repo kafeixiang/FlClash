@@ -81,14 +81,6 @@ String cargoTargetDir(
   );
 }
 
-typedef SyncCommand =
-    ProcessResult Function(
-      String executable,
-      List<String> arguments, {
-      String? workingDirectory,
-      Map<String, String>? environment,
-    });
-
 typedef StreamedCommand =
     Future<void> Function(
       String executable,
@@ -99,14 +91,10 @@ typedef StreamedCommand =
 
 /// The hooks runner drops SDKROOT, and Xcode's build phases put the toolchain's
 /// clang, which has no default SDK, ahead of /usr/bin/clang on PATH.
-String macosSdkRoot(SyncCommand run, String workingDirectory) {
-  final sdk = run('xcrun', [
-    '--sdk',
-    'macosx',
-    '--show-sdk-path',
-  ], workingDirectory: workingDirectory);
-  return (sdk.stdout as String).trim();
-}
+String macosSdkRoot() =>
+    (runCommand('xcrun', ['--sdk', 'macosx', '--show-sdk-path']).stdout
+            as String)
+        .trim();
 
 Future<void> runCommandStream(
   String executable,
@@ -188,12 +176,6 @@ void copyFile(String source, String destination) {
   src.copySync(partial.path);
   _renameOver(partial, dest);
   _log.fine('Copied $source -> $destination');
-}
-
-void replaceFile(String source, String destination) {
-  final dest = File(destination);
-  ensureDir(dest.parent.path);
-  _renameOver(File(source), dest);
 }
 
 void _renameOver(File from, File to) {

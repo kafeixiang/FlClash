@@ -101,7 +101,7 @@ if(PLUGIN_BUNDLED_LIBRARIES)
 endif()
 
 # Produced by the setup build hook during flutter_assemble.
-set(CORE_ARTIFACTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../libclash/windows")
+set(CORE_ARTIFACTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../libclash/${FLUTTER_TARGET_PLATFORM}")
 # A running Debug Helper holds its exe open and the copy below fails behind an
 # opaque MSB3073; only a Debug install with a changed Helper stops it, matched
 # by path so a Helper registered from an installed release is left alone.
