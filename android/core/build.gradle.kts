@@ -125,23 +125,15 @@ abstract class CargoBuild : DefaultTask() {
     @get:Internal
     abstract val checkoutDirectory: DirectoryProperty
 
+    /** Each entry is a triple, its ABI directory and its NDK clang prefix. */
     @get:Input
-    abstract val triples: ListProperty<String>
-
-    @get:Input
-    abstract val abis: ListProperty<String>
-
-    @get:Input
-    abstract val clangPrefixes: ListProperty<String>
+    abstract val abis: ListProperty<List<String>>
 
     @get:Input
     abstract val androidApi: Property<Int>
 
     @get:Internal
     abstract val ndkDirectory: DirectoryProperty
-
-    @get:Input
-    abstract val ndkVersion: Property<String>
 
     @get:Input
     abstract val productName: Property<String>
@@ -156,23 +148,17 @@ abstract class CargoBuild : DefaultTask() {
         val host = bin.parentFile
         val api = androidApi.get()
         val checkout = checkoutDirectory.get().asFile.absoluteFile.normalize()
-        val verbose = rustc("-vV")
-        val hostTriple =
-            Regex("^host: (\\S+)$", RegexOption.MULTILINE).find(verbose)?.groupValues?.get(1)
-                ?: throw GradleException("rustc -vV names no host")
-        val prefixes = pathPrefixes(verbose)
+        val prefixes = pathPrefixes(rustc("-vV"))
         val rustflags =
             System.getenv("CARGO_ENCODED_RUSTFLAGS")?.takeIf { it.isNotEmpty() }?.split('\u001f')
                 ?: System.getenv("RUSTFLAGS").orEmpty().split(Regex("\\s+")).filter { it.isNotEmpty() }
         val fileMaps = prefixes.filterNot { (from, _) -> from.any(Char::isWhitespace) }.map { (from, to) -> "-ffile-prefix-map=$from=$to" }
         val built = mutableListOf<Pair<String, List<File>>>()
-        triples.get().indices.forEach { index ->
-            val triple = triples.get()[index]
-            val abi = abis.get()[index]
+        abis.get().forEach { (triple, abi, clangPrefix) ->
             val underscored = triple.replace('-', '_')
             val target = workspace.get().asFile.resolve(System.getenv("CARGO_TARGET_DIR")?.ifEmpty { null } ?: "target")
             val dist = temporaryDir.resolve("dist/$abi")
-            val clang = bin.resolve("${clangPrefixes.get()[index]}$api-clang").path
+            val clang = bin.resolve("$clangPrefix$api-clang").path
             // boring-sys assembles its own Android CMake arguments, which recent CMake rejects at link time,
             // and it honours a toolchain file instead.
             val toolchain = temporaryDir.resolve("$abi.toolchain.cmake")
@@ -196,7 +182,7 @@ abstract class CargoBuild : DefaultTask() {
                 // bindgen runs the host's libclang, which does not know the NDK sysroot.
                 environment(
                     "BINDGEN_EXTRA_CLANG_ARGS_$underscored",
-                    "--sysroot=${host.resolve("sysroot").path} --target=${clangPrefixes.get()[index]}$api",
+                    "--sysroot=${host.resolve("sysroot").path} --target=$clangPrefix$api",
                 )
                 // The APK ships no libc++_shared.so for boring-sys to load.
                 environment("BORING_BSSL_RUST_CPPLIB", "c++_static")
@@ -207,7 +193,7 @@ abstract class CargoBuild : DefaultTask() {
                 environment("GO", goExecutable.get())
                 workingDir(workspace)
                 commandLine(
-                    cargoExecutable.get(), "run", "--locked", "--target", hostTriple, "-p", "xtask", "--",
+                    cargoExecutable.get(), "run", "--locked", "--target", "host-tuple", "-p", "xtask", "--",
                     "dist", "--target", triple, "--out", dist.path, "--remap", "${checkout.path}=.",
                 )
             }
@@ -275,12 +261,9 @@ val cargoCore =
         checkoutDirectory.set(rootProject.layout.projectDirectory.dir(".."))
         cargoExecutable.set(cargoExecutablePath)
         goExecutable.set(goExecutablePath)
-        triples.set(cargoAbis.map { it.triple })
-        abis.set(cargoAbis.map { it.abi })
-        clangPrefixes.set(cargoAbis.map { it.clangPrefix })
+        abis.set(cargoAbis.map { listOf(it.triple, it.abi, it.clangPrefix) })
         androidApi.set(libs.versions.minSdk.get().toInt())
         ndkDirectory.set(androidComponents.sdkComponents.ndkDirectory)
-        ndkVersion.set(libs.versions.ndkVersion)
         productName.set(buildConfig.map { it["product_name"] ?: "FlClash" })
         outputDirectory.set(layout.buildDirectory.dir("cargo/jniLibs"))
     }

@@ -37,7 +37,10 @@ void main() {
       contains('environment("CARGO_TARGET_DIR", target.path)'),
     );
     expect(gradle, contains('resolve(System.getenv("CARGO_TARGET_DIR")'));
-    expect(gradle, contains('val release = target.resolve('));
+    expect(
+      gradle,
+      contains('target.resolve("\$triple/release/libcore_jni.so")'),
+    );
   });
 
   test('the JNI glue builds with the toolchain Concord pins', () {
