@@ -1413,6 +1413,31 @@ class ServiceStateMachineTest {
     }
 
     @Test
+    fun `a switch waiting behind a step is answered only once it has been carried out`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val wire = usageChannel(host)
+        val taking = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        host.source.onTake = {
+            host.source.onTake = {}
+            taking.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+        }
+        host.spool.accept(true)
+        val step = Thread { host.spool.collect() }.apply { start() }
+        assertTrue(taking.await(10, TimeUnit.SECONDS))
+
+        val off = wire.call("setUsageRecording", false)
+
+        assertFalse(off.isCompleted)
+        release.countDown()
+        assertNull(off.await())
+        assertEquals(1, host.source.stops)
+        assertFalse(host.source.recording)
+        step.join(10_000)
+    }
+
+    @Test
     fun `a sync is answered at once while the spool is busy`() = runTest {
         val host = FakeHost(backgroundScope)
         val wire = usageChannel(host)

@@ -282,8 +282,8 @@ class UsageSpoolTest {
         val step = Thread { spool.collect() }.apply { start() }
         assertTrue(taking.await(10, TimeUnit.SECONDS))
 
-        assertTrue(spool.accept(false))
-        assertTrue(spool.accept(true))
+        spool.accept(false)
+        spool.accept(true)
         source.onStop = { source.traffic(9) }
         release.countDown()
         step.join(10_000)
@@ -304,8 +304,8 @@ class UsageSpoolTest {
             source.traffic(7)
         }
 
-        assertTrue(spool.accept(true))
-        assertTrue(spool.accept(false))
+        spool.accept(true)
+        spool.accept(false)
         spool.collect()
 
         assertEquals(listOf(7L), source.acked)
@@ -339,15 +339,19 @@ class UsageSpoolTest {
 
     @Test
     fun `a switch is queued only when it differs from the last one queued, or from the one carried out`() {
-        val spool = spool(FakeSource())
+        val source = FakeSource()
+        val spool = spool(source)
         spool.collect()
 
-        assertFalse(spool.accept(true))
-        assertTrue(spool.accept(false))
-        assertFalse(spool.accept(false))
-        assertTrue(spool.accept(true))
+        spool.accept(true)
+        spool.accept(false)
+        spool.accept(false)
+        spool.accept(true)
         spool.collect()
-        assertFalse(spool.accept(true))
+
+        assertEquals(1 + 2 + 1, source.takes)
+        assertEquals(1, source.stops)
+        assertTrue(source.recording)
     }
 
     @Test
@@ -365,7 +369,7 @@ class UsageSpoolTest {
         spool.collect()
 
         assertEquals(2, source.stops)
-        assertFalse(spool.accept(false))
+        assertFalse(source.recording)
     }
 
     @Test
@@ -563,11 +567,11 @@ class UsageCollectorTest {
     private var startOn = true
     private val spool by lazy { UsageSpool(File(folder.root, "spool"), source).apply { if (startOn) accept(true) } }
 
-    private fun TestScope.collector() = UsageCollector(spool, state, backgroundScope, log = {})
+    private fun TestScope.startCollector() = UsageCollector(spool, state, log = {}).start(backgroundScope)
 
     @Test
     fun `it takes at once when a run comes up, then each minute, and twice as it ends`() = runTest {
-        collector().start()
+        startCollector()
         advanceTimeBy(5 * MINUTE)
         assertEquals(0, source.takes)
 
@@ -588,7 +592,7 @@ class UsageCollectorTest {
     fun `a run already up when it starts takes at once too`() = runTest {
         state.value = RunState.STARTED
 
-        collector().start()
+        startCollector()
         runCurrent()
 
         assertEquals(1, source.takes)
@@ -597,7 +601,7 @@ class UsageCollectorTest {
     @Test
     fun `it takes nothing while the switch is off`() = runTest {
         startOn = false
-        collector().start()
+        startCollector()
 
         state.value = RunState.STARTED
         advanceTimeBy(3 * MINUTE)

@@ -24,10 +24,8 @@ internal class UsageSpool(private val dir: File, private val source: UsageSource
     private var enabled = false
 
     // Called on the main thread in the order the switch commands arrive, so no I/O here.
-    fun accept(on: Boolean): Boolean = synchronized(switches) {
-        if (on == (switches.lastOrNull() ?: enabled)) return false
-        switches.addLast(on)
-        true
+    fun accept(on: Boolean) = synchronized(switches) {
+        if (on != (switches.lastOrNull() ?: enabled)) switches.addLast(on)
     }
 
     fun collect() = synchronized(lock) {

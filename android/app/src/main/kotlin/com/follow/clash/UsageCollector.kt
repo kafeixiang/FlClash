@@ -17,10 +17,9 @@ import java.io.File
 internal class UsageCollector(
     private val spool: UsageSpool,
     private val runState: StateFlow<RunState>,
-    private val scope: CoroutineScope,
     private val log: (String) -> Unit,
 ) {
-    fun start() {
+    fun start(scope: CoroutineScope) {
         scope.launch {
             var ran = false
             runState.map { it == RunState.STARTED }.distinctUntilChanged().collectLatest { running ->
@@ -57,13 +56,9 @@ internal class UsageCollector(
             )
         }
 
-        private val collector by lazy {
-            UsageCollector(spool, ServiceState.runState, GlobalState + Dispatchers.IO, GlobalState::log)
-        }
-
         fun launch() {
             spool.accept(GlobalState.application.usageRecording)
-            collector.start()
+            UsageCollector(spool, ServiceState.runState, GlobalState::log).start(GlobalState + Dispatchers.IO)
         }
     }
 }

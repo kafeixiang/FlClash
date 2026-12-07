@@ -1634,8 +1634,8 @@ ordered queue (a switch equal to the queue's last, or with none queued to the on
 answers once the queue up to it is carried out, so traffic between two answers is counted exactly when the first
 opened the recording. `Service.setUsageRecording` sends each switch only after the one before was answered, and
 `AndroidManager` then has `UsageAction` store what a close kept. At process start `UsageCollector.launch` accepts the
-choice Flutter last saved, so a start without the engine records as the user chose; the engine's first switch equals
-it and is dropped. Every step first carries the queue out in
+choice Flutter last saved, so a start without the engine records as the user chose; the engine's first switch is
+dropped when it equals that saved choice. Every step first carries the queue out in
 order, an on opening the recording with a take and an off closing it, and drops a switch only once it is done, so
 switches that land while a step runs are each carried out and a failed one is tried again by the next step. Each take, the write of `<batch id>.json` and its ack
 are one step under one lock; with 2000 files in the spool a periodic step writes and acks no new one: the batch stays
@@ -1648,8 +1648,7 @@ enough with one taker: ids reach it in order, and a file stored but not dropped 
 that side deletes. Clearing app data
 stops the Core's recording, then clears the spool, after `UsageAction.close` has waited for the step in flight; a Core
 that did not start holds nothing to stop (the JNI open answers 0 for that alone), while a session that failed to open, greet or
-send fails the clear and leaves the spool. The switch
-comes from `SharedState.trafficStatistics`; a snapshot written before that field existed takes the user's choice from the config. `ingest` builds its statements `usageIngestSlice` entries at a time, so a batch of tens of thousands never holds
+send fails the clear and leaves the spool. `ingest` builds its statements `usageIngestSlice` entries at a time, so a batch of tens of thousands never holds
 the UI isolate for a frame. Counts of a process the system kills are lost with the Core's memory.
 
 Tables:
