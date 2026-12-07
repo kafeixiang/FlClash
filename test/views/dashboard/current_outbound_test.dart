@@ -19,7 +19,6 @@ import 'package:fl_clash/widgets/widgets.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -623,7 +622,10 @@ void main() {
           child: TestApp(
             child: LiquidGlassScope(
               enabled: glass,
-              child: _card(density: density),
+              child: LiquidGlassHost(
+                enabled: glass,
+                child: _card(density: density),
+              ),
             ),
           ),
         ),
@@ -674,17 +676,39 @@ void main() {
       expect(find.byGlyph(AppGlyphs.wifiOff), findsOneWidget);
     });
 
-    testWidgets('swells under a press and on glass bends within its shape', (
+    testWidgets('on glass stays a solid fill that adds no pane to capture', (
       tester,
     ) async {
       container = containerWith();
       container.read(runTimeProvider.notifier).value = 1;
+      container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
       await pumpCard(tester, glass: true);
       await tester.pumpAndSettle();
-      final glass = tester.widget<LiquidGlass>(
-        find.descendant(of: startButton(), matching: find.byType(LiquidGlass)),
-      );
-      expect(glass.clipper, isNotNull);
+      expect(find.byType(LiquidGlass), findsNothing);
+
+      var frames = 0;
+      var snapshots = 0;
+      var panes = 0;
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(startButton());
+        while (tester.binding.hasScheduledFrame) {
+          LiquidGlassHost.debugLastCapture = null;
+          await tester.pump(const Duration(milliseconds: 16));
+          frames++;
+          final capture = LiquidGlassHost.debugLastCapture;
+          snapshots += capture?.snapshots ?? 0;
+          panes = math.max(panes, capture?.panes.length ?? 0);
+        }
+      }
+      expect(frames, greaterThan(20));
+      expect((snapshots: snapshots, panes: panes), (snapshots: 0, panes: 0));
+    });
+
+    testWidgets('swells under a press', (tester) async {
+      container = containerWith();
+      container.read(runTimeProvider.notifier).value = 1;
+      await pumpCard(tester);
+      await tester.pumpAndSettle();
 
       final press = find.descendant(
         of: startButton(),
@@ -695,7 +719,10 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      expect(tester.renderObject(press).debugLayer, isA<TransformLayer>());
+      final shape = tester.renderObject<RenderBox>(
+        find.descendant(of: press, matching: find.byType(CustomPaint)).first,
+      );
+      expect(ElasticPress.liftOf(shape), greaterThan(0.5));
       await gesture.cancel();
       await tester.pumpAndSettle();
     });

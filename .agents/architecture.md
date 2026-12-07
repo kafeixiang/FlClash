@@ -830,9 +830,9 @@ passes `glass` to the bar's `TonalButtonTheme`,
 which puts a `LiquidGlass` pane behind each button through `ButtonStyle.backgroundBuilder` and one behind a
 `TonalButtonGroup`; the navigation dock's bar and lifted lens become panes as well, and so do a `GooSurface`, which
 holds the bar's search and a docked search,
-the cards of a `PopupMenu`, and an `AlertDialog`. On the dashboard only the start button is a pane: its connected
-buttons keep their fills like connected buttons elsewhere, and each pane would add its area to a capture retaken
-whenever the dashboard redraws, which it does often. Each still swells on its own under `ElasticPress`, and a
+the cards of a `PopupMenu`, and an `AlertDialog`. The dashboard's buttons, the start button among them, keep their
+fills: each pane would add its area to a capture retaken whenever the dashboard redraws, which it does often, and the
+start button's morph alone retook one every frame it moved. Each still swells on its own under `ElasticPress`, and a
 `DashboardConnectedGroup` paints the button pressed last over the neighbours it swells past. A `Switch`, which
 every switch in the app is, is a pane only while held and while its thumb crosses to a value it was not dragged to,
 such as one a tap on the switch or on its row set: the thumb lifts out past the solid track and turns into a clear lens
