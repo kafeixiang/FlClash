@@ -44,6 +44,9 @@ class AppTray implements TrayPort {
     return isWindows ? 'ico' : 'png';
   }
 
+  @override
+  bool get listsGroups => isMacOS;
+
   bool _isTemplate(bool monochrome) => isMacOS && monochrome;
 
   String _trayIconDir(bool monochrome) {
@@ -192,7 +195,7 @@ class AppTray implements TrayPort {
           },
         ),
       const TrayMenuSeparator(),
-      if (isMacOS) ..._buildGroupMenu(trayState: trayState, read: read),
+      if (listsGroups) ..._buildGroupMenu(trayState: trayState, read: read),
       if (trayState.isStart) ...[
         TrayMenuCheckbox(
           label: appLocalizations.tun,
@@ -258,7 +261,7 @@ class AppTray implements TrayPort {
         _buildGroupSubmenu(
           group,
           selectedName: read(selectedProxyNameProvider(group.name)),
-          delays: delays[group.name] ?? const {},
+          delays: delays.of(group.name),
           onSelected: (proxyName) {
             proxiesAction.changeProxy(
               groupName: group.name,

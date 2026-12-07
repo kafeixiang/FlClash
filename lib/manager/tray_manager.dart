@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:collection/collection.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/tray.dart';
 import 'package:fl_clash/common/window.dart';
@@ -42,7 +41,7 @@ class _TrayManagerState extends ConsumerState<TrayManager> {
     });
     if (system.isMacOS) {
       ref.listenManual(trayDelaysProvider, (prev, next) {
-        if (!const DeepCollectionEquality().equals(prev, next)) {
+        if (prev != next) {
           _requestUpdate();
         }
       });

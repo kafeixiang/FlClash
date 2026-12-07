@@ -3,6 +3,7 @@ import 'package:fl_clash/common/app_ports.dart';
 import 'package:fl_clash/common/cidr.dart';
 import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/common/mitm_network.dart';
+import 'package:fl_clash/common/tray.dart';
 import 'package:fl_clash/common/system.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
@@ -846,10 +847,85 @@ void main() {
       ..setDelay(const Delay(name: 'Leaf', url: defaultTestUrl, value: 42))
       ..setDelay(const Delay(name: 'Leaf', url: probeUrl, value: -1));
 
-    expect(container.read(trayDelaysProvider), {
-      'Selector': {'Leaf': 42},
-      'Probe': {'Leaf': -1},
+    final delays = container.read(trayDelaysProvider);
+    expect(delays.of('Selector'), {'Leaf': 42});
+    expect(delays.of('Probe'), {'Leaf': -1});
+  });
+
+  test('tray delays keep one table per test URL', () {
+    final container = ProviderContainer(
+      overrides: [profilesProvider.overrideWith(TestProfiles.new)],
+    );
+    addTearDown(container.dispose);
+    const nodes = [Proxy(name: 'A', type: 'Direct')];
+    container.read(groupsProvider.notifier).value = const [
+      Group(name: 'G1', type: GroupType.Selector, hidden: false, all: nodes),
+      Group(name: 'G2', type: GroupType.Selector, hidden: false, all: nodes),
+    ];
+    container
+        .read(delayDataSourceProvider.notifier)
+        .setDelay(const Delay(name: 'A', url: defaultTestUrl, value: 42));
+
+    final delays = container.read(trayDelaysProvider);
+
+    expect(delays.byUrl, {
+      defaultTestUrl: {'A': 42},
     });
+    expect(delays.of('G1'), {'A': 42});
+  });
+
+  test('a tray without group menus leaves the shown groups uncomputed', () {
+    final container = ProviderContainer(
+      overrides: [profilesProvider.overrideWith(TestProfiles.new)],
+    );
+    addTearDown(container.dispose);
+    addTearDown(() => trayPort = null);
+    container.read(groupsProvider.notifier).value = const [
+      Group(
+        name: 'G',
+        type: GroupType.Selector,
+        hidden: false,
+        all: [Proxy(name: 'A', type: 'Direct')],
+      ),
+    ];
+
+    trayPort = AppTray.forPlatform(isMacOS: false, isWindows: true);
+    final plain = container.listen(trayStateProvider, (_, _) {});
+    expect(plain.read().groups, isEmpty);
+    expect(container.read(currentGroupsStateProvider.exists), isFalse);
+    plain.close();
+
+    trayPort = AppTray.forPlatform(isMacOS: true, isWindows: false);
+    container.invalidate(trayStateProvider);
+    final listed = container.listen(trayStateProvider, (_, _) {});
+    expect(listed.read().groups.map((group) => group.name), ['G']);
+  });
+
+  test('a hidden tray title does not follow the traffic', () {
+    final container = ProviderContainer(
+      overrides: [profilesProvider.overrideWith(TestProfiles.new)],
+    );
+    addTearDown(container.dispose);
+    container
+        .read(appSettingProvider.notifier)
+        .update((state) => state.copyWith(showTrayTitle: false));
+    var titles = 0;
+    container.listen(trayTitleStateProvider, (_, _) => titles++);
+
+    container
+        .read(trafficsProvider.notifier)
+        .addTraffic(const Traffic(up: 1, down: 2));
+    container.read(trayTitleStateProvider);
+    expect(titles, 0);
+
+    container
+        .read(appSettingProvider.notifier)
+        .update((state) => state.copyWith(showTrayTitle: true));
+    container
+        .read(trafficsProvider.notifier)
+        .addTraffic(const Traffic(up: 3, down: 4));
+    container.read(trayTitleStateProvider);
+    expect(titles, 1);
   });
 
   testWidgets('tray delays take a burst of results once per window', (
@@ -868,7 +944,7 @@ void main() {
     final seen = <int>[];
     container.listen(
       trayDelaysProvider,
-      (_, next) => seen.add(next['G']?.length ?? 0),
+      (_, next) => seen.add(next.of('G').length),
     );
 
     for (final node in nodes) {

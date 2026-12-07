@@ -361,9 +361,14 @@ void main() {
       container = ProviderContainer(
         overrides: [
           selectedProxyNameProvider('Proxy').overrideWithValue('A'),
-          trayDelaysProvider.overrideWithValue({
-            'Proxy': {'A': 120, 'B': -1, 'C': -2},
-          }),
+          trayDelaysProvider.overrideWithValue(
+            const TrayDelays(
+              urlOf: {'Proxy': 'https://probe.test'},
+              byUrl: {
+                'https://probe.test': {'A': 120, 'B': -1, 'C': -2},
+              },
+            ),
+          ),
         ],
       );
       const group = Group(

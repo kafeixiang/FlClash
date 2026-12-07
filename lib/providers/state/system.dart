@@ -96,8 +96,7 @@ TrayState trayState(Ref ref) {
       ),
     ),
   );
-  final groups = ref.watch(currentGroupsStateProvider).value;
-  final selectedMap = ref.watch(selectedMapProvider);
+  final listsGroups = trayPort?.listsGroups ?? false;
   final safeMode = ref.watch(safeModeProvider);
   final suspended = ref.watch(suspendProvider);
   final hotKeys = _trayHotKeys(ref);
@@ -110,8 +109,10 @@ TrayState trayState(Ref ref) {
     tunEnable: clashConfig.tunEnable,
     isStart: isStart,
     suspended: isStart && suspended,
-    groups: groups,
-    selectedMap: selectedMap,
+    groups: listsGroups
+        ? ref.watch(currentGroupsStateProvider).value
+        : const [],
+    selectedMap: listsGroups ? ref.watch(selectedMapProvider) : const {},
     showTrayTitle: appSetting.showTrayTitle,
     monochromeTrayIcon: appSetting.monochromeTrayIcon,
     safeMode: safeMode,
@@ -132,7 +133,7 @@ Map<HotAction, HotKeyAction> _trayHotKeys(Ref ref) {
 /// Measured delays of the proxies the tray lists, by group and then proxy
 /// name. Resolved like a proxy card, so a nested group shows its selection.
 @riverpod
-Map<String, Map<String, int>> trayDelays(Ref ref) {
+TrayDelays trayDelays(Ref ref) {
   // Walks every listed proxy and rebuilds the native menu, so the results of a
   // running delay test reach it together.
   Timer? refresh;
@@ -142,7 +143,7 @@ Map<String, Map<String, int>> trayDelays(Ref ref) {
   ref.onDispose(() => refresh?.cancel());
   final delayMap = ref.read(delayDataSourceProvider);
   if (delayMap.isEmpty) {
-    return const {};
+    return const TrayDelays();
   }
   final groups = ref.watch(currentGroupsStateProvider).value;
   final allGroups = ref.watch(groupsProvider);
@@ -150,11 +151,19 @@ Map<String, Map<String, int>> trayDelays(Ref ref) {
   final defaultTestUrl = ref.watch(
     patchClashConfigProvider.select((state) => state.testUrl),
   );
-  final delays = <String, Map<String, int>>{};
+  final urlOf = <String, String>{};
+  final byUrl = <String, Map<String, int>>{};
+  final resolved = <String, Set<String>>{};
   for (final group in groups) {
-    final testUrl = group.testUrl.takeFirstValid([defaultTestUrl]);
-    final groupDelays = <String, int>{};
+    final testUrl = urlOf[group.name] = group.testUrl.takeFirstValid([
+      defaultTestUrl,
+    ]);
+    final names = resolved[testUrl] ??= {};
+    final delays = byUrl[testUrl] ??= {};
     for (final proxy in group.all) {
+      if (!names.add(proxy.name)) {
+        continue;
+      }
       final delay = computeProxyDelayState(
         proxyName: proxy.name,
         testUrl: testUrl,
@@ -163,14 +172,11 @@ Map<String, Map<String, int>> trayDelays(Ref ref) {
         delayMap: delayMap,
       ).delay;
       if (delay != 0) {
-        groupDelays[proxy.name] = delay;
+        delays[proxy.name] = delay;
       }
     }
-    if (groupDelays.isNotEmpty) {
-      delays[group.name] = groupDelays;
-    }
   }
-  return delays;
+  return TrayDelays(urlOf: urlOf, byUrl: byUrl);
 }
 
 @riverpod
@@ -178,10 +184,13 @@ TrayTitleState trayTitleState(Ref ref) {
   final showTrayTitle = ref.watch(
     appSettingProvider.select((state) => state.showTrayTitle),
   );
+  if (!showTrayTitle) {
+    return const TrayTitleState(showTrayTitle: false, traffic: Traffic());
+  }
   final traffic = ref.watch(
     trafficsProvider.select((state) => state.list.safeLast(const Traffic())),
   );
-  return TrayTitleState(showTrayTitle: showTrayTitle, traffic: traffic);
+  return TrayTitleState(showTrayTitle: true, traffic: traffic);
 }
 
 @riverpod

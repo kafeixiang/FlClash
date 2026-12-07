@@ -228,7 +228,7 @@ final class TrayStateProvider
   }
 }
 
-String _$trayStateHash() => r'd4fe17e62e479ff316ab5deb11475b4ea533d0bb';
+String _$trayStateHash() => r'df275186ef901116b733003a71070d7df9d422b6';
 
 /// Measured delays of the proxies the tray lists, by group and then proxy
 /// name. Resolved like a proxy card, so a nested group shows its selection.
@@ -240,13 +240,8 @@ final trayDelaysProvider = TrayDelaysProvider._();
 /// name. Resolved like a proxy card, so a nested group shows its selection.
 
 final class TrayDelaysProvider
-    extends
-        $FunctionalProvider<
-          Map<String, Map<String, int>>,
-          Map<String, Map<String, int>>,
-          Map<String, Map<String, int>>
-        >
-    with $Provider<Map<String, Map<String, int>>> {
+    extends $FunctionalProvider<TrayDelays, TrayDelays, TrayDelays>
+    with $Provider<TrayDelays> {
   /// Measured delays of the proxies the tray lists, by group and then proxy
   /// name. Resolved like a proxy card, so a nested group shows its selection.
   TrayDelaysProvider._()
@@ -265,27 +260,24 @@ final class TrayDelaysProvider
 
   @$internal
   @override
-  $ProviderElement<Map<String, Map<String, int>>> $createElement(
-    $ProviderPointer pointer,
-  ) => $ProviderElement(pointer);
+  $ProviderElement<TrayDelays> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
 
   @override
-  Map<String, Map<String, int>> create(Ref ref) {
+  TrayDelays create(Ref ref) {
     return trayDelays(ref);
   }
 
   /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(Map<String, Map<String, int>> value) {
+  Override overrideWithValue(TrayDelays value) {
     return $ProviderOverride(
       origin: this,
-      providerOverride: $SyncValueProvider<Map<String, Map<String, int>>>(
-        value,
-      ),
+      providerOverride: $SyncValueProvider<TrayDelays>(value),
     );
   }
 }
 
-String _$trayDelaysHash() => r'563dc660abae6ddb27b6713dd3b80599b0722adf';
+String _$trayDelaysHash() => r'6f3c11fdc52410d93d033070fcd32fbf21c2e614';
 
 @ProviderFor(trayTitleState)
 final trayTitleStateProvider = TrayTitleStateProvider._();
@@ -326,7 +318,7 @@ final class TrayTitleStateProvider
   }
 }
 
-String _$trayTitleStateHash() => r'aacf3779c879f7f1144484a80043679020bf8424';
+String _$trayTitleStateHash() => r'e71d9698378dad85d9002abc6142e7fe69fb95c9';
 
 @ProviderFor(getHotKeyAction)
 final getHotKeyActionProvider = GetHotKeyActionFamily._();

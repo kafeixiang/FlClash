@@ -46,6 +46,18 @@ abstract class TrayState with _$TrayState {
 }
 
 @freezed
+abstract class TrayDelays with _$TrayDelays {
+  const factory TrayDelays({
+    @Default({}) Map<String, String> urlOf,
+    @Default({}) Map<String, Map<String, int>> byUrl,
+  }) = _TrayDelays;
+
+  const TrayDelays._();
+
+  Map<String, int> of(String groupName) => byUrl[urlOf[groupName]] ?? const {};
+}
+
+@freezed
 abstract class TrayTitleState with _$TrayTitleState {
   const factory TrayTitleState({
     required Traffic traffic,

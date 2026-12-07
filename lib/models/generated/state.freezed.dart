@@ -868,6 +868,285 @@ as Map<HotAction, HotKeyAction>,
 }
 
 /// @nodoc
+mixin _$TrayDelays {
+
+ Map<String, String> get urlOf; Map<String, Map<String, int>> get byUrl;
+/// Create a copy of TrayDelays
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$TrayDelaysCopyWith<TrayDelays> get copyWith => _$TrayDelaysCopyWithImpl<TrayDelays>(this as TrayDelays, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  final _this = this as TrayDelays;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is TrayDelays&&const DeepCollectionEquality().equals(other.urlOf, _this.urlOf)&&const DeepCollectionEquality().equals(other.byUrl, _this.byUrl));
+}
+
+
+@override
+int get hashCode {
+  final _this = this as TrayDelays;
+  return Object.hash(runtimeType,const DeepCollectionEquality().hash(_this.urlOf),const DeepCollectionEquality().hash(_this.byUrl));
+}
+
+@override
+String toString() {
+  final _this = this as TrayDelays;
+  return 'TrayDelays(urlOf: ${_this.urlOf}, byUrl: ${_this.byUrl})';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $TrayDelaysCopyWith<$Res>  {
+  factory $TrayDelaysCopyWith(TrayDelays value, $Res Function(TrayDelays) _then) = _$TrayDelaysCopyWithImpl;
+@useResult
+$Res call({
+ Map<String, String> urlOf, Map<String, Map<String, int>> byUrl
+});
+
+
+
+
+}
+/// @nodoc
+class _$TrayDelaysCopyWithImpl<$Res>
+    implements $TrayDelaysCopyWith<$Res> {
+  _$TrayDelaysCopyWithImpl(this._self, this._then);
+
+  final TrayDelays _self;
+  final $Res Function(TrayDelays) _then;
+
+/// Create a copy of TrayDelays
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') @override $Res call({Object? urlOf = null,Object? byUrl = null,}) {
+  return _then(TrayDelays(
+urlOf: null == urlOf ? _self.urlOf : urlOf // ignore: cast_nullable_to_non_nullable
+as Map<String, String>,byUrl: null == byUrl ? _self.byUrl : byUrl // ignore: cast_nullable_to_non_nullable
+as Map<String, Map<String, int>>,
+  ));
+}
+
+}
+
+
+/// Adds pattern-matching-related methods to [TrayDelays].
+extension TrayDelaysPatterns on TrayDelays {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>(TResult Function( _TrayDelays value)?  $default,{required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case _TrayDelays() when $default != null:
+return $default(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>(TResult Function( _TrayDelays value)  $default,){
+final _that = this;
+switch (_that) {
+case _TrayDelays():
+return $default(_that);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>(TResult? Function( _TrayDelays value)?  $default,){
+final _that = this;
+switch (_that) {
+case _TrayDelays() when $default != null:
+return $default(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( Map<String, String> urlOf,  Map<String, Map<String, int>> byUrl)?  $default,{required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case _TrayDelays() when $default != null:
+return $default(_that.urlOf,_that.byUrl);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( Map<String, String> urlOf,  Map<String, Map<String, int>> byUrl)  $default,) {final _that = this;
+switch (_that) {
+case _TrayDelays():
+return $default(_that.urlOf,_that.byUrl);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( Map<String, String> urlOf,  Map<String, Map<String, int>> byUrl)?  $default,) {final _that = this;
+switch (_that) {
+case _TrayDelays() when $default != null:
+return $default(_that.urlOf,_that.byUrl);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+
+
+class _TrayDelays extends TrayDelays {
+  const _TrayDelays({ Map<String, String> urlOf = const {},  Map<String, Map<String, int>> byUrl = const {}}): _urlOf = urlOf,_byUrl = byUrl,super._();
+  
+
+ final  Map<String, String> _urlOf;
+@override@JsonKey() Map<String, String> get urlOf {
+  if (_urlOf is EqualUnmodifiableMapView) return _urlOf;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableMapView(_urlOf);
+}
+
+ final  Map<String, Map<String, int>> _byUrl;
+@override@JsonKey() Map<String, Map<String, int>> get byUrl {
+  if (_byUrl is EqualUnmodifiableMapView) return _byUrl;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableMapView(_byUrl);
+}
+
+
+/// Create a copy of TrayDelays
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$TrayDelaysCopyWith<_TrayDelays> get copyWith => __$TrayDelaysCopyWithImpl<_TrayDelays>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _TrayDelays&&const DeepCollectionEquality().equals(other.urlOf, _urlOf)&&const DeepCollectionEquality().equals(other.byUrl, _byUrl));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_urlOf),const DeepCollectionEquality().hash(_byUrl));
+}
+
+@override
+String toString() {
+    return 'TrayDelays(urlOf: $urlOf, byUrl: $byUrl)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$TrayDelaysCopyWith<$Res> implements $TrayDelaysCopyWith<$Res> {
+  factory _$TrayDelaysCopyWith(_TrayDelays value, $Res Function(_TrayDelays) _then) = __$TrayDelaysCopyWithImpl;
+@override @useResult
+$Res call({
+ Map<String, String> urlOf, Map<String, Map<String, int>> byUrl
+});
+
+
+
+
+}
+/// @nodoc
+class __$TrayDelaysCopyWithImpl<$Res>
+    implements _$TrayDelaysCopyWith<$Res> {
+  __$TrayDelaysCopyWithImpl(this._self, this._then);
+
+  final _TrayDelays _self;
+  final $Res Function(_TrayDelays) _then;
+
+/// Create a copy of TrayDelays
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? urlOf = null,Object? byUrl = null,}) {
+  return _then(_TrayDelays(
+urlOf: null == urlOf ? _self._urlOf : urlOf // ignore: cast_nullable_to_non_nullable
+as Map<String, String>,byUrl: null == byUrl ? _self._byUrl : byUrl // ignore: cast_nullable_to_non_nullable
+as Map<String, Map<String, int>>,
+  ));
+}
+
+
+}
+
+/// @nodoc
 mixin _$TrayTitleState {
 
  Traffic get traffic; bool get showTrayTitle;
