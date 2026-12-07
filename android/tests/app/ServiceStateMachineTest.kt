@@ -309,6 +309,7 @@ private class FakeHost(
     val logs = mutableListOf<String>()
     val notificationParams = mutableListOf<NotificationParams>()
     val mitm = mutableListOf<Boolean>()
+    val usage = mutableListOf<Boolean>()
     var setupCalls = 0
     val stoppedNotifications: Int
         get() = stopFailures.size
@@ -360,6 +361,10 @@ private class FakeHost(
 
     override fun updateMitm(enabled: Boolean) {
         mitm += enabled
+    }
+
+    override fun updateUsage(enabled: Boolean) {
+        usage += enabled
     }
 
     override fun loadSharedState(): SharedState = storedSharedState
@@ -483,6 +488,28 @@ class ServiceStateMachineTest {
         machine.sync(configuredState())
 
         assertEquals(listOf(true, false), host.mitm)
+    }
+
+    @Test
+    fun `each statistics switch a sync carries reaches the collector in the order it was accepted`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = host.machine
+
+        machine.sync(configuredState().copy(trafficStatistics = true))
+        machine.sync(configuredState().copy(trafficStatistics = false))
+        machine.sync(configuredState().copy(trafficStatistics = true))
+
+        assertEquals(listOf(true, false, true), host.usage)
+    }
+
+    @Test
+    fun `a start from the stored preferences hands the collector their statistics switch`() = runTest {
+        val host = FakeHost(backgroundScope)
+        host.storedSharedState = configuredState().copy(trafficStatistics = true)
+
+        host.machine.handleStartAction()
+
+        assertEquals(listOf(true), host.usage)
     }
 
     @Test

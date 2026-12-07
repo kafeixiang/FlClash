@@ -8,54 +8,45 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import java.io.File
 
-/** Reads the published run state and switch to drive [spool]; the service lifecycle stays with [ServiceState]. */
+/** Drives [spool] from the published run state and the switch [ServiceState] hands to [accept]. */
 internal class UsageCollector(
     private val spool: UsageSpool,
     private val runState: StateFlow<RunState>,
-    private val enabled: StateFlow<Boolean>,
+    private val scope: CoroutineScope,
     private val log: (String) -> Unit,
 ) {
-    fun start(scope: CoroutineScope) {
+    fun start() {
         scope.launch {
             var ran = false
             runState.map { it == RunState.STARTED }.distinctUntilChanged().collectLatest { running ->
                 if (running) {
                     ran = true
                     while (true) {
-                        step()
+                        step(UsageSpool::collect)
                         delay(PERIOD_MILLIS)
                     }
                 } else if (ran) {
-                    step(ending = true)
+                    step(UsageSpool::endRun)
                 }
             }
         }
-        scope.launch {
-            enabled.drop(1).collect { step() }
-        }
     }
 
-    private fun step(ending: Boolean = false) {
-        runCatching { spool.collect(ending) }.onFailure { log("Unable to collect usage: $it") }
+    fun accept(enabled: Boolean) {
+        if (spool.accept(enabled)) scope.launch { step(UsageSpool::collect) }
+    }
+
+    private fun step(work: UsageSpool.() -> Unit) {
+        runCatching { spool.work() }.onFailure { log("Unable to collect usage: $it") }
     }
 
     companion object {
         private const val PERIOD_MILLIS = 60_000L
-
-        fun launch() {
-            UsageCollector(
-                spool = spool,
-                runState = ServiceState.runState,
-                enabled = ServiceState.machine.trafficStatistics,
-                log = GlobalState::log,
-            ).start(GlobalState + Dispatchers.IO)
-        }
 
         val spool: UsageSpool by lazy {
             UsageSpool(
@@ -67,8 +58,15 @@ internal class UsageCollector(
 
                     override fun stop() = Core.stopUsage()
                 },
-                enabled = { ServiceState.machine.trafficStatistics.value },
             )
         }
+
+        private val collector by lazy {
+            UsageCollector(spool, ServiceState.runState, GlobalState + Dispatchers.IO, GlobalState::log)
+        }
+
+        fun launch() = collector.start()
+
+        fun accept(enabled: Boolean) = collector.accept(enabled)
     }
 }

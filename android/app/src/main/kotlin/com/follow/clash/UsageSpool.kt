@@ -2,6 +2,7 @@ package com.follow.clash
 
 import com.google.gson.JsonParser
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal interface UsageSource {
     fun take(): String
@@ -14,24 +15,31 @@ internal interface UsageSource {
 internal data class SpooledUsage(val file: String, val batch: String)
 
 // The only taker on Android: a step holds [lock] from take to ack, so a reader never sees half of one.
-internal class UsageSpool(
-    private val dir: File,
-    private val source: UsageSource,
-    private val enabled: () -> Boolean,
-) {
+internal class UsageSpool(private val dir: File, private val source: UsageSource) {
     private val lock = Any()
     private var recording = false
 
-    fun collect(ending: Boolean = false) = synchronized(lock) {
-        if (enabled()) {
-            repeat(if (ending) ENDING_STEPS else 1) { keepOne() }
-        } else if (recording) {
-            try {
-                repeat(ENDING_STEPS) { keepOne() }
-            } finally {
-                stop()
-            }
-        }
+    @Volatile
+    private var enabled = false
+
+    private val closeOwed = AtomicBoolean(false)
+
+    // Called under the service's shared-state lock in the order it accepted each switch, so no I/O here.
+    fun accept(on: Boolean): Boolean {
+        if (on == enabled) return false
+        if (!on) closeOwed.set(true)
+        enabled = on
+        return true
+    }
+
+    fun collect() = synchronized(lock) {
+        close()
+        if (enabled) keepIfRoom()
+    }
+
+    fun endRun() = synchronized(lock) {
+        close()
+        if (enabled) repeat(LAST_TAKES) { keepLast() }
     }
 
     fun head(): SpooledUsage? = synchronized(lock) {
@@ -49,16 +57,38 @@ internal class UsageSpool(
         check(dir.deleteRecursively()) { "Unable to clear $dir" }
     }
 
+    private fun close() {
+        if (!(closeOwed.getAndSet(false) || !enabled) || !recording) return
+        try {
+            repeat(LAST_TAKES) { keepLast() }
+        } finally {
+            stop()
+        }
+    }
+
     private fun stop() {
         source.stop()
         recording = false
     }
 
-    private fun keepOne() {
+    private fun keepIfRoom() {
+        val (id, batch) = take() ?: return
+        if (files().size < LIMIT) keep(id, batch)
+    }
+
+    private fun keepLast() {
+        val (id, batch) = take() ?: return
+        keep(id, batch)
+    }
+
+    private fun take(): Pair<Long, String>? {
         recording = true
         val batch = source.take()
         val id = JsonParser.parseString(batch).asJsonObject.get("id").asLong
-        if (id == 0L || files().size >= LIMIT) return
+        return if (id == 0L) null else id to batch
+    }
+
+    private fun keep(id: Long, batch: String) {
         write(File(dir, "$id.json"), batch)
         source.ack(id)
     }
@@ -78,7 +108,7 @@ internal class UsageSpool(
 
     private companion object {
         const val LIMIT = 2000
-        const val ENDING_STEPS = 2
+        const val LAST_TAKES = 2
         const val TEMPORARY = "kept.tmp"
         val NAME = Regex("""[0-9]{1,18}\.json""")
     }

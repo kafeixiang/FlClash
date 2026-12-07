@@ -1622,11 +1622,14 @@ after it. Backups of the system leave `usage.sqlite` and its files out (`res/xml
 `data_extraction_rules.xml`), and the Android spool lives in `noBackupFilesDir`.
 
 On Android the Core outlives the engine, and the service alone takes from it. `UsageSpool` (`android/app`), driven by
-`UsageCollector` from the published run state and switch and never an owner of service intent, takes a batch when a
-run is first seen and every minute after, two as the run ends (the first may only answer a batch left over), and, once
-the switch is off, the last two of a recording still open and then `usage.stop`. Each take, the write of
-`<batch id>.json` and its ack are one step under one lock; with 2000 files in the spool a step writes and acks no new
-one: the batch stays with the Core, which keeps counting and merging. `UsageAction` never takes there: a collection
+`UsageCollector` from the published run state and never an owner of service intent, takes a batch when a run is
+first seen and every minute after, two as the run ends (the first may only answer a batch left over), and, once the
+switch is off, the last two of a recording still open and then `usage.stop`. `ServiceStateMachine` hands each switch it
+publishes to `UsageSpool.accept` under its shared-state lock, without I/O; an off stays owed until a step pays it, so an
+off and on that land while a step runs still stop the Core once. Each take, the write of `<batch id>.json` and its ack
+are one step under one lock; with 2000 files in the spool a periodic step writes and acks no new one: the batch stays
+with the Core, which keeps counting and merging. The last two of a run or of a recording the switch closed are kept
+past that limit, since a stop or the end of the process may follow them. `UsageAction` never takes there: a collection
 asks the service for a step (`collectUsage`, answered once the step is done), then stores the kept files oldest first,
 dropping each once stored; the last collection before an exit or a restart only stores, since an exit leaves the Core
 running and the run's end has the service take. The database tells a batch from the last stored one only, which is
@@ -1634,8 +1637,8 @@ enough with one taker: ids reach it in order, and a file stored but not dropped 
 that side deletes. Clearing app data
 stops the Core's recording, then clears the spool, after `UsageAction.close` has waited for the step in flight; a Core
 that did not start holds nothing to stop (the JNI open answers 0 for that alone), while a session that failed to open, greet or
-send fails the clear and leaves the spool. The service
-learns the switch from `SharedState.trafficStatistics`; a snapshot written before that field existed takes the user's choice from the config. `ingest` builds its statements `usageIngestSlice` entries at a time, so a batch of tens of thousands never holds
+send fails the clear and leaves the spool. The switch
+comes from `SharedState.trafficStatistics`; a snapshot written before that field existed takes the user's choice from the config. `ingest` builds its statements `usageIngestSlice` entries at a time, so a batch of tens of thousands never holds
 the UI isolate for a frame. Counts of a process the system kills are lost with the Core's memory.
 
 Tables:
