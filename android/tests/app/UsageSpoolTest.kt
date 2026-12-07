@@ -439,6 +439,46 @@ class UsageSpoolTest {
         flipBehindAFailingHead(1001)
 
     @Test
+    fun `a switch accepted once the Core answers again succeeds though the ones before it failed`() {
+        val source = FakeSource()
+        val spool = spool(source)
+        spool.collect()
+        var failing = true
+        source.onStop = { if (failing) throw CoreCallException("unavailable", "the core did not answer") }
+        spool.accept(false)
+        runCatching { spool.applySwitches() }
+        spool.accept(true)
+        runCatching { spool.applySwitches() }
+        failing = false
+
+        val off = spool.accept(false)
+        spool.applySwitches()
+
+        assertTrue(off.isCompleted)
+        assertFalse(off.isCancelled)
+        assertFalse(source.recording)
+    }
+
+    @Test
+    fun `a switch repeating one that failed is answered by its own step`() {
+        val source = FakeSource()
+        val spool = UsageSpool(dir, source)
+        source.onTake = {
+            source.onTake = {}
+            throw CoreCallException("unavailable", "the core did not answer")
+        }
+        spool.accept(true)
+        runCatching { spool.applySwitches() }
+
+        val on = spool.accept(true)
+        spool.applySwitches()
+
+        assertTrue(on.isCompleted)
+        assertFalse(on.isCancelled)
+        assertTrue(source.recording)
+    }
+
+    @Test
     fun `the oldest comes first and a batch number is ordered as a number`() {
         val source = FakeSource(9, 10, 100)
         val spool = spool(source)

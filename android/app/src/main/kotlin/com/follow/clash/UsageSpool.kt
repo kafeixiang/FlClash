@@ -26,15 +26,17 @@ internal class UsageSpool(private val dir: File, private val source: UsageSource
     private var enabled = false
 
     // Called on the main thread in the order the switch commands arrive, so no I/O here.
-    // A switch still queued with its answer given has failed with the head, so one undoing it
-    // takes it back instead of queueing behind it, and a head that keeps failing holds one more.
+    // A switch still queued with its answer given has failed with the head: a new one replaces it
+    // behind a head that may be running, so no failure is handed out twice and the queue holds two.
     fun accept(on: Boolean): Deferred<Unit> = synchronized(switches) {
         val last = switches.lastOrNull()
         when {
-            last != null && last.on == on -> last.done
+            last != null && last.on == on && !last.done.isCompleted -> last.done
             last == null && on == enabled -> CompletableDeferred(Unit)
-            switches.size > 1 && last?.done?.isCompleted == true -> switches.run { removeLast(); first().done }
-            else -> Switch(on).also(switches::addLast).done
+            else -> {
+                if (switches.size > 1 && last?.done?.isCompleted == true) switches.removeLast()
+                Switch(on).also(switches::addLast).done
+            }
         }
     }
 
