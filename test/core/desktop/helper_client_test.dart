@@ -418,6 +418,23 @@ void main() {
     expect(await client.readiness(), HelperReadiness.ready);
   });
 
+  test('ping reads the first of repeated protocol version headers', () async {
+    final client = _client(
+      _ResponseAdapter(
+        (_) => ResponseBody.fromString(
+          r'C:\Helper.exe',
+          HttpStatus.ok,
+          headers: {
+            helperProtocolVersionHeader: [helperProtocolVersion, '5'],
+            Headers.contentTypeHeader: ['text/plain'],
+          },
+        ),
+      ),
+    );
+
+    expect(await client.readiness(), HelperReadiness.ready);
+  });
+
   test('connection refusal reports a not-ready Helper', () async {
     final client = _client(
       _ResponseAdapter(

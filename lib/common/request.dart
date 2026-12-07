@@ -218,7 +218,7 @@ class Request {
         validateStatus: (status) => status != null && status < 400,
       ),
     );
-    final location = response.headers.value(HttpHeaders.locationHeader);
+    final location = response.headers.firstValue(HttpHeaders.locationHeader);
     final segments = Uri.tryParse(location ?? '')?.pathSegments ?? const [];
     final tagIndex = segments.indexOf('tag') + 1;
     if (tagIndex == 0 || tagIndex >= segments.length) {

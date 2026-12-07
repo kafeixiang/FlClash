@@ -127,13 +127,16 @@ void main() {
     },
   );
 
-  DAVTransport partialTransport(String contentRange) {
+  DAVTransport partialTransport(
+    String contentRange, [
+    List<String> repeated = const [],
+  ]) {
     final adapter = _ScriptedAdapter(
       (options) => ResponseBody.fromBytes(
         [1, 2, 3, 4],
         206,
         headers: {
-          'content-range': [contentRange],
+          'content-range': [contentRange, ...repeated],
         },
       ),
     );
@@ -155,6 +158,45 @@ void main() {
     final bytes = await partialTransport('Bytes 0-3/4').get('backup.zip');
 
     expect(bytes, [1, 2, 3, 4]);
+  });
+
+  test('a repeated Content-Range is read from its first line', () async {
+    final bytes = await partialTransport('bytes 0-3/4', [
+      'bytes 0-1/4',
+    ]).get('backup.zip');
+
+    expect(bytes, [1, 2, 3, 4]);
+  });
+
+  test('a redirect with a repeated Location follows the first', () async {
+    var call = 0;
+    final adapter = _ScriptedAdapter((options) {
+      call++;
+      if (call == 1) {
+        return ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            'location': [
+              'http://origin.example/first',
+              'http://origin.example/second',
+            ],
+          },
+        );
+      }
+      return ResponseBody.fromString('', 204);
+    });
+    final transport = DAVTransport(
+      uri: 'http://origin.example/base',
+      user: 'user',
+      password: 'pass',
+      dio: _dioWith(adapter),
+    );
+
+    await transport.options('probe');
+
+    expect(adapter.requests, hasLength(2));
+    expect(adapter.requests[1].uri.path, '/first');
   });
 
   test('a 206 that covers only part of the object fails', () async {

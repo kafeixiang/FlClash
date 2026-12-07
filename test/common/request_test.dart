@@ -203,6 +203,24 @@ void main() {
       },
     );
 
+    test('reads the tag from the first of repeated Location headers', () async {
+      final request = requestAnswering({
+        'api.github.com': () => ResponseBody.fromString('{}', 403),
+        'github.com': () => ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            HttpHeaders.locationHeader: [
+              'https://github.com/owner/repo/releases/tag/v1.2.4',
+              'https://github.com/owner/repo/releases/tag/v1.2.5',
+            ],
+          },
+        ),
+      });
+
+      expect(await request.latestRelease(), {'tag_name': 'v1.2.4'});
+    });
+
     test('fails instead of answering when neither endpoint does', () async {
       final request = requestAnswering({
         'api.github.com': () => ResponseBody.fromString('{}', 403),
