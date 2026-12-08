@@ -365,13 +365,13 @@ class _BloomPainter extends CustomPainter {
     required this.ring,
   });
 
-  static const haloSize = 1.12;
+  static const haloSize = 1.16;
   static const _discSize = 0.54;
 
   // Closed, every layer hides behind the circle, itself a little under the
   // cookie it opens into.
   static const _closedSize = 0.92;
-  static const _haloClosedSize = 0.8;
+  static const _haloClosedSize = 0.78;
   static const _halfLobe = math.pi / 9;
 
   static const _discShadow = Color(0x29000000);
