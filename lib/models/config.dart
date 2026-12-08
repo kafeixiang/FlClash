@@ -585,6 +585,21 @@ abstract class Tailscale with _$Tailscale {
 const tailscaleOutbound = 'TAILSCALE';
 
 extension TailscaleExt on Tailscale {
+  Future<Tailscale> withDefaultHostname(
+    Future<List<String>> Function()? deviceNames,
+  ) async {
+    if (!enable || hostname.isNotEmpty || deviceNames == null) {
+      return this;
+    }
+    final labels = (await deviceNames()).map(_dnsLabel);
+    return copyWith(
+      hostname: labels.firstWhere(
+        (label) => label.isNotEmpty,
+        orElse: () => '',
+      ),
+    );
+  }
+
   Map<String, Object> coreJson() => {
     'enable': true,
     'accept-routes': acceptRoutes,
@@ -596,6 +611,13 @@ extension TailscaleExt on Tailscale {
     if (exitNode.isNotEmpty) 'exit-node': exitNode,
   };
 }
+
+// `SanitizeLabel` of tailscale's util/dnsname/dnsname.go.
+String _dnsLabel(String name) => String.fromCharCodes(name.codeUnits.take(63))
+    .replaceAll(RegExp(r'^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$'), '')
+    .replaceAll(RegExp('[ .@_]'), '-')
+    .replaceAll(RegExp('[^a-zA-Z0-9-]'), '')
+    .toLowerCase();
 
 @freezed
 abstract class Config with _$Config {

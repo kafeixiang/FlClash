@@ -10,6 +10,7 @@ import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import androidx.core.view.OnApplyWindowInsetsListener
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -152,6 +153,16 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
             "getDeviceInfo" -> result.success(
                 mapOf("sdkInt" to Build.VERSION.SDK_INT, "isTelevision" to isTelevision),
             )
+
+            "getDeviceNames" -> reply(result) {
+                listOfNotNull(
+                    Settings.Global.getString(
+                        GlobalState.application.contentResolver,
+                        Settings.Global.DEVICE_NAME,
+                    ),
+                    Build.MODEL,
+                )
+            }
 
             "moveTaskToBack" -> {
                 activity?.moveTaskToBack(true)

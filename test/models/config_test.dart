@@ -706,6 +706,48 @@ void main() {
     });
   });
 
+  group('Tailscale default hostname', () {
+    const enabled = Tailscale(enable: true);
+
+    Future<Object?> sentFor(
+      List<String> names, [
+      Tailscale base = enabled,
+    ]) async {
+      final tailscale = await base.withDefaultHostname(() async => names);
+      return tailscale.coreJson()['hostname'];
+    }
+
+    test('sanitizes the device name as tailscale does', () async {
+      expect(
+        await sentFor(["John's Mi_11.Pro", 'M2011K2C']),
+        'johns-mi-11-pro',
+      );
+      expect(await sentFor(['(Pixel 8) ']), 'pixel-8');
+      expect(await sentFor(['我的 Xiaomi 11']), 'xiaomi-11');
+      expect(await sentFor(['${'a' * 62} b']), 'a' * 62);
+      expect(await sentFor(['b' * 80]), 'b' * 63);
+    });
+
+    test('takes the model when the device name leaves nothing', () async {
+      expect(await sentFor(['我的手机', 'M2011K2C']), 'm2011k2c');
+      expect(await sentFor(['', 'Pixel 8']), 'pixel-8');
+      expect(await sentFor(['手机', '']), isNull);
+      expect(await sentFor([]), isNull);
+    });
+
+    test('keeps the name the user entered', () async {
+      const named = Tailscale(enable: true, hostname: 'My_Laptop');
+      expect(await sentFor(['Pixel 8'], named), 'My_Laptop');
+    });
+
+    test('asks for no name while off or without a source', () async {
+      Future<List<String>> unexpected() => throw StateError('asked');
+      const off = Tailscale();
+      expect(await off.withDefaultHostname(unexpected), off);
+      expect(await enabled.withDefaultHostname(null), enabled);
+    });
+  });
+
   group('PatchClashConfig JSON round-trip', () {
     test('defaults match Clash patch defaults', () {
       const config = PatchClashConfig();

@@ -145,6 +145,18 @@ void main() {
     expect(iconCallCount, 2);
   });
 
+  test('reads the device name candidates from Android', () async {
+    String? method;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          method = call.method;
+          return <Object?>['My phone', 'Pixel 8'];
+        });
+
+    expect(await App().getDeviceNames(), ['My phone', 'Pixel 8']);
+    expect(method, 'getDeviceNames');
+  });
+
   test('reads the last process exit info from Android', () async {
     MethodCall? receivedCall;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

@@ -79,6 +79,12 @@ class App extends AppIconSource {
     );
   }
 
+  /// The name the user gave the device, when there is one, then its model.
+  Future<List<String>> getDeviceNames() async {
+    return await methodChannel.invokeListMethod<String>('getDeviceNames') ??
+        const [];
+  }
+
   Future<bool?> moveTaskToBack() async {
     return methodChannel.invokeMethod<bool>('moveTaskToBack');
   }
