@@ -337,7 +337,7 @@ through its push. Check a UI change against these before moving anything to an i
   `ImageFilter.blur` layer; `Opacity` over a subtree, a translucent glyph, and an `SvgPicture` with a `colorFilter` each
   cost a layer. A page that scales as a whole is drawn from a `SnapshotWidget` while it scales,
   since Impeller rasterizes text again at every step of a scale. A page coming back into view from under a sheet or a
-  zoom is the exception: it takes touches again, so it is drawn live.
+  zoom keeps that snapshot until a touch reaches it, and is drawn live from there so the touch shows.
 - Keep transitions clear. Page Arrival in `.agents/architecture.md` is binding: a push never waits for a load, as a
   page waiting on its data slides in with a spinner and mounts its content once the route settles
   (`NullStatusSwitcher`), a feed holds its refreshes while its route moves, and the editor mounts once its route
