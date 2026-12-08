@@ -686,7 +686,7 @@ void main() {
     expect(tester.getSize(find.text('Tile')), page);
   });
 
-  testWidgets('snapshots the page below only while the zoom moves', (
+  testWidgets('snapshots the page below only while the zoom covers it', (
     tester,
   ) async {
     await tester.pumpWidget(homeApp());
@@ -698,17 +698,64 @@ void main() {
     await tester.pump(const Duration(milliseconds: 60));
     expect(snapshots(tester, 'Below'), isTrue);
 
-    // Open, the page below may change, so a pop takes a new snapshot.
     await tester.pumpAndSettle();
     expect(snapshots(tester, 'Below'), isFalse);
 
     Navigator.of(tester.element(find.text('Page'))).pop();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(snapshots(tester, 'Below'), isTrue);
+    expect(snapshots(tester, 'Below'), isFalse);
 
     await tester.pumpAndSettle();
     expect(snapshots(tester, 'Below'), isFalse);
+  });
+
+  testWidgets('the page below takes a scroll while the zoom leaves it', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      HostApp(
+        onGenerateRoute: (settings) => HomeRoute<void>(
+          settings: settings,
+          builder: (_) => HostScaffold(
+            body: ListView(
+              children: [
+                SizedBox(
+                  height: 60,
+                  child: OpenContainer<void>(
+                    transition: OpenContainerTransition.zoom,
+                    closedBuilder: (_, open) {
+                      return TextButton(
+                        onPressed: open,
+                        child: const Text('Tile'),
+                      );
+                    },
+                    openBuilder: (_, _) => const Text('Page'),
+                  ),
+                ),
+                const Text('Row'),
+                for (var row = 0; row < 40; row++) const SizedBox(height: 48),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final below = tester.state<ScrollableState>(find.byType(Scrollable));
+    await tester.tap(find.text('Tile'));
+    await tester.pumpAndSettle();
+
+    Navigator.of(tester.element(find.text('Page'))).pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.dragFrom(const Offset(400, 400), const Offset(0, -60));
+    await tester.pump();
+    expect(find.text('Page'), findsOneWidget);
+    expect(below.position.pixels, greaterThan(0));
+    expect(snapshots(tester, 'Row'), isFalse);
+
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 
   const tileColor = Color(0xFFFF0000);
@@ -869,7 +916,7 @@ void main() {
     await gesture.moveBy(const Offset(40, 0));
     await tester.pump();
     final before = tester.getRect(find.text('Page'));
-    expect(find.text('Below'), findsOneWidget);
+    expect(snapshots(tester, 'Below'), isFalse);
     await gesture.moveBy(const Offset(80, 0));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
