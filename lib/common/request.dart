@@ -347,8 +347,6 @@ Iterable<String> releaseTagsOfFeed(String feed) sync* {
   }
 }
 
-@visibleForTesting
-const maxUnlabeledDecompressedBytes = 64 * 1024 * 1024;
 const maxSubscriptionDownloadBytes = 128 * 1024 * 1024;
 
 final class _DecompressionOverflow implements Exception {
@@ -386,7 +384,7 @@ Uint8List decompressUnlabeled(Uint8List bytes) {
   if (codec == null) {
     return bytes;
   }
-  final sink = _BoundedBytesSink(maxUnlabeledDecompressedBytes);
+  final sink = _BoundedBytesSink(maxSubscriptionDownloadBytes);
   try {
     codec.decoder.startChunkedConversion(sink)
       ..add(bytes)

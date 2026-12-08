@@ -623,11 +623,22 @@ void main() {
       expect(decompressUnlabeled(body), same(body));
     });
 
-    test('rejects a payload that inflates past the limit', () {
-      final compressed = Uint8List.fromList(
-        gzip.encode(Uint8List(maxUnlabeledDecompressedBytes + 1)),
+    Uint8List compressedZeros(int length) =>
+        Uint8List.fromList(gzip.encode(Uint8List(length)));
+
+    test('inflates a payload as large as a download may be', () {
+      final body = compressedZeros(maxSubscriptionDownloadBytes);
+
+      expect(
+        decompressUnlabeled(body),
+        hasLength(maxSubscriptionDownloadBytes),
       );
-      expect(() => decompressUnlabeled(compressed), throwsFormatException);
+    });
+
+    test('rejects a payload that inflates past the limit', () {
+      final body = compressedZeros(maxSubscriptionDownloadBytes + 1);
+
+      expect(() => decompressUnlabeled(body), throwsFormatException);
     });
   });
 
