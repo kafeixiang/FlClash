@@ -256,8 +256,6 @@ final class RpcCoreApi implements CoreApi {
           'proxy.watch',
           decodeSnapshot: (r) => ProxyGroupsDto.fromJson(_object(r)),
           decodeEvent: ProxyDelta.fromJson,
-          // A change too large for one message is dropped and not sent again.
-          resyncOnDrop: true,
         )
         .expand(
           (frame) => [

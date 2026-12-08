@@ -303,7 +303,6 @@ final class CoreClient {
     bool Function(E event)? isLast,
     int? maxBatchMs,
     int? maxBatchBytes,
-    bool resyncOnDrop = false,
   }) {
     final watch = _Watch<S, E>(
       this,
@@ -317,7 +316,6 @@ final class CoreClient {
       decodeSnapshot,
       decodeEvent,
       isLast,
-      resyncOnDrop,
     );
     return watch.stream;
   }

@@ -506,7 +506,7 @@ Streams (`traffic`, `connection`, `log`, `dns`, `route`, `events`, `proxy`) repl
 `CoreManager` opens them when the Core is connected, `ConnectionBook` folds `connection.watch` into the open set and
 `ProxyBook` folds `proxy.watch` into the proxy listing. The groups shown are built from that listing alone, so after an
 apply they follow it by the Core's 250 ms of batching. A Core with no config lists nothing, which leaves the groups
-already shown, and a `proxy.watch` that reports a dropped change subscribes again.
+already shown.
 Keep arguments, results and event data as structured JSON values rather than pre-encoded JSON strings; plain domain
 strings, such as country codes or provider contents, remain strings.
 

@@ -16,7 +16,6 @@ class CoreAction extends _$CoreAction {
     if (!isInit) {
       await _core.init(version);
     } else {
-      await ref.read(proxiesActionProvider.notifier).updateGroups();
       await ref.read(providersProvider.notifier).syncProviders();
     }
   }

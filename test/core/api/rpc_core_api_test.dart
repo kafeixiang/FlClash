@@ -1,4 +1,3 @@
-import 'package:fl_clash/core/api/core_api.dart';
 import 'package:fl_clash/core/api/core_client.dart';
 import 'package:fl_clash/core/api/model_api.dart';
 import 'package:fl_clash/core/api/rpc_core_api.dart';
@@ -256,47 +255,6 @@ void main() {
     expect(
       channel.lastCall('traffic.watch')['params'],
       containsPair('changesOnly', true),
-    );
-    await subscription.cancel();
-  });
-
-  test('subscribes to the proxies again when one change was dropped', () async {
-    channel.sentListener = (message) {
-      switch (message['method']) {
-        case 'core.hello':
-          channel.answerHello();
-        case 'proxy.watch':
-          final opened = channel.calls('proxy.watch').length;
-          channel.answer(message['id'], {
-            'sub': opened,
-            'snapshot': {
-              'order': ['G$opened'],
-              'groups': <Object?>[],
-              'nodes': <Object?>[],
-              'removed': <Object?>[],
-            },
-          });
-      }
-    };
-    final updates = <ProxyUpdate>[];
-    final subscription = api.watchProxies().listen(updates.add);
-    while (updates.isEmpty) {
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-    }
-    final first = channel.lastCall('proxy.watch')['id'];
-
-    channel.event(1, [], extra: {'dropped': 1});
-    while (updates.length < 2) {
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-    }
-
-    expect(channel.lastCall(r'$/cancel')['params'], {'id': first});
-    expect(
-      [for (final update in updates) (update as ProxiesReset).groups.order],
-      [
-        ['G1'],
-        ['G2'],
-      ],
     );
     await subscription.cancel();
   });
