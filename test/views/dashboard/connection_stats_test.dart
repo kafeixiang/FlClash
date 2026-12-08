@@ -281,7 +281,7 @@ void main() {
     await pumpCard(tester);
 
     expect(
-      await rebuildsWhileCovered<ConnectionStatsCard>(
+      await rebuildsWhileCovered<PressSurface>(
         tester,
         find.byType(ConnectionStatsCard),
       ),

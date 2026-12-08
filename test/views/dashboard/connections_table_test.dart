@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/prism_list.dart';
+import 'package:prism_ui/table_layout.dart';
 
 import '../../helpers/route_cover.dart';
 import '../../helpers/test_app.dart';
@@ -279,9 +280,11 @@ void main() {
     await pumpRequestsTable(tester);
 
     expect(
-      await rebuildsWhileCovered<ConnectionsTableCard>(
+      await rebuildsWhileCovered<TableCells>(
         tester,
         find.byType(ConnectionsTableCard),
+        where: (cells) =>
+            cells.findAncestorWidgetOfExactType<PrismListView>() != null,
       ),
       0,
     );

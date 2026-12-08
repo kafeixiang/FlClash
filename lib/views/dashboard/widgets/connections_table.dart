@@ -540,26 +540,36 @@ class _TableState<T> extends ConsumerState<_Table<T>>
           padding: const EdgeInsets.only(top: 2),
           itemExtent: rowHeight,
           itemCount: items.length,
-          itemBuilder: (context, index) {
-            final item = items[index];
-            final cells = DefaultTextStyle.merge(
-              style: AppTextStyle.footnote.of(context),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              child: TableCells(
-                columns: layouts,
-                widths: widths,
-                height: rowHeight,
-                inset: _cellInset,
-                cells: [
-                  for (final column in columns) column.cell(context, item),
-                ],
-              ),
-            );
-            return index.isOdd
-                ? DecoratedBox(decoration: fill, child: cells)
-                : cells;
-          },
+          itemBuilder: (_, index) => MemoBuilder(
+            inputs: [
+              widget.items,
+              _sort,
+              index,
+              rowHeight,
+              constraints.maxWidth,
+              ...widths,
+            ],
+            builder: (context) {
+              final item = items[index];
+              final cells = DefaultTextStyle.merge(
+                style: AppTextStyle.footnote.of(context),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                child: TableCells(
+                  columns: layouts,
+                  widths: widths,
+                  height: rowHeight,
+                  inset: _cellInset,
+                  cells: [
+                    for (final column in columns) column.cell(context, item),
+                  ],
+                ),
+              );
+              return index.isOdd
+                  ? DecoratedBox(decoration: fill, child: cells)
+                  : cells;
+            },
+          ),
         );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
