@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/features.dart';
 import 'package:fl_clash/models/models.dart';
@@ -115,33 +114,26 @@ mixin ConnectionsPolling<T extends ConsumerStatefulWidget>
       }
       return;
     }
-    try {
-      if (pollsConnections) {
-        pollConnections(ref);
-        final log = ref.read(requestsProvider);
-        connectionCount.value = ref.read(connectionBookProvider).count;
-        final next = [
-          for (final trackerInfo in log.list.reversed)
-            if (trackerInfo.isActive) trackerInfo,
-        ];
-        final tcp = next
-            .where((item) => item.metadata.network.toLowerCase() == 'tcp')
-            .length;
-        updateWhenRouteSettled(
-          () => setState(() {
-            connections = next;
-            tcpCount = tcp;
-            udpCount = next.length - tcp;
-          }),
-        );
-      } else {
-        connectionCount.value = ref.read(connectionBookProvider).count;
-      }
-    } catch (error) {
-      commonPrint.log(
-        'dashboard connections error: $error',
-        logLevel: coreFailureLogLevel(error),
+    if (pollsConnections) {
+      pollConnections(ref);
+      final log = ref.read(requestsProvider);
+      connectionCount.value = ref.read(connectionBookProvider).count;
+      final next = [
+        for (final trackerInfo in log.list.reversed)
+          if (trackerInfo.isActive) trackerInfo,
+      ];
+      final tcp = next
+          .where((item) => item.metadata.network.toLowerCase() == 'tcp')
+          .length;
+      updateWhenRouteSettled(
+        () => setState(() {
+          connections = next;
+          tcpCount = tcp;
+          udpCount = next.length - tcp;
+        }),
       );
+    } else {
+      connectionCount.value = ref.read(connectionBookProvider).count;
     }
   }
 }

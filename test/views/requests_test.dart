@@ -1182,6 +1182,7 @@ void main() {
         for (final info in live)
           if (!ids.contains(info.id)) info,
       ];
+      container.read(requestsProvider.notifier).close(ids);
     });
     container.dispose();
     container = ProviderContainer(

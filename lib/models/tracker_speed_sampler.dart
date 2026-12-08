@@ -4,8 +4,9 @@ import 'dart:typed_data';
 
 import 'common.dart';
 
-// Closing a connection triggers an out-of-band refresh; a delta over a few
-// milliseconds would read as a spike, so such samples keep the last speed.
+// The dashboard's card and the requests sheet over it each poll the same log;
+// a delta over a few milliseconds would read as a spike, so such samples keep
+// the last speed.
 const _minSampleGapMicros = 500 * Duration.microsecondsPerMillisecond;
 const _rankSmoothing = 0.5;
 const _upload = 0;
@@ -69,8 +70,8 @@ ConnectionPoll pollTrackerInfos(
   List<TrackerInfo> trackerInfos,
   TrackerSamples previous,
   DateTime now, {
-  Int32List? generations,
-  Int64List? details,
+  required Int32List generations,
+  required Int64List details,
 }) {
   final nowMicros = now.microsecondsSinceEpoch;
   final previousIndex = HashMap<int, int>();
@@ -88,7 +89,7 @@ ConnectionPoll pollTrackerInfos(
   final freshAt = <int>[];
   for (final (index, trackerInfo) in trackerInfos.indexed) {
     final id = trackerInfo.id;
-    final detail = details?[index] ?? trackerDetailHash(trackerInfo);
+    final detail = details[index];
     final last = previousIndex[id];
     ids[index] = id;
     detailHashes[index] = detail;
@@ -103,16 +104,15 @@ ConnectionPoll pollTrackerInfos(
     final slot = last == null ? -1 : previous.slots[last];
     final placed =
         slot >= 0 &&
-        (generations == null ||
-            slot < generations.length &&
-                generations[slot] == previous.generations[last!]);
+        slot < generations.length &&
+        generations[slot] == previous.generations[last!];
     if (placed) {
       slots[index] = slot;
-      slotGenerations[index] = previous.generations[last!];
+      slotGenerations[index] = previous.generations[last];
     } else {
       slots[index] = -1;
     }
-    if (!placed || previous.details[last!] != detail) {
+    if (!placed || previous.details[last] != detail) {
       final base = index * _stride;
       fresh.add(
         trackerInfo.copyWith(

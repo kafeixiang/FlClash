@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:fl_clash/common/fixed.dart';
 import 'package:fl_clash/core/controller.dart';
 import 'package:fl_clash/enum/enum.dart';
@@ -426,15 +428,12 @@ void main() {
       addTearDown(subscription.close);
       final later = DateTime.utc(2026, 1, 2);
       void listOpen(List<TrackerInfo> open) {
-        final log = container.read(requestsProvider);
         notifier.poll(
-          pollTrackerInfos(
-            open,
-            log.samples,
-            later,
-            generations: log.slotGenerations,
-          ),
-          requestedAt: later,
+          open,
+          Int64List.fromList([
+            for (final info in open) trackerDetailHash(info),
+          ]),
+          later,
         );
       }
 

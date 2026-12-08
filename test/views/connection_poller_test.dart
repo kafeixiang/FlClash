@@ -60,16 +60,11 @@ void main() {
     final notifier = container.read(requestsProvider.notifier)
       ..value = ConnectionLog(10);
     for (final (ago, download) in [(2, 0), (1, 4000)]) {
-      final log = container.read(requestsProvider);
-      final at = now.subtract(Duration(seconds: ago));
+      final open = connection(download);
       notifier.poll(
-        pollTrackerInfos(
-          [connection(download)],
-          log.samples,
-          at,
-          generations: log.slotGenerations,
-        ),
-        requestedAt: at,
+        [open],
+        Int64List.fromList([trackerDetailHash(open)]),
+        now.subtract(Duration(seconds: ago)),
       );
     }
     expect(container.read(requestsProvider).rankSpeedOf(1), 2000);

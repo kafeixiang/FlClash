@@ -286,7 +286,7 @@ void main() {
 
   testWidgets('the table keeps the newest rows, sorts every connection and '
       'counts them all', (tester) async {
-    final connections = await pumpLiveCard(tester, [
+    await pumpLiveCard(tester, [
       for (var index = 0; index < 150; index++)
         _connection(
           index,
@@ -297,11 +297,6 @@ void main() {
 
     expect(find.text('TCP 130'), findsOneWidget);
     expect(find.text('UDP 20'), findsOneWidget);
-    expect(
-      connections.read(requestsProvider).samples.length,
-      150,
-      reason: 'the card polls by samples, so the next poll reads only changes',
-    );
     expect(
       find.textContaining('host-149.test', findRichText: true),
       findsOneWidget,

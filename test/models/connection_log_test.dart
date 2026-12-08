@@ -22,12 +22,18 @@ TrackerInfo _connection(int id, {int second = 0, int download = 0}) {
 
 List<int> _ids(ConnectionLog log) => [for (final c in log.list) c.id];
 
-/// Lists [open] in full, as a poll that knows none of the log's slots.
+var _listings = 0;
+
+/// Lists [open] in full: details no earlier poll saw make each one new to it.
 ConnectionLog _listed(ConnectionLog log, List<TrackerInfo> open, DateTime at) =>
     log.poll(
-      pollTrackerInfos(open, log.samples, at, generations: Int32List(0)),
+      open,
+      Int64List(open.length)..fillRange(0, open.length, --_listings),
       at,
     );
+
+Int64List _details(List<TrackerInfo> open) =>
+    Int64List.fromList([for (final info in open) trackerDetailHash(info)]);
 
 /// Counts how often a lookup reads it.
 class _ReadQueries extends ListBase<int> {
@@ -86,12 +92,12 @@ void main() {
 
   test('a snapshot keeps the connections it repeats and takes those whose '
       'traffic or anything else moved', () {
-    final requestedAt = _t0.add(const Duration(minutes: 1));
+    final readAt = _t0.add(const Duration(minutes: 1));
     final log = _listed(ConnectionLog(10), [
       _connection(1, download: 10),
       _connection(2, download: 10),
       _connection(3, download: 10),
-    ], requestedAt);
+    ], readAt);
     final kept = log[1];
     final moved = [
       _connection(1, download: 10),
@@ -99,13 +105,13 @@ void main() {
       _connection(3, download: 10).copyWith(chains: const ['Tokyo']),
     ];
 
-    final next = _listed(log, moved, requestedAt);
+    final next = _listed(log, moved, readAt);
 
     expect(next.revision, log.revision + 1);
     expect(next[1], same(kept));
     expect(next[2]!.download, 20);
     expect(next[3]!.chains, ['Tokyo']);
-    expect(_listed(next, moved, requestedAt).revision, next.revision);
+    expect(_listed(next, moved, readAt).revision, next.revision);
   });
 
   test('the history makes way for new closes, never the open connections', () {
@@ -340,7 +346,7 @@ void main() {
 
   test('a snapshot asked for before the history trimmed leaves out what was '
       'trimmed and still adds what it found new', () {
-    final requestedAt = DateTime.now();
+    final readAt = DateTime.now();
     var log = ConnectionLog(
       1,
     ).open([_connection(1), _connection(2, second: 1)]);
@@ -353,7 +359,7 @@ void main() {
     log = log.close([1], _t0).close([2], _t0);
     expect(_ids(log), [2]);
 
-    log = _listed(log, snapshot, requestedAt);
+    log = _listed(log, snapshot, readAt);
 
     expect(_ids(log), [2, 3]);
     expect(log[2]!.isActive, isFalse);
@@ -401,25 +407,10 @@ void main() {
       var full = ConnectionLog(1 + random.nextInt(4));
       var polled = ConnectionLog(full.closedCapacity);
       final core = <int, TrackerInfo>{};
-      var samples = TrackerSamples.empty;
-      var older = TrackerSamples.empty;
       var now = _t0;
       var next = 0;
       for (var step = 0; step < 40; step++) {
         now = now.add(Duration(milliseconds: 300 + random.nextInt(600)));
-        (List<TrackerInfo>, TrackerSamples, ConnectionPoll) takePoll() {
-          final listing = core.values.toList()..shuffle(random);
-          final base = random.nextInt(5) == 0 ? older : samples;
-          final poll = pollTrackerInfos(
-            listing,
-            base,
-            now,
-            generations: polled.slotGenerations,
-          );
-          return (listing, base, poll);
-        }
-
-        final inFlight = random.nextInt(4) == 0 ? takePoll() : null;
         final ids = core.keys.toList();
         switch (random.nextInt(6)) {
           case 0:
@@ -462,14 +453,9 @@ void main() {
               );
             }
         }
-        final (listing, base, poll) = inFlight ?? takePoll();
-        full = full.poll(
-          pollTrackerInfos(listing, base, now, generations: Int32List(0)),
-          now,
-        );
-        polled = polled.poll(poll, now);
-        older = samples;
-        samples = poll.samples;
+        final listing = core.values.toList()..shuffle(random);
+        full = _listed(full, listing, now);
+        polled = polled.poll(listing, _details(listing), now);
         expect(_state(polled), _state(full), reason: 'round $round step $step');
       }
     }

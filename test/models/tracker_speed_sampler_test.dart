@@ -21,6 +21,26 @@ TrackerInfo _tracker(
   );
 }
 
+/// Polls with every slot a test places still of its first generation, unless
+/// [generations] says otherwise.
+ConnectionPoll _poll(
+  List<TrackerInfo> trackers,
+  TrackerSamples previous,
+  DateTime now, {
+  Int32List? generations,
+  Int64List? details,
+}) => pollTrackerInfos(
+  trackers,
+  previous,
+  now,
+  generations: generations ?? Int32List(16),
+  details:
+      details ??
+      Int64List.fromList([
+        for (final tracker in trackers) trackerDetailHash(tracker),
+      ]),
+);
+
 void main() {
   final t0 = DateTime.utc(2026, 1, 1, 12);
   DateTime at(double seconds) =>
@@ -36,20 +56,14 @@ void main() {
   }
 
   test('reports no speed on the first sample', () {
-    final poll = pollTrackerInfos(
-      [_tracker(1, download: 10)],
-      TrackerSamples.empty,
-      t0,
-    );
+    final poll = _poll([_tracker(1, download: 10)], TrackerSamples.empty, t0);
     expect(poll.fresh.single.downloadSpeed, 0);
     expect(poll.samples.downloadAt(0), 10);
   });
 
   test('derives speed from the delta over the elapsed time', () {
-    final first = placed(
-      pollTrackerInfos([_tracker(1)], TrackerSamples.empty, t0),
-    );
-    final second = pollTrackerInfos(
+    final first = placed(_poll([_tracker(1)], TrackerSamples.empty, t0));
+    final second = _poll(
       [_tracker(1, upload: 1000, download: 4000)],
       first.samples,
       at(2),
@@ -62,15 +76,9 @@ void main() {
   test(
     'a sample taken too soon keeps the last speed and takes the traffic',
     () {
-      final first = placed(
-        pollTrackerInfos([_tracker(1)], TrackerSamples.empty, t0),
-      );
-      final second = pollTrackerInfos(
-        [_tracker(1, download: 1000)],
-        first.samples,
-        at(1),
-      );
-      final third = pollTrackerInfos(
+      final first = placed(_poll([_tracker(1)], TrackerSamples.empty, t0));
+      final second = _poll([_tracker(1, download: 1000)], first.samples, at(1));
+      final third = _poll(
         [_tracker(1, download: 1010)],
         second.samples,
         at(1.01),
@@ -78,20 +86,14 @@ void main() {
       expect(third.samples.downloadSpeedAt(0), 1000);
       expect(third.samples.downloadAt(0), 1010);
 
-      final fourth = pollTrackerInfos(
-        [_tracker(1, download: 3000)],
-        third.samples,
-        at(2),
-      );
+      final fourth = _poll([_tracker(1, download: 3000)], third.samples, at(2));
       expect(fourth.samples.downloadSpeedAt(0), 2000);
     },
   );
 
   test('a rank speed moves halfway to each speed taken, keeps through a '
       'sample taken too soon, and falls to none below one byte a second', () {
-    var poll = placed(
-      pollTrackerInfos([_tracker(1)], TrackerSamples.empty, t0),
-    );
+    var poll = placed(_poll([_tracker(1)], TrackerSamples.empty, t0));
     final ranks = <double>[poll.samples.rankSpeeds[0]];
     for (final (seconds, download) in [
       (1.0, 4000),
@@ -100,7 +102,7 @@ void main() {
       (3.0, 9000),
       (4.0, 9000),
     ]) {
-      poll = pollTrackerInfos(
+      poll = _poll(
         [_tracker(1, download: download)],
         poll.samples,
         at(seconds),
@@ -110,7 +112,7 @@ void main() {
     expect(ranks, [0, 2000, 2000, 2000, 2500, 1250]);
 
     for (var second = 5; second < 17; second++) {
-      poll = pollTrackerInfos(
+      poll = _poll(
         [_tracker(1, download: 9000)],
         poll.samples,
         at(second.toDouble()),
@@ -120,29 +122,19 @@ void main() {
   });
 
   test('a rank speed takes the speed as measured, not as shown rounded', () {
-    final first = placed(
-      pollTrackerInfos([_tracker(1)], TrackerSamples.empty, t0),
-    );
-    final second = pollTrackerInfos(
-      [_tracker(1, upload: 1)],
-      first.samples,
-      at(0.6),
-    );
+    final first = placed(_poll([_tracker(1)], TrackerSamples.empty, t0));
+    final second = _poll([_tracker(1, upload: 1)], first.samples, at(0.6));
 
     expect(second.samples.uploadSpeedAt(0), 2);
     expect(second.samples.rankSpeeds[0], 0);
   });
 
   test('sends in full only what is new, changed, or not yet placed', () {
-    final first = pollTrackerInfos(
-      [_tracker(1), _tracker(2)],
-      TrackerSamples.empty,
-      t0,
-    );
+    final first = _poll([_tracker(1), _tracker(2)], TrackerSamples.empty, t0);
     expect(ids(first), [1, 2]);
     first.samples.slots[0] = 0;
 
-    final second = pollTrackerInfos(
+    final second = _poll(
       [
         _tracker(3),
         _tracker(1, download: 100),
@@ -159,7 +151,7 @@ void main() {
 
   test('takes the details the caller hashed in place of hashing each', () {
     final first = placed(
-      pollTrackerInfos(
+      _poll(
         [_tracker(1), _tracker(2)],
         TrackerSamples.empty,
         t0,
@@ -167,7 +159,7 @@ void main() {
       ),
     );
 
-    final second = pollTrackerInfos(
+    final second = _poll(
       [_tracker(1, host: 'moved.test'), _tracker(2)],
       first.samples,
       at(1),
@@ -175,5 +167,19 @@ void main() {
     );
 
     expect(ids(second), [2]);
+  });
+
+  test('a slot taken again since the last poll counts as not placed', () {
+    final first = placed(_poll([_tracker(1)], TrackerSamples.empty, t0));
+
+    final second = _poll(
+      [_tracker(1)],
+      first.samples,
+      at(1),
+      generations: Int32List.fromList([1]),
+    );
+
+    expect(ids(second), [1]);
+    expect(second.samples.slots[0], -1);
   });
 }

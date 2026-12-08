@@ -182,7 +182,6 @@ class ConnectionsSegmentController {
   Future<void> _close(Future<void> Function() close) async {
     await globalState.safeRun(close, title: 'close connections');
     if (_isMounted()) {
-      poll();
       _scheduleRefresh();
     }
   }

@@ -88,13 +88,6 @@ class ConnectionLog {
   /// A poll's slots hold only within one lineage.
   Object get lineage => _entries;
 
-  /// What the last poll of this lineage saw, the next one's speeds from.
-  TrackerSamples get samples => _entries.samples;
-
-  /// A slot freed and taken again holds another connection.
-  Int32List get slotGenerations =>
-      Int32List.sublistView(_entries.generations, 0, _entries.slots).sublist(0);
-
   int get activeCount => _entries.byId.length - _entries.closedOrder.length;
 
   int get failedCount => _entries.failed;
@@ -272,14 +265,24 @@ class ConnectionLog {
       if (entry.info.isActive) entry.info.id,
   ], at);
 
-  /// The open connections, from what changed since the poll [poll] was taken
-  /// after; the slots it learns are written back into its samples for the
-  /// next. [requestedAt] is when they were asked for: a connection opened
-  /// after it is missing from the poll.
-  ConnectionLog poll(ConnectionPoll poll, DateTime requestedAt) {
+  /// The open connections read at [readAt], with the hashes of their details
+  /// as they opened; only those new since the last poll, or whose details
+  /// moved, are taken in full.
+  ConnectionLog poll(
+    List<TrackerInfo> open,
+    Int64List details,
+    DateTime readAt,
+  ) {
     final entries = _entries;
     final byId = entries.byId;
     final placed = byId.length;
+    final poll = pollTrackerInfos(
+      open,
+      entries.samples,
+      readAt,
+      generations: Int32List.sublistView(entries.generations, 0, entries.slots),
+      details: details,
+    );
     final samples = poll.samples;
     var changed = false;
     var late = false;
@@ -304,7 +307,6 @@ class ConnectionLog {
     for (var index = 0; index < samples.length; index++) {
       final slot = samples.slots[index];
       if (slot >= 0 &&
-          entries.generations[slot] == samples.generations[index] &&
           entries.open[slot] == 1 &&
           entries.listedIn[slot] != stamp) {
         entries.listedIn[slot] = stamp;
@@ -313,7 +315,7 @@ class ConnectionLog {
       }
     }
     if (listedOpen < activeCount) {
-      final settled = requestedAt.subtract(_openingGrace);
+      final settled = readAt.subtract(_openingGrace);
       final gone = [
         for (var slot = 0; slot < entries.slots; slot++)
           if (entries.open[slot] == 1 && entries.listedIn[slot] != stamp)
@@ -322,7 +324,7 @@ class ConnectionLog {
               entry,
       ]..sort(_inLogOrder);
       for (final entry in gone) {
-        changed = _close(entry.info.id, requestedAt) || changed;
+        changed = _close(entry.info.id, readAt) || changed;
       }
     }
     entries.samples = samples;

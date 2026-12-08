@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/features.dart';
@@ -721,13 +722,11 @@ void main() {
   group('in speed order, taking speeds as the poller does', () {
     late ConnectionRows rows;
     late ConnectionLog log;
-    var samples = TrackerSamples.empty;
     var at = _t0;
 
     setUp(() {
       rows = ConnectionRows();
       log = ConnectionLog(10);
-      samples = TrackerSamples.empty;
       at = _t0;
     });
 
@@ -737,17 +736,15 @@ void main() {
     /// taking the log only when it moves, as the page's subscription does.
     void poll(Duration after, Map<int, int> downloads) {
       at = at.add(after);
-      final polled = pollTrackerInfos(
-        [
-          for (final MapEntry(key: id, value: download) in downloads.entries)
-            _connection(id, second: id).copyWith(download: download),
-        ],
-        samples,
+      final open = [
+        for (final MapEntry(key: id, value: download) in downloads.entries)
+          _connection(id, second: id).copyWith(download: download),
+      ];
+      final next = log.poll(
+        open,
+        Int64List.fromList([for (final info in open) trackerDetailHash(info)]),
         at,
-        generations: log.slotGenerations,
       );
-      final next = log.poll(polled, at);
-      samples = polled.samples;
       if (!identical(next, log)) {
         log = next;
         rows.update(log);

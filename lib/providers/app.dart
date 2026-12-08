@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' show Locale;
 
 import 'package:fl_clash/common/common.dart';
@@ -178,8 +179,8 @@ class Requests extends _$Requests with AutoDisposeNotifierMixin {
 
   void startOver() => _apply((log) => ConnectionLog(log.closedCapacity));
 
-  void poll(ConnectionPoll poll, {required DateTime requestedAt}) =>
-      _apply((log) => log.poll(poll, requestedAt));
+  void poll(List<TrackerInfo> open, Int64List details, DateTime readAt) =>
+      _apply((log) => log.poll(open, details, readAt));
 }
 
 @Riverpod(keepAlive: true)

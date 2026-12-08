@@ -127,17 +127,9 @@ void main() {
       ]);
       globalState.container = container;
       var connections = buildConnections(2);
-      var readCount = 0;
 
-      await pumpConnections(
-        tester,
-        openConnections: () {
-          readCount++;
-          return connections;
-        },
-      );
+      await pumpConnections(tester, openConnections: () => connections);
       await tester.pump(const Duration(seconds: 1));
-      final reads = readCount;
 
       expect(find.byTooltip('Close connection'), findsNothing);
       await tester.longPress(find.textContaining('host-0.com'));
@@ -147,7 +139,6 @@ void main() {
       await tester.pumpAndSettle();
 
       verify(() => mocks.api.closeConnections(ids: [0])).called(1);
-      expect(readCount, greaterThan(reads));
       await tester.pump(const Duration(seconds: 1));
       expect(find.textContaining('host-0.com'), findsOneWidget);
       expect(container.read(requestsProvider)[0]!.isActive, isFalse);
@@ -160,9 +151,7 @@ void main() {
     },
   );
 
-  testWidgets('a failed close still refreshes the list and raises nothing', (
-    tester,
-  ) async {
+  testWidgets('a failed close raises nothing', (tester) async {
     final mocks = coreMocks();
     when(
       () => mocks.api.closeConnections(ids: any(named: 'ids')),
@@ -172,17 +161,8 @@ void main() {
       coreHandlerProvider.overrideWithValue(mocks.controller),
     ]);
     globalState.container = container;
-    var readCount = 0;
-
-    await pumpConnections(
-      tester,
-      openConnections: () {
-        readCount++;
-        return buildConnections(2);
-      },
-    );
+    await pumpConnections(tester, openConnections: () => buildConnections(2));
     await tester.pump(const Duration(seconds: 1));
-    final reads = readCount;
 
     await tester.longPress(find.textContaining('host-0.com'));
     await tester.pumpAndSettle();
@@ -190,7 +170,6 @@ void main() {
     await tester.pumpAndSettle();
 
     verify(() => mocks.api.closeConnections(ids: [0])).called(1);
-    expect(readCount, greaterThan(reads));
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox.shrink());
