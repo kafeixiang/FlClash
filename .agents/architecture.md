@@ -1132,7 +1132,10 @@ and not the platform, the dashboard's edit mode included: every pointer but a mo
 so a swipe that starts on a row or its handle scrolls; those two need none, with a wheel to scroll and a right click for
 the menu, so a vertical drag from a row reorders where it would scroll, and a click or a sideways drag still reaches what the row
 holds. `BaseScrollBehavior` lets a mouse drag scroll at the same 1 dp, and the row wins that tie only because its
-recognizer is nearer the pointer, so a larger threshold would hand the drag to the scroll view. A handle only marks the row, which carries the listener itself, so a press anywhere on the row lifts it. With focus a
+recognizer is nearer the pointer, so a larger threshold would hand the drag to the scroll view. The dashboard
+places its cards itself, in one column or two, so `DashboardFlow` holds recognizers of its own, which follow a drag
+both ways and keep this rule but for the wait: a touch lifts a card after the tenth of a second the iOS home screen
+waits in its edit mode (Home screen edit mode in `ios-measurements.md`). A handle only marks the row, which carries the listener itself, so a press anywhere on the row lifts it. With focus a
 select key lifts a handle's row for the up and down keys to move through the enclosing `SliverReorderableList`'s own
 `onReorderItem`, which is how a remote sorts.
 

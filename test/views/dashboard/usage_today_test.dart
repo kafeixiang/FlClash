@@ -45,6 +45,8 @@ Future<void> _pumpCard(
   WidgetTester tester, {
   bool recording = true,
   double width = 380,
+  double? height,
+  DashboardDensity density = DashboardDensity.mobile,
 }) async {
   await tester.pumpWidget(
     TestApp(
@@ -60,10 +62,11 @@ Future<void> _pumpCard(
           alignment: Alignment.topLeft,
           child: SizedBox(
             width: width,
-            child: const DashboardDensityScope(
-              density: DashboardDensity.mobile,
+            height: height,
+            child: DashboardDensityScope(
+              density: density,
               scale: 1,
-              child: UsageTodayCard(),
+              child: const UsageTodayCard(),
             ),
           ),
         ),
@@ -140,6 +143,61 @@ void main() {
 
     expect(find.byType(UsageView), findsNothing);
     expect(tester.getSize(find.byType(UsageTodayCard)), stopped);
+
+    await _close(tester);
+  });
+
+  testWidgets('a cell of the desktop grid fits today, the proxied share and '
+      'the week', (tester) async {
+    final now = DateTime.now();
+    final noon = DateTime(now.year, now.month, now.day, 12);
+    await tester.runAsync(
+      () =>
+          usageDatabase.ingest(1, [_sample(noon), _sample(noon, direct: true)]),
+    );
+
+    await _pumpCard(
+      tester,
+      width: 193,
+      height: 152,
+      density: DashboardDensity.compact,
+    );
+    await _until(tester, () => _shows(find.text('4 KB')));
+
+    expect(find.text('Proxy 2 KB'), findsOneWidget);
+    expect(find.text('50%'), findsOneWidget);
+    expect(find.byType(UsageBar), findsNWidgets(7));
+    final card = tester.getRect(find.byType(UsageTodayCard));
+    for (final bar in tester.widgetList(find.byType(UsageBar))) {
+      expect(
+        card.contains(tester.getRect(find.byWidget(bar)).bottomRight),
+        isTrue,
+      );
+    }
+    expect(tester.takeException(), isNull);
+
+    await _close(tester);
+  });
+
+  testWidgets('a stopped cell of the desktop grid keeps its notice and its '
+      'button inside', (tester) async {
+    await _pumpCard(
+      tester,
+      recording: false,
+      width: 193,
+      height: 152,
+      density: DashboardDensity.compact,
+    );
+    await tester.pump();
+
+    final card = tester.getRect(find.byType(UsageTodayCard));
+    expect(card.size, const Size(193, 152));
+    expect(find.text('Disabled'), findsOneWidget);
+    expect(
+      card.contains(tester.getRect(find.text('Turn on')).bottomRight),
+      isTrue,
+    );
+    expect(tester.takeException(), isNull);
 
     await _close(tester);
   });

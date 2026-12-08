@@ -29,6 +29,28 @@ class UsageTodayCard extends ConsumerWidget {
     final recording = ref.watch(
       appSettingProvider.select((state) => state.trafficStatistics),
     );
+    final density = DashboardDensityScope.of(context);
+    if (density.isDesktop) {
+      return DashboardCard(
+        semanticLabel: l.trafficUsage,
+        onTap: () => showUsageSheet(context),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: density.isCompact ? 4 : 6,
+          children: [
+            DashboardCardHeader(
+              glyph: AppGlyphs.dataUsage,
+              title: l.trafficUsage,
+              trailing: [
+                if (recording)
+                  Text(l.usageToday, style: DashboardText.label(context)),
+              ],
+            ),
+            Expanded(child: recording ? const _Recent() : const _CellOff()),
+          ],
+        ),
+      );
+    }
     return DashboardCard(
       semanticLabel: l.trafficUsage,
       onTap: () => showUsageSheet(context),
@@ -95,6 +117,43 @@ class _Off extends ConsumerWidget {
   }
 }
 
+/// The grid's cell is too narrow for the notice beside its button.
+class _CellOff extends ConsumerWidget {
+  const _CellOff();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.appLocalizations;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          l.disabled,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTextStyle.title2
+              .of(context, emphasized: true)
+              .copyWith(color: context.colorScheme.onSurfaceVariant),
+        ),
+        Text(
+          l.usageNotRecording,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: DashboardText.label(context),
+        ),
+        const Spacer(),
+        SurfaceScope(
+          level: SurfaceLevel.card,
+          child: TonalButton(
+            label: l.turnOn,
+            onPressed: () => turnOnUsage(ref),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _Recent extends ConsumerStatefulWidget {
   const _Recent();
 
@@ -122,6 +181,23 @@ class _RecentState extends ConsumerState<_Recent> {
       return const SizedBox.shrink();
     }
     final today = recent.days.last;
+    final density = DashboardDensityScope.of(context);
+    if (density.isDesktop) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: density.isCompact ? 6 : 8,
+        children: [
+          Row(
+            spacing: 12,
+            children: [
+              Expanded(child: _Today(sum: today)),
+              _Share(sum: today, size: density.isCompact ? 44 : 48),
+            ],
+          ),
+          Expanded(child: _CellBars(days: recent.days)),
+        ],
+      );
+    }
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       spacing: 16,
@@ -143,18 +219,23 @@ class _Today extends StatelessWidget {
     final l = context.appLocalizations;
     final label = DashboardText.label(context);
     final total = sum.total.traffic;
+    final desktop = DashboardDensityScope.of(context).isDesktop;
     return Column(
       mainAxisAlignment: MainAxisAlignment.end,
+      mainAxisSize: desktop ? MainAxisSize.min : MainAxisSize.max,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(l.usageToday, maxLines: 1, style: label),
+        if (!desktop) Text(l.usageToday, maxLines: 1, style: label),
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: AlignmentDirectional.centerStart,
           child: Text.rich(
             TextSpan(
               text: total.value,
-              style: DashboardText.figure(context, AppTextStyle.title1),
+              style: DashboardText.figure(
+                context,
+                desktop ? AppTextStyle.title2 : AppTextStyle.title1,
+              ),
               children: [
                 TextSpan(
                   text: ' ${total.unit}',
@@ -168,7 +249,7 @@ class _Today extends StatelessWidget {
         Row(
           spacing: 5,
           children: [
-            if (sum.total > 0)
+            if (sum.total > 0 && !desktop)
               DecoratedBox(
                 decoration: ShapeDecoration(
                   color: context.colorScheme.primary,
@@ -189,6 +270,83 @@ class _Today extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+class _Share extends StatelessWidget {
+  const _Share({required this.sum, required this.size});
+
+  static const _labelInset = 9.0;
+
+  final UsageSum sum;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: context.appLocalizations.usageProxyShare(sum.proxyPercent),
+      child: SizedBox.square(
+        dimension: size,
+        child: CustomPaint(
+          painter: UsageRingPainter(
+            share: sum.total == 0 ? 0 : sum.proxy / sum.total,
+            active: context.colorScheme.primary,
+            track: DashboardColors.of(context).series2,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(_labelInset),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: ExcludeSemantics(
+                child: Text(
+                  '${sum.proxyPercent}%',
+                  style: AppTextStyle.caption1
+                      .of(context, emphasized: true)
+                      .toTabular,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The week along the foot of a grid cell, each day as wide as the cell
+/// leaves it and without a label the cell has no row for.
+class _CellBars extends StatelessWidget {
+  const _CellBars({required this.days});
+
+  static const _spacing = 8.0;
+
+  final List<UsageSum> days;
+
+  @override
+  Widget build(BuildContext context) {
+    final peak = days.fold(0, (value, day) => math.max(value, day.total));
+    final proxy = context.colorScheme.primary;
+    final direct = DashboardColors.of(context).series2;
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        spacing: _spacing,
+        children: [
+          for (final day in days)
+            Expanded(
+              child: UsageBar(
+                sum: day,
+                peak: peak,
+                height: constraints.maxHeight,
+                maxWidth: double.infinity,
+                proxy: proxy,
+                direct: direct,
+                emptyHeight: 3,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

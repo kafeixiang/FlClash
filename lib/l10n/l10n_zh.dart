@@ -3350,6 +3350,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get dashboardAddableSection => '可添加';
 
   @override
+  String dashboardReplaceCard(Object name) {
+    return '替换「$name」';
+  }
+
+  @override
   String customImportDroppedSubRules(num count, Object label) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

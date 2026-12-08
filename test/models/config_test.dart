@@ -268,6 +268,33 @@ void main() {
       expect(restored.dashboardWidgets, defaultDashboardWidgets);
     });
 
+    test('the cells of the wide grid are always four different cards a cell '
+        'can hold', () {
+      expect(
+        AppSettingProps.fromJson({}).dashboardSlots,
+        defaultDashboardSlots,
+      );
+      final restored = AppSettingProps.fromJson({
+        'dashboardSlots': [
+          'usageToday',
+          'usageToday',
+          'proxyGroups',
+          'nonsense',
+          'memoryInfo',
+        ],
+      });
+      expect(restored.dashboardSlots, [
+        DashboardWidget.usageToday,
+        DashboardWidget.memoryInfo,
+        DashboardWidget.intranetIp,
+        DashboardWidget.profiles,
+      ]);
+      expect(
+        roundTrip(restored.toJson, AppSettingProps.fromJson).dashboardSlots,
+        restored.dashboardSlots,
+      );
+    });
+
     test('an old dashboard emptied of cards keeps only the current '
         'outbound', () {
       for (final saved in [

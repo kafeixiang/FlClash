@@ -6321,6 +6321,12 @@ abstract class AppLocalizations {
   /// **'Available to add'**
   String get dashboardAddableSection;
 
+  /// No description provided for @dashboardReplaceCard.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace {name}'**
+  String dashboardReplaceCard(Object name);
+
   /// No description provided for @customImportDroppedSubRules.
   ///
   /// In en, this message translates to:

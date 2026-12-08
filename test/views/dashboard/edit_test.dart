@@ -3,6 +3,9 @@ import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/views/dashboard/dashboard.dart';
 import 'package:fl_clash/views/dashboard/edit.dart';
+import 'package:fl_clash/views/dashboard/flow.dart';
+import 'package:fl_clash/views/dashboard/grid.dart';
+import 'package:fl_clash/views/dashboard/slot_sheet.dart';
 import 'package:fl_clash/views/dashboard/widgets/widgets.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/gestures.dart';
@@ -37,7 +40,7 @@ void main() {
 
   // The cards sway for as long as they are edited, so nothing settles.
   Future<void> settle(WidgetTester tester) async {
-    for (var frame = 0; frame < 10; frame++) {
+    for (var frame = 0; frame < 20; frame++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
   }
@@ -103,7 +106,7 @@ void main() {
     ]);
     await pumpEditor(tester);
 
-    expect(find.byType(DashboardEditor), findsOneWidget);
+    expect(find.byType(DashboardEditSway), findsWidgets);
     final current = top(tester, find.byType(CurrentOutboundCard));
     final groups = top(tester, find.byType(ProxyGroupsCard));
     final speed = top(tester, find.byType(NetworkSpeedCard));
@@ -162,11 +165,11 @@ void main() {
     expect(top(tester, find.byType(ProfilesCard)), closeTo(profiles, 4));
 
     await tester.pump(const Duration(milliseconds: 200));
-    expect(opacityOf(tester, speed), 0);
+    expect(speed, findsNothing);
+    await tester.pump(const Duration(milliseconds: 100));
     expect(top(tester, find.byType(ProfilesCard)), lessThan(profiles - 4));
 
     await settle(tester);
-    expect(find.byType(NetworkSpeedCard), findsNothing);
     expect(
       top(tester, find.byTooltip('Add Network speed')),
       greaterThan(top(tester, find.text('Available to add'))),
@@ -241,7 +244,8 @@ void main() {
     expect(opacityOf(tester, speed), 1);
     final card = tester.getRect(find.byType(NetworkSpeedCard));
     expect(card.top, greaterThan(0));
-    expect(card.bottom, lessThanOrEqualTo(700 - 16 + 1));
+    // The card sways, which carries its corners a few pixels either way.
+    expect(card.bottom, lessThanOrEqualTo(700 - 16 + 4));
     expect(tester.takeException(), isNull);
 
     await teardown(tester);
@@ -277,6 +281,42 @@ void main() {
       DashboardWidget.networkSpeed,
     ]);
     expect(tester.state(find.byType(MemoryInfo)), same(memory));
+    expect(tester.takeException(), isNull);
+
+    await teardown(tester);
+  });
+
+  testWidgets('a touch lifts a card after a moment, and the others make way '
+      'once it has hung over a place', (tester) async {
+    seed(const [
+      DashboardWidget.currentOutbound,
+      DashboardWidget.networkSpeed,
+      DashboardWidget.memoryInfo,
+    ]);
+    await pumpEditor(tester);
+    final speed = find.byType(NetworkSpeedCard);
+    final card = find.byType(MemoryInfo);
+    final before = top(tester, speed);
+    final held = top(tester, card);
+
+    final gesture = await tester.startGesture(tester.getCenter(card));
+    await tester.pump(const Duration(milliseconds: 150));
+    await gesture.moveBy(Offset(0, before + 10 - held));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(top(tester, card), lessThan(held - 20));
+    expect(top(tester, speed), closeTo(before, 4));
+
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(top(tester, speed), greaterThan(before + 20));
+
+    await gesture.up();
+    await settle(tester);
+    expect(saved(), const [
+      DashboardWidget.currentOutbound,
+      DashboardWidget.memoryInfo,
+      DashboardWidget.networkSpeed,
+    ]);
     expect(tester.takeException(), isNull);
 
     await teardown(tester);
@@ -333,7 +373,7 @@ void main() {
 
     await edit(tester);
 
-    expect(find.byType(DashboardEditor), findsOneWidget);
+    expect(find.byType(DashboardEditSway), findsWidgets);
     expect(positionOf(tester), same(position));
     expect(position.pixels, offset);
     expect(
@@ -344,7 +384,7 @@ void main() {
     await tester.tap(find.byTooltip('Done'));
     await tester.pump();
 
-    expect(find.byType(DashboardEditor), findsNothing);
+    expect(find.byType(DashboardEditSway), findsNothing);
     expect(find.byTooltip('Remove Network speed'), findsNothing);
     expect(find.byTooltip('Edit dashboard'), findsOneWidget);
     expect(position.pixels, offset);
@@ -390,11 +430,11 @@ void main() {
       size: const Size(620, 1400),
     );
 
-    expect(find.byType(DashboardEditor), findsOneWidget);
+    expect(find.byType(DashboardEditSway), findsWidgets);
     expect(find.byTooltip('Add VPN'), findsNothing);
     final current = find.byType(CurrentOutboundCard);
     expect(tester.getSize(current).width, 560);
-    expect(tester.getCenter(current).dx, closeTo(310, 0.01));
+    expect(tester.getCenter(current).dx, closeTo(310, 0.2));
 
     final card = find.byType(ProfilesCard);
     final rise =
@@ -426,15 +466,17 @@ void main() {
     await teardown(tester);
   });
 
-  testWidgets('a landscape phone gets the fixed grid without an edit mode', (
+  testWidgets('a landscape phone gets the fixed grid and swaps its cells', (
     tester,
   ) async {
     seed(const [DashboardWidget.currentOutbound, DashboardWidget.profiles]);
     await pumpDashboard(tester, size: const Size(915, 412));
 
-    expect(find.byTooltip('Edit dashboard'), findsNothing);
-    expect(find.byType(DashboardEditor), findsNothing);
     expect(find.byType(OutboundModeBar), findsOneWidget);
+    await edit(tester);
+
+    expect(find.byType(DashboardEditSway), findsNothing);
+    expect(find.byTooltip('Replace Profile'), findsOneWidget);
 
     await teardown(tester);
   });
@@ -444,7 +486,7 @@ void main() {
   ) async {
     seed(const [DashboardWidget.currentOutbound, DashboardWidget.profiles]);
     await pumpEditor(tester);
-    expect(find.byType(DashboardEditor), findsOneWidget);
+    expect(find.byType(DashboardEditSway), findsWidgets);
 
     Future<void> resize(Size size) async {
       tester.view.physicalSize = size;
@@ -453,25 +495,265 @@ void main() {
     }
 
     await resize(const Size(915, 412));
-    expect(find.byType(DashboardEditor), findsNothing);
+    expect(find.byType(DashboardEditSway), findsNothing);
     await resize(const Size(412, 1400));
-    expect(find.byType(DashboardEditor), findsNothing);
+    expect(find.byType(DashboardEditSway), findsNothing);
     expect(find.byTooltip('Edit dashboard'), findsOneWidget);
 
     await teardown(tester);
   });
 
-  testWidgets('the desktop grid keeps its fixed layout without an edit mode', (
+  test('the two column grid seats a card that fills half a row beside the one '
+      'left without a partner, across the rows between', () {
+    expect(
+      dashboardFlowRows(const [
+        DashboardWidget.currentOutbound,
+        DashboardWidget.intranetIp,
+        DashboardWidget.profiles,
+        DashboardWidget.serviceStatus,
+        DashboardWidget.outboundMode,
+        DashboardWidget.memoryInfo,
+        DashboardWidget.usageToday,
+      ]),
+      const [
+        [DashboardWidget.currentOutbound],
+        [DashboardWidget.intranetIp, DashboardWidget.profiles],
+        [DashboardWidget.serviceStatus, DashboardWidget.memoryInfo],
+        [DashboardWidget.outboundMode],
+        [DashboardWidget.usageToday],
+      ],
+    );
+  });
+
+  const midWidth = Size(800, 900);
+
+  Future<void> mouseDrag(WidgetTester tester, Offset from, Offset by) async {
+    final gesture = await tester.startGesture(
+      from,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    for (var step = 0; step < 4; step++) {
+      await gesture.moveBy(by / 4);
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await gesture.up();
+    await settle(tester);
+  }
+
+  testWidgets('a mid-width window lays the saved cards out in two columns, a '
+      'card without a partner keeping its half', (tester) async {
+    seed(const [
+      DashboardWidget.currentOutbound,
+      DashboardWidget.intranetIp,
+      DashboardWidget.outboundMode,
+      DashboardWidget.profiles,
+      DashboardWidget.memoryInfo,
+    ]);
+    await pumpDashboard(
+      tester,
+      platform: SupportPlatform.MacOS,
+      size: midWidth,
+    );
+
+    final current = tester.getRect(find.byType(CurrentOutboundCard));
+    final intranet = tester.getRect(find.byType(IntranetIpCard));
+    final profiles = tester.getRect(find.byType(ProfilesCard));
+    final memory = tester.getRect(find.byType(MemoryInfo));
+    final bar = tester.getRect(find.byType(OutboundModeBar));
+    expect(intranet.top, greaterThan(current.bottom));
+    expect(profiles.top, intranet.top);
+    expect(profiles.left, greaterThan(intranet.right));
+    expect(bar.top, greaterThan(intranet.bottom));
+    expect(memory.top, greaterThan(bar.bottom));
+    expect(memory.left, intranet.left);
+    expect(memory.width, intranet.width);
+    expect(find.byType(ServiceStatusCard), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await teardown(tester);
+  });
+
+  testWidgets('a mid-width window edits its cards where they stand', (
     tester,
   ) async {
+    seed(const [
+      DashboardWidget.currentOutbound,
+      DashboardWidget.intranetIp,
+      DashboardWidget.profiles,
+    ]);
+    await pumpDashboard(
+      tester,
+      platform: SupportPlatform.MacOS,
+      size: midWidth,
+    );
+    // The cards sway once edited, so their boxes are read unturned.
+    Size sizeOf(Type card) =>
+        tester.renderObject<RenderBox>(find.byType(card)).size;
+    final before = sizeOf(ProfilesCard);
+    final card = tester.state(find.byType(ProfilesCard));
+    await edit(tester);
+
+    expect(find.byType(DashboardFlow), findsOneWidget);
+    expect(tester.state(find.byType(ProfilesCard)), same(card));
+    expect(sizeOf(ProfilesCard), before);
+    expect(find.byTooltip('Remove Status'), findsNothing);
+    expect(find.byTooltip('Add Traffic takeover'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Remove Profile'));
+    await settle(tester);
+    await settle(tester);
+
+    expect(saved(), const [
+      DashboardWidget.currentOutbound,
+      DashboardWidget.intranetIp,
+    ]);
+    expect(find.byType(ProfilesCard), findsNothing);
+    expect(sizeOf(IntranetIpCard), before);
+
+    await tester.tap(find.byTooltip('Add Profile'));
+    await settle(tester);
+
+    expect(saved().last, DashboardWidget.profiles);
+    expect(sizeOf(ProfilesCard), before);
+    expect(sizeOf(IntranetIpCard), before);
+
+    await tester.tap(find.byTooltip('Done'));
+    await settle(tester);
+
+    expect(find.byTooltip('Remove Profile'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await teardown(tester);
+  });
+
+  testWidgets('a card dragged onto its partner changes places with it', (
+    tester,
+  ) async {
+    seed(const [
+      DashboardWidget.currentOutbound,
+      DashboardWidget.intranetIp,
+      DashboardWidget.profiles,
+    ]);
+    await pumpDashboard(
+      tester,
+      platform: SupportPlatform.MacOS,
+      size: midWidth,
+    );
+    await edit(tester);
+
+    final from = tester.getCenter(find.byType(ProfilesCard));
+    final to = tester.getCenter(find.byType(IntranetIpCard));
+    await mouseDrag(tester, from, to - from);
+
+    expect(saved(), const [
+      DashboardWidget.currentOutbound,
+      DashboardWidget.profiles,
+      DashboardWidget.intranetIp,
+    ]);
+    expect(tester.getCenter(find.byType(ProfilesCard)).dx, closeTo(to.dx, 1));
+    expect(tester.takeException(), isNull);
+
+    await teardown(tester);
+  });
+
+  testWidgets('a card that fills a row passes a pair without parting it', (
+    tester,
+  ) async {
+    seed(const [
+      DashboardWidget.currentOutbound,
+      DashboardWidget.outboundMode,
+      DashboardWidget.intranetIp,
+      DashboardWidget.profiles,
+    ]);
+    await pumpDashboard(
+      tester,
+      platform: SupportPlatform.MacOS,
+      size: midWidth,
+    );
+    await edit(tester);
+
+    final pair = tester.getRect(find.byType(IntranetIpCard));
+    final bar = tester.getRect(find.byType(OutboundModeBar));
+    await mouseDrag(tester, bar.center, Offset(0, pair.bottom - bar.bottom));
+
+    expect(saved(), const [
+      DashboardWidget.currentOutbound,
+      DashboardWidget.intranetIp,
+      DashboardWidget.profiles,
+      DashboardWidget.outboundMode,
+    ]);
+    Size sizeOf(Type card) =>
+        tester.renderObject<RenderBox>(find.byType(card)).size;
+    expect(sizeOf(ProfilesCard).width, sizeOf(IntranetIpCard).width);
+    expect(
+      sizeOf(ProfilesCard).width,
+      lessThan(sizeOf(OutboundModeBar).width / 2),
+    );
+    expect(tester.takeException(), isNull);
+
+    await teardown(tester);
+  });
+
+  testWidgets('the wide grid swaps a cell for a card it does not show', (
+    tester,
+  ) async {
+    container
+        .read(appSettingProvider.notifier)
+        .update((state) => state.copyWith(trafficStatistics: false));
     await pumpDashboard(
       tester,
       platform: SupportPlatform.MacOS,
       size: const Size(1220, 900),
     );
+    final memory = tester.getRect(find.byType(MemoryInfo));
+    await edit(tester);
 
-    expect(find.byTooltip('Edit dashboard'), findsNothing);
-    expect(find.byType(DashboardEditor), findsNothing);
+    expect(find.byType(DashboardEditSway), findsNothing);
+    for (final label in const [
+      'Intranet IP',
+      'Profile',
+      'Service status',
+      'Memory info',
+    ]) {
+      expect(find.byTooltip('Replace $label'), findsOneWidget);
+    }
+
+    await tester.tap(find.byTooltip('Replace Memory info'));
+    await settle(tester);
+
+    final sheet = find.byType(DashboardSlotSheet);
+    Finder offered(Type card) =>
+        find.descendant(of: sheet, matching: find.byType(card));
+    expect(offered(UsageTodayCard), findsOneWidget);
+    for (final shown in const [
+      IntranetIpCard,
+      ProfilesCard,
+      ServiceStatusCard,
+      MemoryInfo,
+    ]) {
+      expect(offered(shown), findsNothing);
+    }
+
+    await tester.tap(offered(UsageTodayCard), warnIfMissed: false);
+    await settle(tester);
+
+    expect(container.read(appSettingProvider).dashboardSlots, const [
+      DashboardWidget.intranetIp,
+      DashboardWidget.profiles,
+      DashboardWidget.serviceStatus,
+      DashboardWidget.usageToday,
+    ]);
+    expect(sheet, findsNothing);
+    expect(find.byType(MemoryInfo), findsNothing);
+    expect(tester.getRect(find.byType(UsageTodayCard)), memory);
+    expect(find.byTooltip('Replace Traffic usage'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Done'));
+    await settle(tester);
+
+    expect(find.byTooltip('Replace Traffic usage'), findsNothing);
+    expect(tester.takeException(), isNull);
 
     await teardown(tester);
   });

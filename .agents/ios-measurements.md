@@ -592,3 +592,32 @@ CAAnimation; it is a spring inside the UIKit process, with initial velocity = re
   hiding and the next enters about 0.05 s later; this is independent of threadIdentifier.
 - Deliberate deviation: FlClash's dwell and queueing differ from iOS by product decision; the glass details are in
   architecture.md, Liquid Glass, banner section.
+
+## Home screen edit mode (iOS 27.0 24A5380i, widgets and icons)
+
+Read out of the home screen itself in the simulator: the jiggle from the animations `SBIconView` builds, the delays
+and the make-way spring from `SBHIconEditingSettings`, the strengths and the lift from the running icon manager, and
+the spring a duration and damping ratio stand for from the `CASpringAnimation` UIKit makes of them. The simulator
+neither runs the jiggle nor starts a drag from a synthetic touch, so none of this was filmed: the lifted preview, which
+the drag service draws in its own process, and the drop were not measured at all.
+
+- Jiggle: three endless back-and-forth animations with a random start within the first second, each half eased
+  (0.36, 0, 0.63, 1), which is a sine: a turn of ±0.03 rad with a 0.128 s half (0.256 s a cycle), a shift along x of
+  ±0.4 pt with a 0.134 s half, and one along y of ±0.4 pt with a 0.142 s half. All three scale by a strength: 1 for an
+  app icon, 0.5 for a small widget (164 pt square), 0.25 for a medium (349 x 164) and a large one.
+- Pickup: a long press of 0.5 s enters edit mode; in edit mode a touch lifts what it rests on after 0.1 s, and one that
+  moves first scrolls. The home screen scales the lifted icon or widget by 1.1 on top of UIKit's own lift.
+- Make way: the others wait 0.15 s after the dragged one comes to hang over a new place, then move on a spring given as
+  0.67 s at a damping ratio of 0.85, which UIKit turns into mass 1, stiffness 168.21, damping 22.05 (settled in
+  0.71 s). Several moving together take 0.67 to 0.85 s each. A page turns after 1 s at the edge.
+- Badges: the remove badge grows from 0.01 on a spring of mass 1, stiffness 619.6, damping 44.8 (ratio 0.9, settled in
+  0.36 s) and leaves on the same one; the Edit and Done buttons scale from 0.01 and fade in 0.2 s, ease in and out.
+- FlClash (`lib/views/dashboard/flow.dart`, `edit.dart`): a card jiggles at the strength of a medium widget, the size
+  it comes closest to, with the three cycles rounded to 20, 19 and 18 a loop of 5.12 s so the loop repeats without a
+  jump; a touch lifts after 0.1 s; the others make way 0.15 s after the held card hangs over a place, on the measured
+  spring.
+- Deliberate deviations: the lift grows a card by 1.1 but by no more than 16 pt a side, about what a medium widget
+  gains, since a card can be a whole row wide; a card a row wide in two columns jiggles at half strength again, a size
+  iOS has no widget for; a mouse or trackpad drags at once, as desktop lists do; a card let go before the others made
+  way lands where it hung rather than where it came from; the held card stays still and the lift keeps its own 0.2 s
+  ease, both unmeasured.

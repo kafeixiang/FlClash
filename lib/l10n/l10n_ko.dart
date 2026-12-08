@@ -3458,6 +3458,11 @@ class AppLocalizationsKo extends AppLocalizations {
   String get dashboardAddableSection => '추가 가능';
 
   @override
+  String dashboardReplaceCard(Object name) {
+    return '$name 교체';
+  }
+
+  @override
   String customImportDroppedSubRules(num count, Object label) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

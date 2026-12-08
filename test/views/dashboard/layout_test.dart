@@ -348,7 +348,7 @@ void main() {
     await teardown(tester);
   });
 
-  testWidgets('a mid-width window stacks the same cards in two columns', (
+  testWidgets('a mid-width window stacks its saved cards in two columns', (
     tester,
   ) async {
     await pumpDashboard(tester, const Size(800, 900));
@@ -362,31 +362,33 @@ void main() {
     final mode = rectOf(tester, OutboundModeBar);
     final tun = tester.getRect(find.byType(NetworkTakeoverTile).last);
     final intranet = rectOf(tester, IntranetIpCard);
-    final profile = rectOf(tester, ProfilesCard);
+    final service = rectOf(tester, ServiceStatusCard);
 
     expect(current.width, 800 - 16 - 24);
     expect(current.width, closeTo(upload.width * 2 + gap, 0.01));
     expect(mode.width, current.width);
     expect(tun.width, closeTo(upload.width, 0.01));
     expect(intranet.top, tun.bottom + gap);
-    expect(profile.top, intranet.top);
-    expect(profile.left, closeTo(intranet.right + gap, 0.01));
-    final service = rectOf(tester, ServiceStatusCard);
+    expect(service.top, intranet.top);
+    expect(service.left, closeTo(intranet.right + gap, 0.01));
     expect(service.width, closeTo(upload.width, 0.01));
-    expect(rectOf(tester, MemoryInfo).top, service.top);
+    expect(find.byType(MemoryInfo), findsNothing);
     expect(find.byType(OutboundModeCard), findsNothing);
     expect(tester.takeException(), isNull);
 
     await tester.scrollUntilVisible(
-      find.byType(ProxyGroupsSummaryCard),
+      find.byType(ConnectionStatsCard),
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    final stats = rectOf(tester, ConnectionStatsCard);
+    final profile = rectOf(tester, ProfilesCard);
     final groups = rectOf(tester, ProxyGroupsSummaryCard);
+    final stats = rectOf(tester, ConnectionStatsCard);
+    expect(groups.top, profile.top);
+    expect(groups.left, closeTo(profile.right + gap, 0.01));
+    expect(stats.top, profile.bottom + gap);
+    expect(stats.left, profile.left);
     expect(stats.width, closeTo(upload.width, 0.01));
-    expect(groups.top, stats.top);
-    expect(groups.left, closeTo(stats.right + gap, 0.01));
     expect(find.byType(ConnectionsTableCard), findsNothing);
     expect(find.byType(Scrollable), findsOneWidget);
     expect(tester.takeException(), isNull);

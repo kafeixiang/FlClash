@@ -3587,6 +3587,11 @@ class AppLocalizationsFr extends AppLocalizations {
   String get dashboardAddableSection => 'Disponibles à l’ajout';
 
   @override
+  String dashboardReplaceCard(Object name) {
+    return 'Remplacer « $name »';
+  }
+
+  @override
   String customImportDroppedSubRules(num count, Object label) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

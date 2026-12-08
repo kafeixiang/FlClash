@@ -3541,6 +3541,11 @@ class AppLocalizationsRu extends AppLocalizations {
   String get dashboardAddableSection => 'Можно добавить';
 
   @override
+  String dashboardReplaceCard(Object name) {
+    return 'Заменить «$name»';
+  }
+
+  @override
   String customImportDroppedSubRules(num count, Object label) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
