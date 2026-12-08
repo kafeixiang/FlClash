@@ -509,7 +509,6 @@ class _TableState<T> extends ConsumerState<_Table<T>>
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = context.colorScheme;
     final rowHeight = widget.rowHeight;
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -524,9 +523,6 @@ class _TableState<T> extends ConsumerState<_Table<T>>
         final items = sorted.length > _maxFeedRows
             ? sorted.sublist(0, _maxFeedRows)
             : sorted;
-        final headerStyle = AppTextStyle.caption1
-            .of(context, emphasized: true)
-            .copyWith(color: colorScheme.onSurfaceVariant);
         final headerHeight =
             _headerHeight * DashboardDensityScope.scaleOf(context);
         final overflows =
@@ -580,37 +576,7 @@ class _TableState<T> extends ConsumerState<_Table<T>>
               child: Surface.transparent(
                 shape: shape,
                 clipBehavior: Clip.antiAlias,
-                child: TableColumnResizer(
-                  columns: layouts,
-                  widths: widths,
-                  onResize: (boundary, delta) =>
-                      resizeColumn(layouts, widths, boundary, delta),
-                  onResizeEnd: saveColumnWidths,
-                  onReset: resetColumnWidths,
-                  child: TableCells(
-                    columns: layouts,
-                    widths: widths,
-                    height: headerHeight,
-                    inset: 0,
-                    cells: [
-                      for (final column in columns)
-                        RecordHeaderCell(
-                          label: column.layout.label,
-                          end: column.layout.end,
-                          style: headerStyle,
-                          inset: _cellInset,
-                          descending: _sort?.columnId == column.id
-                              ? _sort?.descending
-                              : null,
-                          onTap: column.sortKey == null
-                              ? null
-                              : () => setState(
-                                  () => _sort = nextRecordSort(_sort, column),
-                                ),
-                        ),
-                    ],
-                  ),
-                ),
+                child: _header(columns, widths, headerHeight),
               ),
             ),
             Expanded(
@@ -631,6 +597,42 @@ class _TableState<T> extends ConsumerState<_Table<T>>
           ],
         );
       },
+    );
+  }
+
+  Widget _header(List<RecordColumn<T>> columns, List<double> widths, double h) {
+    final layouts = [for (final column in columns) column.layout];
+    final style = AppTextStyle.caption1
+        .of(context, emphasized: true)
+        .copyWith(color: context.colorScheme.onSurfaceVariant);
+    return TableColumnResizer(
+      columns: layouts,
+      widths: widths,
+      onResize: (boundary, delta) =>
+          resizeColumn(layouts, widths, boundary, delta),
+      onResizeEnd: saveColumnWidths,
+      onReset: resetColumnWidths,
+      child: TableCells(
+        columns: layouts,
+        widths: widths,
+        height: h,
+        inset: 0,
+        cells: [
+          for (final column in columns)
+            RecordHeaderCell(
+              label: column.layout.label,
+              end: column.layout.end,
+              style: style,
+              inset: _cellInset,
+              descending: _sort?.columnId == column.id
+                  ? _sort?.descending
+                  : null,
+              onTap: column.sortKey == null
+                  ? null
+                  : () => setState(() => _sort = nextRecordSort(_sort, column)),
+            ),
+        ],
+      ),
     );
   }
 }
