@@ -220,8 +220,8 @@ class _LogsViewState extends ConsumerState<LogsView>
     }
   }
 
-  /// Kept while the width and the dragged widths stay, so the rows built
-  /// with it are not built again.
+  /// Kept while the width, the dragged widths and the locale stay, so the
+  /// rows built with it are not built again.
   LogTable _tableOf(BuildContext context, double width) {
     final table = _table;
     final key = _tableKey;

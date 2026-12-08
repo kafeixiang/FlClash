@@ -203,6 +203,18 @@ void main() {
     await teardownCard(tester);
   });
 
+  testWidgets('a new language relabels the counts', (tester) async {
+    await pumpCard(tester);
+    expect(find.text('Live connections'), findsOneWidget);
+
+    await pumpCard(tester, locale: const Locale('fr'));
+
+    expect(find.text('Connexions en direct'), findsOneWidget);
+    expect(find.text('Live connections'), findsNothing);
+
+    await teardownCard(tester);
+  });
+
   testWidgets('every count opens its own list in a sheet', (tester) async {
     await pumpCard(tester);
 

@@ -543,6 +543,7 @@ class _TableState<T> extends ConsumerState<_Table<T>>
           itemBuilder: (_, index) => MemoBuilder(
             inputs: [
               widget.items,
+              context.appLocalizations,
               _sort,
               index,
               rowHeight,

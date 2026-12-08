@@ -353,8 +353,8 @@ class _RequestsViewState extends ConsumerState<RequestsView>
     );
   }
 
-  /// A hidden segment's list keeps its place and does no work: its clock
-  /// stops and the changes it misses wait for it to show.
+  /// A hidden segment's list keeps its place and its clock stops; one that
+  /// follows the end leaves the changes it misses until it shows.
   Widget _keptSegment(RequestsSegment segment) {
     final shown = segment == _segment;
     if (_kept[segment] case final kept? when kept.offstage != shown) {

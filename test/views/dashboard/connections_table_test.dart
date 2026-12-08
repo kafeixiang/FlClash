@@ -106,6 +106,47 @@ void main() {
   double topOf(WidgetTester tester, String host) =>
       tester.getTopLeft(find.textContaining(host)).dy;
 
+  testWidgets('a new language relabels the rows the table keeps', (
+    tester,
+  ) async {
+    container.read(dnsQueriesProvider.notifier).addQueries([
+      DnsQuery(
+        domain: 'alpha.test',
+        type: 'A',
+        initiator: DnsQueryInitiator.other,
+        time: DateTime.utc(2026),
+      ),
+    ]);
+    await pumpRequestsTable(tester);
+    final card = find.byType(ConnectionsTableCard);
+    await tester.tap(
+      find.descendant(of: card, matching: find.text('DNS queries')),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    Finder inRows(String text) => find.descendant(
+      of: find.descendant(of: card, matching: find.byType(PrismListView)),
+      matching: find.text(text),
+    );
+    expect(inRows('Other'), findsOneWidget);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const TestApp(
+          locale: Locale('fr'),
+          child: DashboardView(platform: SupportPlatform.MacOS),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(inRows('Autre'), findsOneWidget);
+    expect(inRows('Other'), findsNothing);
+
+    await teardown(tester);
+  });
+
   testWidgets('tapping a column head sorts the card table', (tester) async {
     await pumpRequestsTable(tester);
 

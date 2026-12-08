@@ -79,15 +79,16 @@ class _ConnectionStatsCardState extends ConsumerState<ConnectionStatsCard>
 
   @override
   Widget build(BuildContext context) {
+    final appLocalizations = context.appLocalizations;
     final radius =
         dashboardCardRadius(DashboardDensityScope.of(context)) - _inset;
     Widget stat(DashboardFeed feed, int count) => MemoBuilder(
-      inputs: [feed, radius, count],
+      inputs: [feed, radius, count, appLocalizations],
       builder: (_) =>
           _Stat(feed: feed, shape: AppShape.all(radius), count: _Count(count)),
     );
     return DashboardCard(
-      semanticLabel: context.appLocalizations.connectionStats,
+      semanticLabel: appLocalizations.connectionStats,
       padding: const EdgeInsets.all(_inset),
       child: Row(
         children: [
