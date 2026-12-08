@@ -584,17 +584,19 @@ more than one, the total count. An action that needs confirming, such as a force
 the deck: its card swaps its foot in place, with a cross-fade, for the question and a Cancel and confirm pair of equal
 width, at the same size.
 
-The dashboard's probe cards, `ServiceStatusCard` and `CurrentOutboundCard`, hold nothing back themselves: a card
-shows its cache entry as it is. What keeps one from flashing a failure through a start and taking it back is in the
-cache (Route Consistency): no probe leaves on the tap, since `proxied` turns with the Core's epoch once the listeners
-are up, and a failure that came back before its deadline stays checking until a second attempt agrees.
+The dashboard's probe cards, `ServiceStatusCard` and the status card's `ExitStatusContent`, hold nothing back
+themselves: a card shows its cache entry as it is. What keeps one from flashing a failure through a start and taking
+it back is in the cache (Route Consistency): no probe leaves on the tap, since `proxied` turns with the Core's epoch
+once the listeners are up, and a failure that came back before its deadline stays checking until a second attempt
+agrees.
 
-The status card, `StatusCard`, comes in two styles, `AppSettingProps.statusCardStyle`: `CurrentOutboundCard` with the
-exit address, and `RunStatusCard` with the run time over the profile and the outbound mode, each switched from the
-card. The second is for a user who wants no exit address looked up: it never reads `outboundIpProbeProvider`, so
-nothing it shows may come to depend on a probe. The card holds the start button and is never removed, so in the
-dashboard's edit mode it wears `StatusStyleBadge` where another card wears its remove badge, and the badge turns it to
-the other style where it stands, in every layout.
+The status card, `StatusCard`, takes two settings that combine freely. `AppSettingProps.statusCardStyle` is how it
+looks: its backdrop and start button. `statusCardExitAddress` is what it says: `ExitStatusContent` with the exit
+address, or `RunTimeStatusContent` with the run time over the profile and the outbound mode. The second is for a user
+who wants no exit address looked up: it never reads `outboundIpProbeProvider`, so nothing it shows may come to depend
+on a probe, and the previews in the settings sheet draw `ExitStatusPreview` for the same reason. Both contents lay out
+by `statusMetricsOf` and stand equally tall. The card holds the start button and is never removed, so in the
+dashboard's edit mode it wears `StatusSettingsBadge` where another card wears its remove badge.
 
 ## Route Consistency
 
