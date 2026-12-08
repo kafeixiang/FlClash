@@ -773,6 +773,107 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
     });
+
+    test(
+      'MemorySnapshot compares by value and hashes equal snapshots alike',
+      () {
+        MemorySnapshot make(int app) => MemorySnapshot(
+          app: app,
+          coreTotal: 50,
+          core: const CoreMemoryStats(rss: 50, heapInuse: 20),
+          coreInProcess: true,
+        );
+        final a = make(100);
+        final b = make(100);
+        final c = make(101);
+
+        expect(identical(a, b), isFalse);
+        expect(a, b);
+        expect(a.hashCode, b.hashCode);
+        expect(a, isNot(c));
+      },
+    );
+
+    testWidgets(
+      'identical memory polls rebuild neither MemoryInfo summary nor detail sheet',
+      (tester) async {
+        var reads = 0;
+        Future<MemorySnapshot> readMemory() async {
+          reads++;
+          return MemorySnapshot.resolve(
+            rss: 300 * 1024 * 1024,
+            core: const CoreMemoryStats(rss: 100 * 1024 * 1024),
+            coreInProcess: false,
+          );
+        }
+
+        await tester.pumpWidget(
+          TestApp(
+            wrapInProviderScope: true,
+            homeBuilder: _scaffoldBody,
+            child: SizedBox(
+              width: 380,
+              child: MemoryInfo(memoryReader: readMemory),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(reads, 1);
+
+        var summaryRebuilds = 0;
+        final previous = debugOnRebuildDirtyWidget;
+        debugOnRebuildDirtyWidget = (element, _) {
+          if (element.widget.runtimeType.toString() == '_MemorySummary') {
+            summaryRebuilds++;
+          }
+        };
+        addTearDown(() => debugOnRebuildDirtyWidget = previous);
+
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump();
+
+        expect(reads, 3);
+        expect(summaryRebuilds, 0);
+
+        debugOnRebuildDirtyWidget = previous;
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+
+        var sheetReads = 0;
+        await openSheet(
+          tester,
+          reader: () async {
+            sheetReads++;
+            return MemorySnapshot.resolve(
+              rss: 8 * 1024 * 1024,
+              core: stats,
+              coreInProcess: false,
+            );
+          },
+        );
+        final initialReads = sheetReads;
+
+        var sheetRebuilds = 0;
+        debugOnRebuildDirtyWidget = (element, _) {
+          if (element.widget is MemoryDetailSheet) {
+            sheetRebuilds++;
+          }
+        };
+
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump();
+
+        expect(sheetReads, greaterThan(initialReads));
+        expect(sheetRebuilds, 0);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   });
 }
 

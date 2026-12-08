@@ -27,12 +27,22 @@ class _Entry {
 
   final int seq;
 
+  _Entry? prev;
+  _Entry? next;
+  _Entry? activePrev;
+  _Entry? activeNext;
+  bool inActive = false;
+
   _Entry(this.info, this.slot, this.seq);
 }
 
 class _Entries {
   final byId = <int, _Entry>{};
   final closedOrder = Queue<int>();
+  _Entry? head;
+  _Entry? tail;
+  _Entry? activeHead;
+  _Entry? activeTail;
 
   /// Never before the latest start held.
   DateTime? latestStart;
@@ -84,6 +94,43 @@ class ConnectionLog {
       _list ??= List.unmodifiable(_entries.byId.values.map(_infoOf));
 
   int get length => _entries.byId.length;
+
+  /// Active connections newest-first plus TCP/UDP counts in O(active) without
+  /// materializing [list] or scanning closed entries.
+  ({List<TrackerInfo> active, int tcpCount, int udpCount}) activeSnapshot() {
+    final out = <TrackerInfo>[];
+    var tcp = 0;
+    for (
+      var entry = _entries.activeTail;
+      entry != null;
+      entry = entry.activePrev
+    ) {
+      final info = _infoOf(entry);
+      out.add(info);
+      final net = info.metadata.network;
+      if (net.length == 3 &&
+          (net.codeUnitAt(0) | 32) == 116 &&
+          (net.codeUnitAt(1) | 32) == 99 &&
+          (net.codeUnitAt(2) | 32) == 112) {
+        tcp++;
+      }
+    }
+    return (active: out, tcpCount: tcp, udpCount: out.length - tcp);
+  }
+
+  /// Up to [limit] most recent connections newest-first in O(limit).
+  List<TrackerInfo> recentReversed(int limit) {
+    if (limit <= 0 || _entries.tail == null) return const [];
+    final out = <TrackerInfo>[];
+    for (
+      var entry = _entries.tail;
+      entry != null && out.length < limit;
+      entry = entry.prev
+    ) {
+      out.add(_infoOf(entry));
+    }
+    return out;
+  }
 
   /// A poll's slots hold only within one lineage.
   Object get lineage => _entries;
@@ -417,8 +464,94 @@ class ConnectionLog {
     );
     _entries.closedOrder.add(id);
     _entries.open[entry.slot] = 0;
+    _unlinkActive(entry);
     _record(ConnectionChangeKind.closed, id);
     return true;
+  }
+
+  void _linkAll(_Entry entry) {
+    final entries = _entries;
+    final prev = entries.tail;
+    entry.prev = prev;
+    entry.next = null;
+    if (prev == null) {
+      entries.head = entry;
+    } else {
+      prev.next = entry;
+    }
+    entries.tail = entry;
+  }
+
+  void _unlinkAll(_Entry entry) {
+    final entries = _entries;
+    final prev = entry.prev;
+    final next = entry.next;
+    if (prev == null) {
+      entries.head = next;
+    } else {
+      prev.next = next;
+    }
+    if (next == null) {
+      entries.tail = prev;
+    } else {
+      next.prev = prev;
+    }
+    entry.prev = null;
+    entry.next = null;
+  }
+
+  void _linkActive(_Entry entry) {
+    if (entry.inActive) return;
+    final entries = _entries;
+    final prev = entries.activeTail;
+    entry.activePrev = prev;
+    entry.activeNext = null;
+    if (prev == null) {
+      entries.activeHead = entry;
+    } else {
+      prev.activeNext = entry;
+    }
+    entries.activeTail = entry;
+    entry.inActive = true;
+  }
+
+  void _unlinkActive(_Entry entry) {
+    if (!entry.inActive) return;
+    final entries = _entries;
+    final prev = entry.activePrev;
+    final next = entry.activeNext;
+    if (prev == null) {
+      entries.activeHead = next;
+    } else {
+      prev.activeNext = next;
+    }
+    if (next == null) {
+      entries.activeTail = prev;
+    } else {
+      next.activePrev = prev;
+    }
+    entry.activePrev = null;
+    entry.activeNext = null;
+    entry.inActive = false;
+  }
+
+  void _rebuildLinks() {
+    final entries = _entries;
+    entries.head = null;
+    entries.tail = null;
+    entries.activeHead = null;
+    entries.activeTail = null;
+    for (final entry in entries.byId.values) {
+      entry.prev = null;
+      entry.next = null;
+      entry.activePrev = null;
+      entry.activeNext = null;
+      entry.inActive = false;
+      _linkAll(entry);
+      if (entries.open[entry.slot] == 1) {
+        _linkActive(entry);
+      }
+    }
   }
 
   void _replace(_Entry entry, TrackerInfo info) {
@@ -448,6 +581,8 @@ class ConnectionLog {
     while (closedOrder.length > closedCapacity) {
       final id = closedOrder.removeFirst();
       final entry = entries.byId.remove(id)!;
+      _unlinkAll(entry);
+      _unlinkActive(entry);
       trimmed[id] = _infoOf(entry);
       if (trimmed.length > closedCapacity) {
         trimmed.remove(trimmed.keys.first);
@@ -498,6 +633,10 @@ class ConnectionLog {
     entries.byId[trackerInfo.id] = entry;
     entries.bySlot[entry.slot] = entry;
     entries.open[entry.slot] = trackerInfo.isActive ? 1 : 0;
+    _linkAll(entry);
+    if (trackerInfo.isActive) {
+      _linkActive(entry);
+    }
     entries.rankSpeed[entry.slot] = 0;
     _writeTraffic(entry.slot, trackerInfo);
     if (trackerInfo.failure != null) {
@@ -534,6 +673,7 @@ class ConnectionLog {
     for (final entry in moved) {
       byId[entry.info.id] = entry;
     }
+    _rebuildLinks();
   }
 
   @override

@@ -460,6 +460,63 @@ void main() {
       }
     }
   });
+
+  test(
+    'activeSnapshot and recentReversed match list.reversed across mutations',
+    () {
+      final empty = ConnectionLog(4).activeSnapshot();
+      expect(empty.active, isEmpty);
+      expect(empty.tcpCount, 0);
+      expect(empty.udpCount, 0);
+      expect(ConnectionLog(4).recentReversed(5), isEmpty);
+
+      TrackerInfo item(int id, {required int second, String network = 'tcp'}) =>
+          TrackerInfo(
+            id: id,
+            start: _t0.add(Duration(seconds: second)),
+            metadata: Metadata(network: network, host: '$id.example.com'),
+            chains: const ['Proxy'],
+            rule: 'MATCH',
+            rulePayload: '',
+          );
+
+      var log = ConnectionLog(2);
+      log = log.open([
+        item(1, second: 1, network: 'TCP'),
+        item(2, second: 3, network: 'udp'),
+        item(3, second: 5, network: 'tcp'),
+      ]);
+      log = log.open([item(4, second: 2, network: 'UDP')]);
+      log = log.close([1, 2], _t0.add(const Duration(seconds: 6)));
+      log = log.open([item(5, second: 7, network: 'Tcp')]);
+      log = log.close([4], _t0.add(const Duration(seconds: 8)));
+
+      final activeWithTraffic = [
+        item(3, second: 5, network: 'tcp').copyWith(upload: 120, download: 480),
+        item(5, second: 7, network: 'Tcp').copyWith(upload: 50, download: 90),
+      ];
+      log = log.poll(
+        activeWithTraffic,
+        _details(activeWithTraffic),
+        _t0.add(const Duration(seconds: 9)),
+      );
+
+      final snap = log.activeSnapshot();
+      final recent2 = log.recentReversed(2);
+      final recentAll = log.recentReversed(99);
+      expect(log.recentReversed(0), isEmpty);
+
+      final expectedReversed = log.list.reversed.toList();
+      final expectedActive = expectedReversed.where((e) => e.isActive).toList();
+
+      expect(snap.active.map((e) => e.id).toList(), [5, 3]);
+      expect(snap.active, expectedActive);
+      expect(snap.tcpCount, 2);
+      expect(snap.udpCount, 0);
+      expect(recent2, expectedReversed.take(2).toList());
+      expect(recentAll, expectedReversed);
+    },
+  );
 }
 
 List<Object?> _state(ConnectionLog log) => [

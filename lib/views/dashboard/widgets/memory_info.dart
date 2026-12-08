@@ -36,6 +36,18 @@ class MemorySnapshot {
 
   int get coreOther => max(0, coreTotal - (core?.runtimeTotal ?? 0));
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MemorySnapshot &&
+          app == other.app &&
+          coreTotal == other.coreTotal &&
+          core == other.core &&
+          coreInProcess == other.coreInProcess;
+
+  @override
+  int get hashCode => Object.hash(app, coreTotal, core, coreInProcess);
+
   /// On Android the Core shares the app process, so its runtime accounting is
   /// carved out of the process RSS instead of added on top of it.
   static MemorySnapshot resolve({
@@ -311,7 +323,7 @@ class _MemoryDetailSheetState extends ConsumerState<MemoryDetailSheet>
   @override
   Future<void> poll(PollGuard isCurrent) async {
     final memory = await _readMemory(ref, widget.memoryReader);
-    if (memory == null || !isCurrent()) {
+    if (memory == null || !isCurrent() || memory == _snapshot) {
       return;
     }
     setState(() => _snapshot = memory);
@@ -328,7 +340,9 @@ class _MemoryDetailSheetState extends ConsumerState<MemoryDetailSheet>
     if (memory == null || !mounted) {
       return 0;
     }
-    setState(() => _snapshot = memory);
+    if (memory != _snapshot) {
+      setState(() => _snapshot = memory);
+    }
     return max(0, before - memory.total);
   }
 

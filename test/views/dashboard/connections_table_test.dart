@@ -361,4 +361,100 @@ void main() {
 
     await teardown(tester);
   });
+
+  testWidgets('an idle poll with an unchanged empty log does not rebuild', (
+    tester,
+  ) async {
+    final connections = await pumpLiveCard(tester, const []);
+    connections.read(requestsProvider.notifier).addRequests([
+      _request(1, 'closed.test', 100).copyWith(closedAt: DateTime.utc(2026)),
+    ]);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+
+    var cardRebuilds = 0;
+    final previous = debugOnRebuildDirtyWidget;
+    debugOnRebuildDirtyWidget = (element, _) {
+      if (element.widget is ConnectionsTableCard) {
+        cardRebuilds++;
+      }
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = previous);
+
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+    }
+
+    expect(cardRebuilds, 0);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets(
+    'switching from connections to requests and back repopulates active rows',
+    (tester) async {
+      await pumpLiveCard(tester, [
+        _connection(1, network: 'tcp'),
+        _connection(2, network: 'udp'),
+      ]);
+      expect(find.text('TCP 1'), findsOneWidget);
+      expect(find.text('UDP 1'), findsOneWidget);
+
+      final card = find.byType(ConnectionsTableCard);
+      await tester.tap(
+        find.descendant(of: card, matching: find.text('Recent requests')),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+
+      await tester.tap(
+        find.descendant(of: card, matching: find.text('Live connections')),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('TCP 1'), findsOneWidget);
+      expect(find.text('UDP 1'), findsOneWidget);
+      expect(
+        find.textContaining('host-1.test', findRichText: true),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('host-2.test', findRichText: true),
+        findsOneWidget,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+    },
+  );
+
+  testWidgets('sorting recent requests ranks items past the visible feed cap', (
+    tester,
+  ) async {
+    container.read(requestsProvider.notifier)
+      ..value = ConnectionLog(500)
+      ..addRequests([
+        for (var i = 0; i < 150; i++)
+          _request(i + 1, 'req-$i.test', i == 0 ? 1 << 30 : i),
+      ]);
+    await pumpRequestsTable(tester);
+
+    expect(
+      find.textContaining('req-149.test', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.textContaining('req-0.test', findRichText: true), findsNothing);
+
+    await tester.tap(find.text('Traffic'));
+    await tester.pump();
+
+    expect(
+      find.textContaining('req-0.test', findRichText: true),
+      findsOneWidget,
+    );
+
+    await teardown(tester);
+  });
 }

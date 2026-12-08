@@ -58,9 +58,11 @@ class DashboardCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final density = DashboardDensityScope.of(context);
     final shape = AppShape.all(dashboardCardRadius(density));
-    final content = Padding(
-      padding: padding ?? dashboardCardPadding(density),
-      child: child,
+    final content = RepaintBoundary(
+      child: Padding(
+        padding: padding ?? dashboardCardPadding(density),
+        child: child,
+      ),
     );
     final onTap = this.onTap;
     final color = DashboardColors.of(context).card;
@@ -107,6 +109,8 @@ class _CardShadowPainter extends CustomPainter {
   });
 
   static const _fillRim = 1.0;
+  static const _maxCacheEntries = 64;
+  static final _insetCache = <(BorderRadius, double, double), double?>{};
 
   final RoundedSuperellipseBorder shape;
   final List<BoxShadow> shadows;
@@ -155,25 +159,33 @@ class _CardShadowPainter extends CustomPainter {
   /// Where the clip may start from a corner, clear of the fill's rim; null
   /// when the card is too small to hide any shadow.
   double? _straightFrom(Rect rect) {
-    final outline = shape.borderRadius
-        .resolve(textDirection)
-        .toRSuperellipse(rect);
+    final resolved = shape.borderRadius.resolve(textDirection);
+    final key = (resolved, rect.width, rect.height);
+    if (_insetCache.containsKey(key)) {
+      return _insetCache[key];
+    }
+    final outline = resolved.toRSuperellipse(rect);
     final half = rect.shortestSide / 2;
     var outside = 0.0;
     var inside = half;
-    if (!outline.contains(Offset(inside, _fillRim))) {
-      return null;
-    }
-    while (inside - outside > 0.25) {
-      final middle = (outside + inside) / 2;
-      if (outline.contains(Offset(middle, _fillRim))) {
-        inside = middle;
-      } else {
-        outside = middle;
+    double? result;
+    if (outline.contains(Offset(inside, _fillRim))) {
+      while (inside - outside > 0.25) {
+        final middle = (outside + inside) / 2;
+        if (outline.contains(Offset(middle, _fillRim))) {
+          inside = middle;
+        } else {
+          outside = middle;
+        }
       }
+      final from = inside + _fillRim;
+      result = from < half ? from : null;
     }
-    final from = inside + _fillRim;
-    return from < half ? from : null;
+    if (_insetCache.length >= _maxCacheEntries) {
+      _insetCache.clear();
+    }
+    _insetCache[key] = result;
+    return result;
   }
 
   @override
