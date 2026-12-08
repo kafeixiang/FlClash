@@ -594,7 +594,7 @@ extension TailscaleExt on Tailscale {
     final labels = (await deviceNames()).map(_dnsLabel);
     return copyWith(
       hostname: labels.firstWhere(
-        (label) => label.isNotEmpty,
+        (label) => label.contains(RegExp('[a-z]')),
         orElse: () => '',
       ),
     );

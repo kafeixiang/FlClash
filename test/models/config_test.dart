@@ -728,8 +728,9 @@ void main() {
       expect(await sentFor(['b' * 80]), 'b' * 63);
     });
 
-    test('takes the model when the device name leaves nothing', () async {
+    test('takes the model when the device name leaves no letter', () async {
       expect(await sentFor(['我的手机', 'M2011K2C']), 'm2011k2c');
+      expect(await sentFor(['小米11', 'M2011K2C']), 'm2011k2c');
       expect(await sentFor(['', 'Pixel 8']), 'pixel-8');
       expect(await sentFor(['手机', '']), isNull);
       expect(await sentFor([]), isNull);
