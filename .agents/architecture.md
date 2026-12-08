@@ -666,11 +666,16 @@ force or is being asked again. The mechanism has three parts.
   check is one to four full HTTPS fetches where a delay test is a single empty request.
 
 `ipQuality(ip)` in `lib/providers/ip_quality.dart` is keyed by the outbound IP found, so a route change reaches it as
-a new IP and an unchanged IP reuses the result. A lookup races its sources the way the IP check does and takes the
-first one that determines a type. A success is saved to the `IpQualities` table and answers for that IP, across
-restarts, until `ipQualityMaxAge` (three days) has passed; a shown result is asked again when it expires,
-and invalidating the provider (the sheet's check again) skips the saved record. A failure is not saved, and Riverpod's
-automatic retry is off because a retry after an HTTP 429 spends the same per-outbound-IP quota again.
+a new IP and an unchanged IP reuses the result. A lookup asks every source that reports VPN, proxy and Tor and waits
+for all of them, so an address scores the same whichever answers first; the other sources are asked only while the
+type is still unknown, and cannot give a score unless they report those three. The score (`IpQualityExt` in
+`lib/models/ip_quality.dart`) is the app's own: 100, less points for the address type and each flag, VPN and proxy in
+proportion to the sources reporting them, Tor and abuse in full for any one. No third-party score is read:
+Scamalytics' terms forbid scraping its pages, and its API quota cannot serve every install from one key. A success is
+saved to the `IpQualities` table and answers for that IP, across restarts, until `ipQualityMaxAge` (three days) has
+passed; a shown result is asked again when it expires, and invalidating the provider (the sheet's check again) skips
+the saved record. A record an older build saved fails to decode and is asked again. A failure is not saved, and
+Riverpod's automatic retry is off because a retry after an HTTP 429 spends the same per-outbound-IP quota again.
 
 ## UI Layer
 
