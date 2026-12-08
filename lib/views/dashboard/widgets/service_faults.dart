@@ -33,8 +33,8 @@ class ServiceFaultsButton extends StatelessWidget {
       tooltip: context.appLocalizations.serviceFaults,
       glyph: AppGlyphs.error,
       label: '${faults.length}',
-      background: colorScheme.errorContainer,
-      foreground: colorScheme.onErrorContainer,
+      background: colorScheme.errorFill,
+      foreground: colorScheme.onErrorFill,
       onPressed: () => unawaited(_handlePressed()),
     );
   }

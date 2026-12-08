@@ -118,7 +118,7 @@ class LiveStatusDeckCard extends ConsumerWidget {
             ask.run();
             onUnask();
           },
-          style: _buttonStyle(colorScheme.error, colorScheme.onError),
+          style: _buttonStyle(colorScheme.errorFill, colorScheme.onErrorFill),
           child: Text(ask.label),
         ),
       ),

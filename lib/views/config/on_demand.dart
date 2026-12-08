@@ -208,12 +208,10 @@ class _OnDemandViewState extends ConsumerState<OnDemandView>
       child: ElasticButton(
         child: FilledButton(
           style: ButtonStyle.from(
-            backgroundColor: authorized
-                ? null
-                : context.colorScheme.errorContainer,
+            backgroundColor: authorized ? null : context.colorScheme.errorFill,
             foregroundColor: authorized
                 ? null
-                : context.colorScheme.onErrorContainer,
+                : context.colorScheme.onErrorFill,
             padding: const EdgeInsets.symmetric(
               horizontal: _authorizeButtonPadding,
             ),

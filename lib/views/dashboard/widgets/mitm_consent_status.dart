@@ -20,8 +20,8 @@ final class MitmConsentStatus extends LiveStatus {
   LiveStatusPill pillOf(BuildContext context) {
     final colorScheme = context.colorScheme;
     return (
-      fill: colorScheme.warningContainer,
-      content: colorScheme.onWarningContainer,
+      fill: colorScheme.warningFill,
+      content: colorScheme.onWarningFill,
       label: context.appLocalizations.mitmModulesTurnedOff,
       glyph: const GlyphIcon(AppGlyphs.puzzle, fill: 1),
     );
@@ -45,8 +45,8 @@ final class MitmConsentStatus extends LiveStatus {
       action: (
         label: appLocalizations.view,
         onPressed: scope.effect(() => unawaited(_reviewModules(context, ref))),
-        background: colorScheme.warning,
-        foreground: colorScheme.onWarning,
+        background: colorScheme.warningFill,
+        foreground: colorScheme.onWarningFill,
       ),
       ask: null,
     );
@@ -100,9 +100,9 @@ class _ConsentHero extends StatelessWidget {
     final colorScheme = context.colorScheme;
     final rest = names.length - _shownNames;
     return LiveStatusBadgeHero(
-      color: colorScheme.warning,
+      color: colorScheme.warningFill,
       glyph: AppGlyphs.puzzle,
-      glyphColor: colorScheme.onWarning,
+      glyphColor: colorScheme.onWarningFill,
       fill: 1,
       chips: [
         for (final text in [...names.take(_shownNames), if (rest > 0) '+$rest'])

@@ -226,8 +226,8 @@ class _RunningCoreButton extends StatelessWidget {
       tooltip: context.appLocalizations.liveStatus,
       style: statusBadgeStyle(
         context,
-        background: colorScheme.successContainer,
-        foreground: colorScheme.onSuccessContainer,
+        background: colorScheme.successFill,
+        foreground: colorScheme.onSuccessFill,
       ),
       onPressed: onPressed,
       icon: const GlyphIcon(AppGlyphs.check, fill: 1),

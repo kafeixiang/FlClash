@@ -49,8 +49,8 @@ final class CoreLiveStatus extends LiveStatus {
     final appLocalizations = context.appLocalizations;
     return phase == CoreStatus.disconnected
         ? (
-            fill: colorScheme.errorContainer,
-            content: colorScheme.onErrorContainer,
+            fill: colorScheme.errorFill,
+            content: colorScheme.onErrorFill,
             label: appLocalizations.coreStopped,
             glyph: const GlyphIcon(AppGlyphs.error, fill: 1),
           )
@@ -86,8 +86,8 @@ final class CoreLiveStatus extends LiveStatus {
         action: (
           label: appLocalizations.restartCore,
           onPressed: restart,
-          background: colorScheme.error,
-          foreground: colorScheme.onError,
+          background: colorScheme.errorFill,
+          foreground: colorScheme.onErrorFill,
         ),
         ask: null,
       ),
@@ -172,8 +172,8 @@ final class UpdateStatus extends LiveStatus {
     final appLocalizations = context.appLocalizations;
     return switch (download) {
       UpdateReady() => (
-        fill: colorScheme.successContainer,
-        content: colorScheme.onSuccessContainer,
+        fill: colorScheme.successFill,
+        content: colorScheme.onSuccessFill,
         label: appLocalizations.updateReady,
         glyph: const GlyphIcon(AppGlyphs.checkCircle, fill: 1),
       ),
@@ -228,8 +228,8 @@ final class UpdateStatus extends LiveStatus {
             Navigator.of(context).pop();
             unawaited(action.installUpdate());
           }),
-          background: colorScheme.success,
-          foreground: colorScheme.onSuccess,
+          background: colorScheme.successFill,
+          foreground: colorScheme.onSuccessFill,
         ),
         ask: null,
       ),
@@ -316,8 +316,8 @@ class _CoreHero extends StatelessWidget {
     final (labelColor, coreFill, coreColor, coreLabel) = switch (phase) {
       CoreStatus.disconnected => (
         colorScheme.onErrorContainer,
-        colorScheme.error,
-        colorScheme.onError,
+        colorScheme.errorFill,
+        colorScheme.onErrorFill,
         colorScheme.error,
       ),
       CoreStatus.connecting => (
@@ -328,8 +328,8 @@ class _CoreHero extends StatelessWidget {
       ),
       CoreStatus.connected => (
         colorScheme.onSurfaceVariant,
-        colorScheme.success,
-        colorScheme.onSuccess,
+        colorScheme.successFill,
+        colorScheme.onSuccessFill,
         colorScheme.success,
       ),
     };
@@ -556,9 +556,9 @@ class _ReadyHero extends StatelessWidget {
     return Stack(
       children: [
         LiveStatusBadgeHero(
-          color: colorScheme.success,
+          color: colorScheme.successFill,
           glyph: AppGlyphs.check,
-          glyphColor: colorScheme.onSuccess,
+          glyphColor: colorScheme.onSuccessFill,
           chips: [
             LiveStatusHeroChip(
               installedVersionName(globalState.packageInfo.version),

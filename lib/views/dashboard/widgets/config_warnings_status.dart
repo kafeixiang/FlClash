@@ -25,8 +25,8 @@ final class WarningsStatus extends LiveStatus {
   LiveStatusPill pillOf(BuildContext context) {
     final colorScheme = context.colorScheme;
     return (
-      fill: colorScheme.warningContainer,
-      content: colorScheme.onWarningContainer,
+      fill: colorScheme.warningFill,
+      content: colorScheme.onWarningFill,
       label: context.appLocalizations.configWarnings,
       glyph: const GlyphIcon(AppGlyphs.warning, fill: 1),
     );

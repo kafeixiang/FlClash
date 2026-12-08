@@ -436,8 +436,8 @@ class _EditableCard extends StatelessWidget {
               glyph: AppGlyphs.remove,
               tooltip:
                   '${context.appLocalizations.remove} ${item.label(context)}',
-              background: colorScheme.errorContainer,
-              foreground: colorScheme.onErrorContainer,
+              background: colorScheme.errorFill,
+              foreground: colorScheme.onErrorFill,
               onPressed: onRemove,
             ),
           ),

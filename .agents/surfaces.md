@@ -111,10 +111,23 @@ Color marks the one item that differs, never the structure around it.
 - **Status** values (delay, availability, success, warning): the color goes on text, a glyph, or a small chip, never
   on a whole card. `success` and `warning` come from fixed green and orange palettes that ignore the seed, like
   Material's `error`; harmonizing pulled orange toward red under rose seeds until warning and error matched. Text takes
-  tone 40 in light and 80 in dark, a chip takes `successContainer`/`warningContainer` (90/30) with the `on` role
-  (30/90). The containers cap their chroma at 16, near `errorContainer`: green otherwise keeps about 60 at tone 90 and
-  fills a chip with a vivid slab. Content on a `success` or `warning` fill takes `onSuccess`/`onWarning` (100/20),
-  never the container color, which shares the fill's hue and only just clears 4.5:1. A delay under 600 ms is success, above it warning, a failure error: `ColorScheme.delayColor`.
+  tone 40 in light and 80 in dark. A delay under 600 ms is success, above it warning, a failure error:
+  `ColorScheme.delayColor`.
+- **Solid status marks**, a dashboard chip, the bar's live status button, a badge, an action button, a filled disc in
+  a status card's hero: `successFill`, `warningFill`, or `errorFill` with its `on` role, and `primary` with `onPrimary`
+  where the mark states no status. A status fill is built as its style builds primary (`StatusFills`, carried by the
+  scheme), so a status button is as strong as the filled button beside it. `vivid` and `tinted` put iOS 27's
+  systemGreen, systemOrange and systemRed through the rule that keeps primary from its seed, in white content up to
+  tone 60 and dark content above; `soft` and `monochrome` take the status palettes at Material's primary tones, 40 in
+  light and 80 in dark, which are the text tones. A container was tried on these and read as gray beside a vivid
+  primary: at tone 90 red, orange and blue hold a chroma of 13 to 20 whatever the palette. The text tones under a
+  vivid primary gave a forest green and a brown in light and pastels in dark, and the vivid fills under `soft` made a
+  status chip louder than the primary button beside it.
+- **Status washes**, the tint behind a status card's hero, a banner, a record label: `successContainer`,
+  `warningContainer`, or `errorContainer` (90/30) with the `on` role (30/90). The first two cap their chroma at 16,
+  near `errorContainer`: green otherwise keeps about 60 at tone 90 and fills the wash with a vivid slab.
+  A thin line drawn on a wash takes the text tone, `success` or `error`: a vivid fill stays near 3:1 on its own wash,
+  enough for a disc and too little for a 2 dp line.
 - **Root access** on the dashboard's status card: a soft ring of hues around the card while su is granted
   (`SuAccessGlow`), with no chip; its fill stays at its level, and a screen reader gets the state from the card's
   label. `suAccessGlowShown` keeps it off for now, so the card stays plain.
@@ -234,8 +247,8 @@ the geometry of a Material 3 list tile without its ink, so nothing in a list nee
 
 - `prism_ui/lib/surface.dart`: `SurfaceLevel`, `SurfaceScope`, `context.surfaceLevel`, `context.raisedSurfaceLevel`,
   and `ColorScheme.chromeSurface`.
-- `prism_ui/lib/color.dart`: `seededColorScheme` and the status palettes; `lib/ui/delay_color.dart` maps a
-  delay onto them.
+- `prism_ui/lib/color.dart`: `seededColorScheme`, the status palettes and the solid status fills;
+  `lib/ui/delay_color.dart` maps a delay onto the palettes.
 - `lib/views/dashboard/style.dart`: `DashboardColors` maps `page`, `card`, `tone`, and `tone2` onto the levels and
   adds the dashboard's switch, series, and status colors.
 

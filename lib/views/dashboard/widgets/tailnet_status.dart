@@ -40,8 +40,8 @@ final class TailnetLiveStatus extends LiveStatus {
   LiveStatusPill pillOf(BuildContext context) {
     final colorScheme = context.colorScheme;
     return (
-      fill: colorScheme.primaryContainer,
-      content: colorScheme.onPrimaryContainer,
+      fill: colorScheme.primary,
+      content: colorScheme.onPrimary,
       label: _title(context.appLocalizations),
       glyph: const GlyphIcon(AppGlyphs.computer, fill: 0),
     );
@@ -87,8 +87,8 @@ final class TailnetLiveStatus extends LiveStatus {
               ? _openPage(context)
               : unawaited(dialogs.openUrl(loginUrl)),
         ),
-        background: colorScheme.warning,
-        foreground: colorScheme.onWarning,
+        background: colorScheme.warningFill,
+        foreground: colorScheme.onWarningFill,
       ),
       TailnetPhase.connected => (
         label: appLocalizations.manage,
@@ -99,8 +99,8 @@ final class TailnetLiveStatus extends LiveStatus {
       TailnetPhase.failed => (
         label: appLocalizations.view,
         onPressed: scope.effect(() => _openPage(context)),
-        background: colorScheme.error,
-        foreground: colorScheme.onError,
+        background: colorScheme.errorFill,
+        foreground: colorScheme.onErrorFill,
       ),
       TailnetPhase.off ||
       TailnetPhase.idle ||
@@ -223,16 +223,19 @@ class TailnetBadge extends StatelessWidget {
                 ),
               );
               return switch (phase) {
-                TailnetPhase.connected => disc(colorScheme.success),
+                TailnetPhase.connected => disc(colorScheme.successFill),
                 TailnetPhase.needsLogin => mark(
                   AppGlyphs.account,
-                  colorScheme.warning,
+                  colorScheme.warningFill,
                 ),
                 TailnetPhase.needsApproval => mark(
                   AppGlyphs.clock,
-                  colorScheme.warning,
+                  colorScheme.warningFill,
                 ),
-                TailnetPhase.failed => mark(AppGlyphs.error, colorScheme.error),
+                TailnetPhase.failed => mark(
+                  AppGlyphs.error,
+                  colorScheme.errorFill,
+                ),
                 TailnetPhase.off ||
                 TailnetPhase.idle ||
                 TailnetPhase.connecting => disc(
