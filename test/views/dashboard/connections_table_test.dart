@@ -542,4 +542,57 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'a disconnect poll during route motion keeps a held requests snapshot',
+    (tester) async {
+      final connections = await pumpLiveCard(tester, const []);
+      connections.read(requestsProvider.notifier).addRequests([
+        _request(1, 'initial.test', 100),
+      ]);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ConnectionsTableCard),
+          matching: find.text('Recent requests'),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        find.textContaining('initial.test', findRichText: true),
+        findsOneWidget,
+      );
+
+      final navigator = Navigator.of(
+        tester.element(find.byType(ConnectionsTableCard)),
+      );
+      navigator.didStartUserGesture();
+      await tester.pump();
+
+      connections.read(coreStatusProvider.notifier).value =
+          CoreStatus.disconnected;
+      connections.read(requestsProvider.notifier).addRequests([
+        _request(99, 'held-after-disconnect.test', 500),
+      ]);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      expect(
+        find.textContaining('held-after-disconnect.test', findRichText: true),
+        findsNothing,
+      );
+
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+
+      navigator.didStopUserGesture();
+      await tester.pump();
+
+      expect(
+        find.textContaining('held-after-disconnect.test', findRichText: true),
+        findsOneWidget,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+    },
+  );
 }

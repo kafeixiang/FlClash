@@ -245,7 +245,9 @@ class _ConnectionsTableCardState extends ConsumerState<ConnectionsTableCard>
     if (feed != _feed) return;
     _snapshot ??= Timer(renderThrottleDuration, () {
       _snapshot = null;
-      if (mounted) updateWhenRouteSettled(() => setState(_takeSnapshot));
+      if (mounted) {
+        updateWhenRouteSettled(() => setState(_takeSnapshot), key: feed);
+      }
     });
   }
 
