@@ -47,8 +47,8 @@ class _Adapter implements HttpClientAdapter {
 
 const _saved = IpQuality(
   ip: _ip,
-  source: IpQualitySource.proxyCheck,
   type: IpType.hosting,
+  reports: [IpSourceReport(source: IpQualitySource.proxyCheck)],
 );
 
 void main() {
@@ -166,6 +166,19 @@ void main() {
 
     expect(await container.read(provider.future), _saved);
     expect(adapter.requests, 0);
+  });
+
+  test('asks again over a record an older build saved', () async {
+    await seed(const Duration(days: 1));
+    await testDatabase.customStatement('UPDATE ip_qualities SET quality = ?', [
+      jsonEncode({'ip': _ip, 'source': 'proxyCheck', 'type': 'hosting'}),
+    ]);
+    final adapter = _Adapter(succeed: true);
+    final container = build(adapter);
+    container.listen(provider, (_, _) {});
+
+    expect((await container.read(provider.future)).type, IpType.residential);
+    expect(adapter.requests, greaterThan(0));
   });
 
   test('saves a lookup for the next run', () async {

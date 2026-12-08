@@ -2717,9 +2717,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get ipAddress => 'IP 주소';
 
   @override
-  String get ipQualityLevel => '등급';
-
-  @override
   String get ipQualityGood => '양호';
 
   @override
@@ -2744,9 +2741,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get ipTypeHosting => '데이터 센터';
 
   @override
-  String get ipFlags => '플래그';
-
-  @override
   String get ipFlagProxy => '프록시';
 
   @override
@@ -2765,9 +2759,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get ipAsn => 'ASN';
 
   @override
-  String get ipQualitySource => '응답 출처';
-
-  @override
   String get ipQualitySources => '출처';
 
   @override
@@ -2784,6 +2775,29 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get ipSourceIpMismatch => '아웃바운드 IP가 다름';
+
+  @override
+  String get ipScore => '청결도';
+
+  @override
+  String get ipScoreBreakdown => '점수 내역';
+
+  @override
+  String get ipScoreClear => '해당 없음';
+
+  @override
+  String ipScoreHits(Object hits, Object total) {
+    return '소스 $hits/$total 감지';
+  }
+
+  @override
+  String get ipScoreUnchecked => '검사 안 함';
+
+  @override
+  String get ipScoreUnavailable => '점수 없음';
+
+  @override
+  String get ipScoreNoDeductions => '감점 없음';
 
   @override
   String get hideIp => 'IP 숨기기';
@@ -3335,9 +3349,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String trafficTotal(Object value) {
     return '합계 $value';
   }
-
-  @override
-  String get ipQualityShort => '품질';
 
   @override
   String get ipTypeUnknown => '알 수 없는 유형';

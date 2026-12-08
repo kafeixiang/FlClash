@@ -503,8 +503,16 @@ void main() {
 
   const quality = IpQuality(
     ip: '203.0.113.7',
-    source: IpQualitySource.ipApiIs,
     type: IpType.residential,
+    reports: [
+      IpSourceReport(
+        source: IpQualitySource.ipApiIs,
+        vpn: false,
+        proxy: false,
+        tor: false,
+        abuser: false,
+      ),
+    ],
     organization: 'Example Broadband',
     asn: 64500,
   );

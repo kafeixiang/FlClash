@@ -34,10 +34,18 @@ const _ip = '203.0.113.9';
 
 const _profile = Profile(id: 1, autoUpdateDuration: Duration.zero);
 
+const _clean = IpSourceReport(
+  source: IpQualitySource.ipLocate,
+  vpn: false,
+  proxy: false,
+  tor: false,
+  abuser: false,
+);
+
 const _residential = IpQuality(
   ip: _ip,
-  source: IpQualitySource.ipLocate,
   type: IpType.residential,
+  reports: [_clean],
   organization: 'Example Broadband',
   asn: 64500,
 );
@@ -268,17 +276,17 @@ void main() {
   });
 
   group('the exit address', () {
-    testWidgets('shows with its country, type, quality and organization', (
-      tester,
-    ) async {
+    testWidgets('shows with its country, type and score', (tester) async {
       await tester.pumpWidget(_app((_, _) async => _residential));
       await tester.pump();
 
       expect(find.text(_ip), findsOneWidget);
       expect(find.text('GB'), findsOneWidget);
       expect(find.text('Residential'), findsOneWidget);
-      expect(_chip(tester, 'Quality Good').tone, DashboardChipTone.ok);
-      expect(find.text('Example Broadband'), findsOneWidget);
+      expect(find.text('Purity'), findsOneWidget);
+      expect(find.text('100'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('100 Good')), findsOneWidget);
+      expect(find.text('Example Broadband'), findsNothing);
       expect(find.text('Status'), findsOneWidget);
       expect(find.byGlyph(AppGlyphs.refresh), findsNothing);
     });
@@ -294,15 +302,16 @@ void main() {
       );
     });
 
-    testWidgets('a risky one shows its quality in the warning tone', (
-      tester,
-    ) async {
+    testWidgets('a flagged one shows its lower score', (tester) async {
       await tester.pumpWidget(
-        _app((_, _) async => _residential.copyWith(isTor: true)),
+        _app(
+          (_, _) async =>
+              _residential.copyWith(reports: [_clean.copyWith(tor: true)]),
+        ),
       );
       await tester.pump();
 
-      expect(_chip(tester, 'Quality Risky').tone, DashboardChipTone.warn);
+      expect(find.bySemanticsLabel(RegExp('30 Risky')), findsOneWidget);
     });
 
     testWidgets('says its type is unknown when no type was found', (
@@ -317,7 +326,7 @@ void main() {
       expect(find.text('Not running'), findsOneWidget);
       expect(_chip(tester, 'Unknown type').tone, DashboardChipTone.idle);
       expect(find.byType(DashboardChip), findsNWidgets(2));
-      expect(find.text('Example Broadband'), findsNothing);
+      expect(find.text('—'), findsNWidgets(2));
     });
 
     testWidgets('holds the place of its quality while it loads', (
@@ -338,7 +347,7 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.byType(SkeletonPill), findsNWidgets(3));
+      expect(find.byType(SkeletonPill), findsNWidgets(2));
       expect(find.byType(SkeletonText), findsOneWidget);
       expect(tester.widget<PressRegion>(_clover()).onTap, isNull);
       final turn = _cloverTurn(tester);
@@ -380,17 +389,6 @@ void main() {
       _verifyProbed(mocks.api, times: 2);
     });
 
-    testWidgets('names its network by ASN when the organization is unknown', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        _app((_, _) async => _residential.copyWith(organization: null)),
-      );
-      await tester.pump();
-
-      expect(find.text('AS64500'), findsOneWidget);
-    });
-
     testWidgets('fits a phone', (tester) async {
       await tester.pumpWidget(
         _app((_, _) async => _residential, density: DashboardDensity.mobile),
@@ -409,18 +407,20 @@ void main() {
       await tester.pumpWidget(_app((_, _) async => _residential));
       await tester.pump();
 
-      await tester.tap(find.text('Example Broadband'));
+      await tester.tap(find.text('Purity'));
       await tester.pumpAndSettle();
       expect(find.text('iplocate.io'), findsNothing);
 
       await tester.tap(find.text(_ip));
       await tester.pumpAndSettle();
 
-      expect(find.text('Good'), findsOneWidget);
+      expect(find.text('Purity · Good'), findsOneWidget);
+      expect(find.text('Nothing deducted'), findsOneWidget);
+      expect(find.text('Clear'), findsNWidgets(4));
       expect(find.text('Residential'), findsNWidgets(2));
       final organization = tester.widget<RichText>(
         find.descendant(
-          of: find.text('Example Broadband').last,
+          of: find.text('Example Broadband'),
           matching: find.byType(RichText),
         ),
       );

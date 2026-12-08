@@ -2668,9 +2668,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get ipAddress => 'IP アドレス';
 
   @override
-  String get ipQualityLevel => 'レベル';
-
-  @override
   String get ipQualityGood => '良好';
 
   @override
@@ -2695,9 +2692,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get ipTypeHosting => 'データセンター';
 
   @override
-  String get ipFlags => '検出';
-
-  @override
   String get ipFlagProxy => 'プロキシ';
 
   @override
@@ -2716,9 +2710,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get ipAsn => 'ASN';
 
   @override
-  String get ipQualitySource => '採用したソース';
-
-  @override
   String get ipQualitySources => '各ソース';
 
   @override
@@ -2735,6 +2726,29 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get ipSourceIpMismatch => 'アウトバウンド IP が不一致';
+
+  @override
+  String get ipScore => 'クリーン度';
+
+  @override
+  String get ipScoreBreakdown => 'スコア内訳';
+
+  @override
+  String get ipScoreClear => '該当なし';
+
+  @override
+  String ipScoreHits(Object hits, Object total) {
+    return '$hits/$total ソースが検出';
+  }
+
+  @override
+  String get ipScoreUnchecked => '未検査';
+
+  @override
+  String get ipScoreUnavailable => 'スコアなし';
+
+  @override
+  String get ipScoreNoDeductions => '減点なし';
 
   @override
   String get hideIp => 'IP を隠す';
@@ -3279,9 +3293,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String trafficTotal(Object value) {
     return '累計 $value';
   }
-
-  @override
-  String get ipQualityShort => '品質';
 
   @override
   String get ipTypeUnknown => 'タイプ不明';

@@ -2803,9 +2803,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get ipAddress => 'IP-адрес';
 
   @override
-  String get ipQualityLevel => 'Уровень';
-
-  @override
   String get ipQualityGood => 'Хороший';
 
   @override
@@ -2830,9 +2827,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get ipTypeHosting => 'Дата-центр';
 
   @override
-  String get ipFlags => 'Метки';
-
-  @override
   String get ipFlagProxy => 'Прокси';
 
   @override
@@ -2851,9 +2845,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get ipAsn => 'ASN';
 
   @override
-  String get ipQualitySource => 'Источник ответа';
-
-  @override
   String get ipQualitySources => 'Источники';
 
   @override
@@ -2870,6 +2861,29 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get ipSourceIpMismatch => 'Другой исходящий IP';
+
+  @override
+  String get ipScore => 'Чистота';
+
+  @override
+  String get ipScoreBreakdown => 'Расчёт оценки';
+
+  @override
+  String get ipScoreClear => 'Не отмечен';
+
+  @override
+  String ipScoreHits(Object hits, Object total) {
+    return 'Источники: $hits/$total';
+  }
+
+  @override
+  String get ipScoreUnchecked => 'Не проверено';
+
+  @override
+  String get ipScoreUnavailable => 'Нет оценки';
+
+  @override
+  String get ipScoreNoDeductions => 'Без вычетов';
 
   @override
   String get hideIp => 'Скрыть IP';
@@ -3437,9 +3451,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String trafficTotal(Object value) {
     return 'Всего $value';
   }
-
-  @override
-  String get ipQualityShort => 'Качество';
 
   @override
   String get ipTypeUnknown => 'Тип неизвестен';

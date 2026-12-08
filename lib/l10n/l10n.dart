@@ -5061,12 +5061,6 @@ abstract class AppLocalizations {
   /// **'IP address'**
   String get ipAddress;
 
-  /// No description provided for @ipQualityLevel.
-  ///
-  /// In en, this message translates to:
-  /// **'Level'**
-  String get ipQualityLevel;
-
   /// No description provided for @ipQualityGood.
   ///
   /// In en, this message translates to:
@@ -5115,12 +5109,6 @@ abstract class AppLocalizations {
   /// **'Data center'**
   String get ipTypeHosting;
 
-  /// No description provided for @ipFlags.
-  ///
-  /// In en, this message translates to:
-  /// **'Flags'**
-  String get ipFlags;
-
   /// No description provided for @ipFlagProxy.
   ///
   /// In en, this message translates to:
@@ -5157,12 +5145,6 @@ abstract class AppLocalizations {
   /// **'ASN'**
   String get ipAsn;
 
-  /// No description provided for @ipQualitySource.
-  ///
-  /// In en, this message translates to:
-  /// **'Answered by'**
-  String get ipQualitySource;
-
   /// No description provided for @ipQualitySources.
   ///
   /// In en, this message translates to:
@@ -5198,6 +5180,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Different outbound IP'**
   String get ipSourceIpMismatch;
+
+  /// No description provided for @ipScore.
+  ///
+  /// In en, this message translates to:
+  /// **'Purity'**
+  String get ipScore;
+
+  /// No description provided for @ipScoreBreakdown.
+  ///
+  /// In en, this message translates to:
+  /// **'Score breakdown'**
+  String get ipScoreBreakdown;
+
+  /// No description provided for @ipScoreClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get ipScoreClear;
+
+  /// No description provided for @ipScoreHits.
+  ///
+  /// In en, this message translates to:
+  /// **'{hits}/{total} sources'**
+  String ipScoreHits(Object hits, Object total);
+
+  /// No description provided for @ipScoreUnchecked.
+  ///
+  /// In en, this message translates to:
+  /// **'Not checked'**
+  String get ipScoreUnchecked;
+
+  /// No description provided for @ipScoreUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'No score'**
+  String get ipScoreUnavailable;
+
+  /// No description provided for @ipScoreNoDeductions.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing deducted'**
+  String get ipScoreNoDeductions;
 
   /// No description provided for @hideIp.
   ///
@@ -6146,12 +6170,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Total {value}'**
   String trafficTotal(Object value);
-
-  /// No description provided for @ipQualityShort.
-  ///
-  /// In en, this message translates to:
-  /// **'Quality'**
-  String get ipQualityShort;
 
   /// No description provided for @ipTypeUnknown.
   ///
