@@ -7,6 +7,7 @@ import 'package:fl_clash/features/features.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/core.dart';
+import 'package:fl_clash/views/connection/connection_poller.dart';
 import 'package:fl_clash/views/connection/requests.dart';
 import 'package:fl_clash/views/dashboard/layout.dart';
 import 'package:fl_clash/views/dashboard/style.dart';
@@ -84,6 +85,7 @@ mixin ConnectionsPolling<T extends ConsumerStatefulWidget>
         ActivePollingMixin<T>,
         RouteMotionHoldMixin<T> {
   final connectionCount = ValueNotifier(0);
+  final _poller = ConnectionPoller();
   List<TrackerInfo> connections = const [];
   var tcpCount = 0;
   var udpCount = 0;
@@ -117,20 +119,18 @@ mixin ConnectionsPolling<T extends ConsumerStatefulWidget>
     try {
       if (pollsConnections) {
         final lineage = ref.read(requestsProvider).lineage;
-        final requestedAt = DateTime.now();
-        final snapshot = ref.read(connectionBookProvider).list();
-        if (!isCurrent()) return;
-        final requests = ref.read(requestsProvider.notifier);
-        if (!requests.sync(
-          snapshot,
-          requestedAt: requestedAt,
-          lineage: lineage,
-        )) {
+        await _poller.read(
+          ref,
+          reader: null,
+          mounted: () => mounted && isCurrent(),
+        );
+        final log = ref.read(requestsProvider);
+        if (!mounted || !isCurrent() || !identical(log.lineage, lineage)) {
           return;
         }
-        connectionCount.value = snapshot.length;
+        connectionCount.value = ref.read(connectionBookProvider).count;
         final next = [
-          for (final trackerInfo in requests.value.list.reversed)
+          for (final trackerInfo in log.list.reversed)
             if (trackerInfo.isActive) trackerInfo,
         ];
         final tcp = next

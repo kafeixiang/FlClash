@@ -294,6 +294,11 @@ void main() {
     expect(find.text('TCP 130'), findsOneWidget);
     expect(find.text('UDP 20'), findsOneWidget);
     expect(
+      connections.read(requestsProvider).samples.length,
+      150,
+      reason: 'the card polls by samples, so the next poll reads only changes',
+    );
+    expect(
       find.textContaining('host-149.test', findRichText: true),
       findsOneWidget,
     );
