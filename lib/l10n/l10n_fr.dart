@@ -2892,15 +2892,12 @@ class AppLocalizationsFr extends AppLocalizations {
   String get ipScoreBreakdown => 'Détail du score';
 
   @override
-  String get ipScoreClear => 'Non signalé';
+  String get ipScoreClear => 'Aucun signalement';
 
   @override
   String ipScoreHits(Object hits, Object total) {
     return '$hits/$total sources';
   }
-
-  @override
-  String get ipScoreUnchecked => 'Non vérifié';
 
   @override
   String get ipScoreUnavailable => 'Aucun score';

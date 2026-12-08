@@ -2783,15 +2783,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get ipScoreBreakdown => '점수 내역';
 
   @override
-  String get ipScoreClear => '해당 없음';
+  String get ipScoreClear => '기록 없음';
 
   @override
   String ipScoreHits(Object hits, Object total) {
     return '소스 $hits/$total 감지';
   }
-
-  @override
-  String get ipScoreUnchecked => '검사 안 함';
 
   @override
   String get ipScoreUnavailable => '점수 없음';

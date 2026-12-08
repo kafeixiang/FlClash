@@ -5196,7 +5196,7 @@ abstract class AppLocalizations {
   /// No description provided for @ipScoreClear.
   ///
   /// In en, this message translates to:
-  /// **'Clear'**
+  /// **'None'**
   String get ipScoreClear;
 
   /// No description provided for @ipScoreHits.
@@ -5204,12 +5204,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{hits}/{total} sources'**
   String ipScoreHits(Object hits, Object total);
-
-  /// No description provided for @ipScoreUnchecked.
-  ///
-  /// In en, this message translates to:
-  /// **'Not checked'**
-  String get ipScoreUnchecked;
 
   /// No description provided for @ipScoreUnavailable.
   ///

@@ -9,17 +9,17 @@ import 'package:flutter/widgets.dart';
 
 import 'labels.dart';
 
-class IpScoreCard extends StatefulWidget {
-  const IpScoreCard({super.key, required this.quality, required this.failed});
+class IpScoreDial extends StatefulWidget {
+  const IpScoreDial({super.key, required this.quality, required this.failed});
 
   final IpQuality? quality;
   final bool failed;
 
   @override
-  State<IpScoreCard> createState() => _IpScoreCardState();
+  State<IpScoreDial> createState() => _IpScoreDialState();
 }
 
-class _IpScoreCardState extends State<IpScoreCard>
+class _IpScoreDialState extends State<IpScoreDial>
     with SingleTickerProviderStateMixin {
   static const _figureHeight = 60.0;
 
@@ -41,7 +41,7 @@ class _IpScoreCardState extends State<IpScoreCard>
   }
 
   @override
-  void didUpdateWidget(IpScoreCard oldWidget) {
+  void didUpdateWidget(IpScoreDial oldWidget) {
     super.didUpdateWidget(oldWidget);
     _sync();
   }
@@ -71,9 +71,9 @@ class _IpScoreCardState extends State<IpScoreCard>
     final score = quality?.score;
     final level = quality?.level;
     final labelStyle = AppTextStyle.subheadline.of(context, emphasized: true);
-    return Card(
-      shape: AppShape.all(AppCorner.listGroup),
-      padding: const EdgeInsets.all(16),
+    final backdrop = context.surfaceLevel.colorOf(colorScheme);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 16),
       child: Center(
         heightFactor: 1,
         child: SizedBox.fromSize(
@@ -83,7 +83,7 @@ class _IpScoreCardState extends State<IpScoreCard>
               scan: loading && !context.disableAnimations ? _scan : null,
               highlight: Color.alphaBlend(
                 colorScheme.onSurfaceVariant.withValues(alpha: 0.45),
-                colorScheme.surface,
+                backdrop,
               ),
               score: score,
               bands: [
@@ -92,7 +92,7 @@ class _IpScoreCardState extends State<IpScoreCard>
               ],
               fill: level?.fill(context),
               idle: colorScheme.surfaceContainerHighest,
-              knob: colorScheme.surface,
+              knob: backdrop,
             ),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(32, 54, 32, 0),
@@ -274,20 +274,24 @@ class IpScoreBreakdown extends StatelessWidget {
           },
           color: points[null] == null ? null : context.colorScheme.onSurface,
         ),
-        for (final flag in IpFlag.values) _flagRow(context, flag, points[flag]),
+        for (final flag in IpFlag.values)
+          if (quality?.tallyOf(flag) case final tally
+              when tally?.reporters != 0)
+            _flagRow(context, flag, tally, points[flag]),
       ],
     );
   }
 
-  Widget _flagRow(BuildContext context, IpFlag flag, int? points) {
+  Widget _flagRow(
+    BuildContext context,
+    IpFlag flag,
+    IpFlagTally? tally,
+    int? points,
+  ) {
     final localizations = context.appLocalizations;
     final title = Text(flag.label(context));
-    return switch (quality?.tallyOf(flag)) {
+    return switch (tally) {
       null => _ScoreRow(title: title),
-      (hits: _, reporters: 0) => _ScoreRow(
-        title: title,
-        value: localizations.ipScoreUnchecked,
-      ),
       (hits: 0, reporters: _) => _ScoreRow(
         title: title,
         value: localizations.ipScoreClear,

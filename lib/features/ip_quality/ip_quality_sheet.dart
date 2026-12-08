@@ -89,7 +89,7 @@ class _IpQualityDetail extends ConsumerWidget {
       ),
       children: [
         const SizedBox(height: infoSectionContentGap),
-        IpScoreCard(quality: quality, failed: failed),
+        IpScoreDial(quality: quality, failed: failed),
         if (!failed) IpScoreBreakdown(quality: quality),
         generateSection(
           title: localizations.network,

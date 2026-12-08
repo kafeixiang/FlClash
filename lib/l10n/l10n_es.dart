@@ -2893,15 +2893,12 @@ class AppLocalizationsEs extends AppLocalizations {
   String get ipScoreBreakdown => 'Desglose de la puntuación';
 
   @override
-  String get ipScoreClear => 'Sin marcas';
+  String get ipScoreClear => 'Sin registros';
 
   @override
   String ipScoreHits(Object hits, Object total) {
     return '$hits/$total fuentes';
   }
-
-  @override
-  String get ipScoreUnchecked => 'Sin comprobar';
 
   @override
   String get ipScoreUnavailable => 'Sin puntuación';

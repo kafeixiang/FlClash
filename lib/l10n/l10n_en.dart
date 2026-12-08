@@ -2857,15 +2857,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ipScoreBreakdown => 'Score breakdown';
 
   @override
-  String get ipScoreClear => 'Clear';
+  String get ipScoreClear => 'None';
 
   @override
   String ipScoreHits(Object hits, Object total) {
     return '$hits/$total sources';
   }
-
-  @override
-  String get ipScoreUnchecked => 'Not checked';
 
   @override
   String get ipScoreUnavailable => 'No score';

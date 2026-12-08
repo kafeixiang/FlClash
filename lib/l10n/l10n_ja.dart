@@ -2734,15 +2734,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get ipScoreBreakdown => 'スコア内訳';
 
   @override
-  String get ipScoreClear => '該当なし';
+  String get ipScoreClear => '記録なし';
 
   @override
   String ipScoreHits(Object hits, Object total) {
     return '$hits/$total ソースが検出';
   }
-
-  @override
-  String get ipScoreUnchecked => '未検査';
 
   @override
   String get ipScoreUnavailable => 'スコアなし';

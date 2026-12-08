@@ -416,7 +416,7 @@ void main() {
 
       expect(find.text('Purity · Good'), findsOneWidget);
       expect(find.text('Nothing deducted'), findsOneWidget);
-      expect(find.text('Clear'), findsNWidgets(4));
+      expect(find.text('None'), findsNWidgets(4));
       expect(find.text('Residential'), findsNWidgets(2));
       final organization = tester.widget<RichText>(
         find.descendant(

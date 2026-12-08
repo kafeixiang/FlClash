@@ -2714,15 +2714,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ipScoreBreakdown => '评分明细';
 
   @override
-  String get ipScoreClear => '未命中';
+  String get ipScoreClear => '无记录';
 
   @override
   String ipScoreHits(Object hits, Object total) {
     return '$hits/$total 个来源命中';
   }
-
-  @override
-  String get ipScoreUnchecked => '未检测';
 
   @override
   String get ipScoreUnavailable => '暂无评分';

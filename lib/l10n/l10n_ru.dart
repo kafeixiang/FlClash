@@ -2869,15 +2869,12 @@ class AppLocalizationsRu extends AppLocalizations {
   String get ipScoreBreakdown => 'Расчёт оценки';
 
   @override
-  String get ipScoreClear => 'Не отмечен';
+  String get ipScoreClear => 'Нет записей';
 
   @override
   String ipScoreHits(Object hits, Object total) {
     return 'Источники: $hits/$total';
   }
-
-  @override
-  String get ipScoreUnchecked => 'Не проверено';
 
   @override
   String get ipScoreUnavailable => 'Нет оценки';

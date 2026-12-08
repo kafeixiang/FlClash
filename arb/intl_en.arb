@@ -939,7 +939,7 @@
   "ipSourceIpMismatch": "Different outbound IP",
   "ipScore": "Purity",
   "ipScoreBreakdown": "Score breakdown",
-  "ipScoreClear": "Clear",
+  "ipScoreClear": "None",
   "ipScoreHits": "{hits}/{total} sources",
   "@ipScoreHits": {
     "placeholders": {
@@ -947,7 +947,6 @@
       "total": {}
     }
   },
-  "ipScoreUnchecked": "Not checked",
   "ipScoreUnavailable": "No score",
   "ipScoreNoDeductions": "Nothing deducted",
   "hideIp": "Hide IP",
