@@ -6333,6 +6333,36 @@ abstract class AppLocalizations {
   /// **'Available to add'**
   String get dashboardAddableSection;
 
+  /// No description provided for @statusCardSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Status card settings'**
+  String get statusCardSettings;
+
+  /// No description provided for @statusExitAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Exit IP check'**
+  String get statusExitAddress;
+
+  /// No description provided for @statusExitAddressDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'When off, the card shows the run time, profile and outbound mode'**
+  String get statusExitAddressDesc;
+
+  /// No description provided for @statusStyleClassic.
+  ///
+  /// In en, this message translates to:
+  /// **'Classic'**
+  String get statusStyleClassic;
+
+  /// No description provided for @statusStyleBloom.
+  ///
+  /// In en, this message translates to:
+  /// **'Bloom'**
+  String get statusStyleBloom;
+
   /// No description provided for @dashboardReplaceCard.
   ///
   /// In en, this message translates to:

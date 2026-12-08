@@ -1183,6 +1183,11 @@
   "memoryInfoDesc": "Memory the app and the core use",
   "done": "Done",
   "dashboardAddableSection": "Available to add",
+  "statusCardSettings": "Status card settings",
+  "statusExitAddress": "Exit IP check",
+  "statusExitAddressDesc": "When off, the card shows the run time, profile and outbound mode",
+  "statusStyleClassic": "Classic",
+  "statusStyleBloom": "Bloom",
   "dashboardReplaceCard": "Replace {name}",
   "customImportDroppedSubRules": "{count, plural, =1{1 SUB-RULE rule was dropped, since custom profiles do not support sub-rules} other{{label} SUB-RULE rules were dropped, since custom profiles do not support sub-rules}}",
   "@customImportDroppedSubRules": {

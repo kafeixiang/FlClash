@@ -3390,6 +3390,21 @@ class AppLocalizationsJa extends AppLocalizations {
   String get dashboardAddableSection => '追加できるカード';
 
   @override
+  String get statusCardSettings => 'ステータスカードの設定';
+
+  @override
+  String get statusExitAddress => '出口 IP の確認';
+
+  @override
+  String get statusExitAddressDesc => 'オフにすると稼働時間、プロファイル、アウトバウンドモードを表示します';
+
+  @override
+  String get statusStyleClassic => 'クラシック';
+
+  @override
+  String get statusStyleBloom => '開花';
+
+  @override
   String dashboardReplaceCard(Object name) {
     return '「$name」を置き換え';
   }

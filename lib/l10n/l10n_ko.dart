@@ -3466,6 +3466,21 @@ class AppLocalizationsKo extends AppLocalizations {
   String get dashboardAddableSection => '추가 가능';
 
   @override
+  String get statusCardSettings => '상태 카드 설정';
+
+  @override
+  String get statusExitAddress => '출구 IP 확인';
+
+  @override
+  String get statusExitAddressDesc => '끄면 카드에 실행 시간, 프로필, 아웃바운드 모드가 표시됩니다';
+
+  @override
+  String get statusStyleClassic => '클래식';
+
+  @override
+  String get statusStyleBloom => '개화';
+
+  @override
   String dashboardReplaceCard(Object name) {
     return '$name 교체';
   }

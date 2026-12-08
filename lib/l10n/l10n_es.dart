@@ -3595,6 +3595,22 @@ class AppLocalizationsEs extends AppLocalizations {
   String get dashboardAddableSection => 'Disponibles para añadir';
 
   @override
+  String get statusCardSettings => 'Ajustes de la tarjeta de estado';
+
+  @override
+  String get statusExitAddress => 'Comprobación de la IP de salida';
+
+  @override
+  String get statusExitAddressDesc =>
+      'Si se desactiva, la tarjeta muestra el tiempo de actividad, el perfil y el modo de salida';
+
+  @override
+  String get statusStyleClassic => 'Clásico';
+
+  @override
+  String get statusStyleBloom => 'Floración';
+
+  @override
   String dashboardReplaceCard(Object name) {
     return 'Reemplazar «$name»';
   }

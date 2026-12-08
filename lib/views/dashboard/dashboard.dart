@@ -15,7 +15,7 @@ import 'flow.dart';
 import 'grid.dart';
 import 'layout.dart';
 import 'slot_sheet.dart';
-import 'status_style.dart';
+import 'status_settings.dart';
 import 'style.dart';
 import 'widget_registry.dart';
 import 'widgets/widgets.dart';
@@ -261,7 +261,7 @@ class _DesktopDashboard extends ConsumerWidget {
         top: statusTop - _badgeOverhang,
         start:
             start + column * 2 + gap - DashboardEditBadge.size + _badgeOverhang,
-        child: const StatusStyleBadge(),
+        child: const StatusSettingsBadge(),
       ),
       for (final (index, slot) in slots.indexed)
         PositionedDirectional(

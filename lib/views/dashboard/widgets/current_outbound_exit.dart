@@ -16,6 +16,16 @@ import 'package:prism_ui/shapes/shapes.dart';
 import 'card.dart';
 
 const _ipMask = '*****';
+const _ipChipGap = 4.0;
+
+double outboundExitHeight(
+  BuildContext context, {
+  required AppTextStyle ip,
+  required bool large,
+}) =>
+    ip.leading * DashboardDensityScope.scaleOf(context) +
+    _ipChipGap +
+    _chipHeight(large);
 
 class OutboundExitRow extends StatelessWidget {
   const OutboundExitRow({
@@ -97,7 +107,7 @@ class OutboundExitRow extends StatelessWidget {
                   child: ip,
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: _ipChipGap),
               if (failed)
                 SizedBox(
                   height: _chipHeight(large),

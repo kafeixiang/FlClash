@@ -3358,6 +3358,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get dashboardAddableSection => '可添加';
 
   @override
+  String get statusCardSettings => '状态卡设置';
+
+  @override
+  String get statusExitAddress => '出口 IP 检测';
+
+  @override
+  String get statusExitAddressDesc => '关闭后显示运行时长、配置和出站模式';
+
+  @override
+  String get statusStyleClassic => '经典';
+
+  @override
+  String get statusStyleBloom => '盛开';
+
+  @override
   String dashboardReplaceCard(Object name) {
     return '替换「$name」';
   }

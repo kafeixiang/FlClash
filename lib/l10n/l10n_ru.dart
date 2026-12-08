@@ -3549,6 +3549,22 @@ class AppLocalizationsRu extends AppLocalizations {
   String get dashboardAddableSection => 'Можно добавить';
 
   @override
+  String get statusCardSettings => 'Настройки карточки статуса';
+
+  @override
+  String get statusExitAddress => 'Проверка выходного IP';
+
+  @override
+  String get statusExitAddressDesc =>
+      'Если выключено, карточка показывает время работы, профиль и режим исходящего трафика';
+
+  @override
+  String get statusStyleClassic => 'Классический';
+
+  @override
+  String get statusStyleBloom => 'Цветение';
+
+  @override
   String dashboardReplaceCard(Object name) {
     return 'Заменить «$name»';
   }

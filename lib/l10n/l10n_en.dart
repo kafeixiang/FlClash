@@ -3558,6 +3558,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dashboardAddableSection => 'Available to add';
 
   @override
+  String get statusCardSettings => 'Status card settings';
+
+  @override
+  String get statusExitAddress => 'Exit IP check';
+
+  @override
+  String get statusExitAddressDesc =>
+      'When off, the card shows the run time, profile and outbound mode';
+
+  @override
+  String get statusStyleClassic => 'Classic';
+
+  @override
+  String get statusStyleBloom => 'Bloom';
+
+  @override
   String dashboardReplaceCard(Object name) {
     return 'Replace $name';
   }

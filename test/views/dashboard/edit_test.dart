@@ -107,7 +107,7 @@ void main() {
     await pumpEditor(tester);
 
     expect(find.byType(DashboardEditSway), findsWidgets);
-    final current = top(tester, find.byType(CurrentOutboundCard));
+    final current = top(tester, find.byType(StatusCard));
     final groups = top(tester, find.byType(ProxyGroupsCard));
     final speed = top(tester, find.byType(NetworkSpeedCard));
     expect(current, lessThan(groups));
@@ -432,7 +432,7 @@ void main() {
 
     expect(find.byType(DashboardEditSway), findsWidgets);
     expect(find.byTooltip('Add VPN'), findsNothing);
-    final current = find.byType(CurrentOutboundCard);
+    final current = find.byType(StatusCard);
     expect(tester.getSize(current).width, 560);
     expect(tester.getCenter(current).dx, closeTo(310, 0.2));
 
@@ -556,7 +556,7 @@ void main() {
       size: midWidth,
     );
 
-    final current = tester.getRect(find.byType(CurrentOutboundCard));
+    final current = tester.getRect(find.byType(StatusCard));
     final intranet = tester.getRect(find.byType(IntranetIpCard));
     final profiles = tester.getRect(find.byType(ProfilesCard));
     final memory = tester.getRect(find.byType(MemoryInfo));

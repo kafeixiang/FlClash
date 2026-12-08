@@ -475,8 +475,8 @@ enum DashboardWidget {
   const DashboardWidget({this.platforms = SupportPlatform.values});
 }
 
-/// What [DashboardWidget.currentOutbound] shows beside the start button.
-enum StatusCardStyle { exitAddress, runTime }
+/// How [DashboardWidget.currentOutbound] looks: its backdrop and start button.
+enum StatusCardStyle { classic, bloom }
 
 enum DnsQueryInitiator { app, rule, direct, proxy, other }
 

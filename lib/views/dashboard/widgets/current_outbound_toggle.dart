@@ -236,12 +236,11 @@ class _MorphPainter extends CustomPainter {
 
 const _bloomSpan = Duration(milliseconds: 500);
 const _discDelay = Duration(milliseconds: 40);
-const _innerDelay = Duration(milliseconds: 60);
-const _outerDelay = Duration(milliseconds: 130);
+const _haloDelay = Duration(milliseconds: 60);
 const _closeDuration = Duration(milliseconds: 420);
 const _bloomCurve = Cubic(0.3, 1.25, 0.5, 1);
 
-final _bloomDuration = _bloomSpan + _outerDelay;
+final _bloomDuration = _bloomSpan + _haloDelay;
 final _cookiePath = _morphPath(1);
 
 // How far through its own opening a layer that waits [delay] is at [time].
@@ -252,10 +251,6 @@ double _layerAt(double time, [Duration delay = Duration.zero]) {
   );
 }
 
-/// The run time card's start button: a circle in the primary color that
-/// blooms as the tunnel starts. It opens into the cookie-9, a disc of the
-/// card's color rises at its center, and two faint cookies turn out from
-/// behind it, half a lobe off, the outer one [overhang] past each edge.
 class BloomStartToggle extends StatefulWidget {
   const BloomStartToggle({
     super.key,
@@ -264,7 +259,7 @@ class BloomStartToggle extends StatefulWidget {
     required this.suspended,
   });
 
-  static const overhang = (_BloomPainter.outerSize - 1) / 2;
+  static const overhang = (_BloomPainter.haloSize - 1) / 2;
 
   final double size;
   final bool running;
@@ -313,13 +308,10 @@ class _BloomStartToggleState extends State<BloomStartToggle>
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     final card = DashboardColors.of(context).card;
-    final dark = colorScheme.brightness == Brightness.dark;
     final primary = colorScheme.primary;
     final ink = colorScheme.onPrimary;
     final size = widget.size;
     final glyph = widget.suspended ? AppGlyphs.wifiOff : AppGlyphs.power;
-    Color faint(double alpha) =>
-        Color.alphaBlend(primary.withValues(alpha: alpha), card);
     return _StartPress(
       running: widget.running,
       suspended: widget.suspended,
@@ -331,12 +323,10 @@ class _BloomStartToggleState extends State<BloomStartToggle>
           return CustomPaint(
             painter: _BloomPainter(
               cookie: _layerAt(time),
-              inner: _layerAt(time, _innerDelay),
-              outer: _layerAt(time, _outerDelay),
+              halo: _layerAt(time, _haloDelay),
               disc: disc,
               color: Color.alphaBlend(ink.withValues(alpha: overlay), primary),
-              innerColor: faint(dark ? 0.42 : 0.36),
-              outerColor: faint(dark ? 0.13 : 0.1),
+              haloColor: primary.withValues(alpha: 0.36),
               discColor: card,
               ring: focused
                   ? focusRingSide(colorScheme, standsOff: true)
@@ -367,26 +357,21 @@ class _BloomStartToggleState extends State<BloomStartToggle>
 class _BloomPainter extends CustomPainter {
   const _BloomPainter({
     required this.cookie,
-    required this.inner,
-    required this.outer,
+    required this.halo,
     required this.disc,
     required this.color,
-    required this.innerColor,
-    required this.outerColor,
+    required this.haloColor,
     required this.discColor,
     required this.ring,
   });
 
-  static const outerSize = 1.18;
-  static const _innerSize = 1.07;
+  static const haloSize = 1.12;
   static const _discSize = 0.54;
 
   // Closed, every layer hides behind the circle, itself a little under the
   // cookie it opens into.
   static const _closedSize = 0.92;
-  static const _innerClosedSize = 0.85;
-  static const _outerClosedSize = 0.68;
-  static const _outerClosedTurn = -17 * math.pi / 180;
+  static const _haloClosedSize = 0.8;
   static const _halfLobe = math.pi / 9;
 
   static const _discShadow = Color(0x29000000);
@@ -394,12 +379,10 @@ class _BloomPainter extends CustomPainter {
   static const _discShadowSigma = 3.0;
 
   final double cookie;
-  final double inner;
-  final double outer;
+  final double halo;
   final double disc;
   final Color color;
-  final Color innerColor;
-  final Color outerColor;
+  final Color haloColor;
   final Color discColor;
   final BorderSide? ring;
 
@@ -428,15 +411,9 @@ class _BloomPainter extends CustomPainter {
 
     shape(
       _cookiePath,
-      extent: size.width * outerSize * lerpDouble(_outerClosedSize, 1, outer)!,
-      turn: lerpDouble(_outerClosedTurn, _halfLobe, outer)!,
-      color: outerColor,
-    );
-    shape(
-      _cookiePath,
-      extent: size.width * _innerSize * lerpDouble(_innerClosedSize, 1, inner)!,
-      turn: _halfLobe * inner,
-      color: innerColor,
+      extent: size.width * haloSize * lerpDouble(_haloClosedSize, 1, halo)!,
+      turn: _halfLobe * halo,
+      color: haloColor,
     );
     shape(
       _morphPath(cookie),
@@ -465,12 +442,10 @@ class _BloomPainter extends CustomPainter {
   @override
   bool shouldRepaint(_BloomPainter oldDelegate) =>
       oldDelegate.cookie != cookie ||
-      oldDelegate.inner != inner ||
-      oldDelegate.outer != outer ||
+      oldDelegate.halo != halo ||
       oldDelegate.disc != disc ||
       oldDelegate.color != color ||
-      oldDelegate.innerColor != innerColor ||
-      oldDelegate.outerColor != outerColor ||
+      oldDelegate.haloColor != haloColor ||
       oldDelegate.discColor != discColor ||
       oldDelegate.ring != ring;
 }

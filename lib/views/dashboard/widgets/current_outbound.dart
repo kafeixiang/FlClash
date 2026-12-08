@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/service_probe.dart';
 import 'package:fl_clash/enum/enum.dart';
@@ -14,32 +12,32 @@ import 'package:fl_clash/views/dashboard/style.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:prism_ui/shapes/shapes.dart';
 
-import 'card.dart';
 import 'current_outbound_exit.dart';
-import 'current_outbound_toggle.dart';
-import 'run_status.dart';
-import 'su_access_glow.dart';
+import 'status_metrics.dart';
 
 const _builtinOutbounds = {'DIRECT', 'REJECT', 'REJECT-DROP', 'PASS'};
 
 bool isBuiltinOutbound(String name) => _builtinOutbounds.contains(name);
 
-const _decorationGrowth = 0.12;
+/// The address the proxied traffic leaves by.
+class ExitStatusContent extends ConsumerStatefulWidget {
+  const ExitStatusContent({
+    super.key,
+    required this.header,
+    required this.running,
+    required this.suspended,
+  });
 
-const _decorationTurn = 2 * math.pi / 12;
-
-/// The address the proxied traffic leaves by, next to the start button.
-class CurrentOutboundCard extends ConsumerStatefulWidget {
-  const CurrentOutboundCard({super.key});
+  final Widget header;
+  final bool running;
+  final bool suspended;
 
   @override
-  ConsumerState<CurrentOutboundCard> createState() =>
-      _CurrentOutboundCardState();
+  ConsumerState<ExitStatusContent> createState() => _ExitStatusContentState();
 }
 
-class _CurrentOutboundCardState extends ConsumerState<CurrentOutboundCard> {
+class _ExitStatusContentState extends ConsumerState<ExitStatusContent> {
   late final OutboundIpProbe _probe;
 
   @override
@@ -61,80 +59,8 @@ class _CurrentOutboundCardState extends ConsumerState<CurrentOutboundCard> {
     }
   }
 
-  Widget _buildBackgroundDecoration(
-    BuildContext context, {
-    required DashboardDensity density,
-    required _OutboundMetrics metrics,
-    required bool isStart,
-  }) {
-    final colorScheme = context.colorScheme;
-    final colors = DashboardColors.of(context);
-    return Positioned.fill(
-      child: ClipPath(
-        clipper: ShapeBorderClipper(
-          shape: AppShape.all(dashboardCardRadius(density)),
-          textDirection: Directionality.of(context),
-        ),
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            PositionedDirectional(
-              end: metrics.decorationEnd,
-              top: metrics.decorationTop,
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(end: isStart ? 1 : 0),
-                duration: context.motionDuration(outboundMorphDuration),
-                curve: Curves.easeOutBack,
-                builder: (_, progress, _) => Transform.rotate(
-                  angle: _decorationTurn * progress,
-                  child: Transform.scale(
-                    scale: 1 + _decorationGrowth * progress,
-                    child: ShapeBadge(
-                      shape: MaterialShapes.cookie12Sided,
-                      color: Color.lerp(
-                        colors.tone,
-                        Color.alphaBlend(
-                          colorScheme.primary.withValues(alpha: 0.1),
-                          colors.card,
-                        ),
-                        progress.clamp(0, 1),
-                      )!,
-                      size: metrics.decorationSize,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _wrapCard(
-    BuildContext context, {
-    required DashboardDensity density,
-    required Widget content,
-  }) {
-    if (!suAccessGlowShown) {
-      return DashboardCard(
-        padding: EdgeInsets.zero,
-        semanticLabel: context.appLocalizations.status,
-        child: content,
-      );
-    }
-    return SuAccessGlow(
-      granted: ref.watch(rootAccessProvider).value ?? false,
-      shape: AppShape.all(dashboardCardRadius(density)),
-      child: content,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final density = DashboardDensityScope.of(context);
-    final isStart = ref.watch(isStartProvider);
-    final suspended = isStart && ref.watch(suspendProvider);
     final entry = ref.watch(
       outboundIpProbeProvider.select((state) => state.entryOf(routedOutbound)),
     );
@@ -147,139 +73,110 @@ class _CurrentOutboundCardState extends ConsumerState<CurrentOutboundCard> {
     final quality = qualityState?.value;
     final qualityLoading =
         qualityState != null && quality == null && qualityState.isLoading;
-    final loading = ipInfo == null ? !failed : qualityLoading;
-    final metrics = _OutboundMetrics.of(density);
-    final content = Stack(
-      children: [
-        _buildBackgroundDecoration(
-          context,
-          density: density,
-          metrics: metrics,
-          isStart: isStart,
-        ),
-        Padding(
-          padding: metrics.padding,
-          child: Row(
-            spacing: metrics.gap,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    StatusCardHeader(running: isStart, suspended: suspended),
-                    SizedBox(height: metrics.ipTop),
-                    OutboundExitRow(
-                      info: ipInfo,
-                      failed: failed,
-                      loading: loading,
-                      checking: phase == ProbePhase.probing || qualityLoading,
-                      onRefresh: () => _refresh(ipInfo?.ip),
-                      quality: quality,
-                      active: isStart,
-                      badgeSize: metrics.badgeSize,
-                      ipStyle: metrics.ip,
-                      large: !density.isDesktop,
-                    ),
-                    if (density.isDesktop)
-                      const Spacer()
-                    else
-                      const SizedBox(height: 16),
-                    _Cells(
-                      quality: quality,
-                      loading: loading,
-                      active: isStart && !suspended,
-                      gap: metrics.cellGap,
-                    ),
-                  ],
-                ),
-              ),
-              SizedBox(
-                width: metrics.buttonSlot,
-                child: Center(
-                  child: OutboundStartToggle(
-                    size: metrics.buttonSize,
-                    running: isStart,
-                    suspended: suspended,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
+    return _ExitColumn(
+      header: widget.header,
+      running: widget.running,
+      suspended: widget.suspended,
+      info: ipInfo,
+      failed: failed,
+      loading: ipInfo == null ? !failed : qualityLoading,
+      checking: phase == ProbePhase.probing || qualityLoading,
+      quality: quality,
+      onRefresh: () => _refresh(ipInfo?.ip),
     );
-    return _wrapCard(context, density: density, content: content);
   }
 }
 
-class _OutboundMetrics {
-  const _OutboundMetrics({
-    required this.padding,
-    required this.gap,
-    required this.ipTop,
-    required this.cellGap,
-    required this.badgeSize,
-    required this.ip,
-    required this.buttonSize,
-    required this.buttonSlot,
-    required this.decorationSize,
-    required this.decorationEnd,
-    required this.decorationTop,
+// An address reserved for documentation, so it is nobody's.
+const _previewExit = IpInfo(ip: '203.0.113.1', countryCode: '');
+
+/// [ExitStatusContent] with an example address, for a preview that must look
+/// nothing up.
+class ExitStatusPreview extends StatelessWidget {
+  const ExitStatusPreview({
+    super.key,
+    required this.header,
+    required this.running,
+    required this.suspended,
   });
 
-  factory _OutboundMetrics.of(DashboardDensity density) => switch (density) {
-    DashboardDensity.standard => _OutboundMetrics(
-      padding: dashboardCardPadding(density),
-      gap: 16,
-      ipTop: 10,
-      cellGap: 28,
-      badgeSize: 48,
-      ip: AppTextStyle.title1,
-      buttonSize: 104,
-      buttonSlot: 120,
-      decorationSize: 290,
-      decorationEnd: -64,
-      decorationTop: -87,
-    ),
-    DashboardDensity.compact => _OutboundMetrics(
-      padding: dashboardCardPadding(density),
-      gap: 16,
-      ipTop: 8,
-      cellGap: 22,
-      badgeSize: 40,
-      ip: AppTextStyle.title2,
-      buttonSize: 84,
-      buttonSlot: 100,
-      decorationSize: 250,
-      decorationEnd: -64,
-      decorationTop: -75,
-    ),
-    DashboardDensity.mobile => const _OutboundMetrics(
-      padding: EdgeInsetsDirectional.fromSTEB(20, 18, 16, 18),
-      gap: 10,
-      ipTop: 12,
-      cellGap: 24,
-      badgeSize: 48,
-      ip: AppTextStyle.title2,
-      buttonSize: 88,
-      buttonSlot: 88,
-      decorationSize: 240,
-      decorationEnd: -60,
-      decorationTop: -66,
-    ),
-  };
+  final Widget header;
+  final bool running;
+  final bool suspended;
 
-  final EdgeInsetsGeometry padding;
-  final double gap;
-  final double ipTop;
-  final double cellGap;
-  final double badgeSize;
-  final AppTextStyle ip;
-  final double buttonSize;
-  final double buttonSlot;
-  final double decorationSize;
-  final double decorationEnd;
-  final double decorationTop;
+  @override
+  Widget build(BuildContext context) {
+    return _ExitColumn(
+      header: header,
+      running: running,
+      suspended: suspended,
+      info: _previewExit,
+      failed: false,
+      loading: false,
+      checking: false,
+      quality: null,
+      onRefresh: () {},
+    );
+  }
+}
+
+class _ExitColumn extends StatelessWidget {
+  const _ExitColumn({
+    required this.header,
+    required this.running,
+    required this.suspended,
+    required this.info,
+    required this.failed,
+    required this.loading,
+    required this.checking,
+    required this.quality,
+    required this.onRefresh,
+  });
+
+  final Widget header;
+  final bool running;
+  final bool suspended;
+  final IpInfo? info;
+  final bool failed;
+  final bool loading;
+  final bool checking;
+  final IpQuality? quality;
+  final VoidCallback onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final density = DashboardDensityScope.of(context);
+    final metrics = statusMetricsOf(density);
+    return Padding(
+      padding: metrics.padding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          header,
+          SizedBox(height: metrics.heroTop),
+          OutboundExitRow(
+            info: info,
+            failed: failed,
+            loading: loading,
+            checking: checking,
+            onRefresh: onRefresh,
+            quality: quality,
+            active: running,
+            badgeSize: metrics.badgeSize,
+            ipStyle: metrics.ip,
+            large: !density.isDesktop,
+          ),
+          if (density.isDesktop) const Spacer() else const SizedBox(height: 16),
+          _Cells(
+            quality: quality,
+            loading: loading,
+            active: running && !suspended,
+            gap: metrics.cellGap,
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _Cells extends StatelessWidget {

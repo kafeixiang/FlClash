@@ -10,144 +10,57 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart';
 
-import 'card.dart';
-import 'current_outbound_toggle.dart';
+import 'current_outbound_exit.dart';
 import 'outbound_mode.dart';
 import 'profile_detail.dart';
+import 'status_metrics.dart';
 
 // A cell's press surface reaches this far past its text, which stays in line
 // with the header above it.
 const _cellInset = EdgeInsets.symmetric(horizontal: 8, vertical: 4);
 const _pickerSize = 14.0;
 
-/// The title both status cards open with, beside the tunnel's state.
-class StatusCardHeader extends StatelessWidget {
-  const StatusCardHeader({
-    super.key,
-    required this.running,
-    required this.suspended,
-  });
+class RunTimeStatusContent extends StatelessWidget {
+  const RunTimeStatusContent({super.key, required this.header});
 
-  final bool running;
-  final bool suspended;
+  final Widget header;
 
   @override
   Widget build(BuildContext context) {
-    final appLocalizations = context.appLocalizations;
-    final (label, tone) = suspended
-        ? (appLocalizations.suspended, DashboardChipTone.warn)
-        : running
-        ? (appLocalizations.running, DashboardChipTone.ok)
-        : (appLocalizations.notRunning, DashboardChipTone.idle);
-    return DashboardCardHeader(
-      glyph: AppGlyphs.status,
-      title: appLocalizations.status,
-      leading: [DashboardChip(label: label, tone: tone, dot: running)],
-    );
-  }
-}
-
-typedef _Metrics = ({
-  EdgeInsetsDirectional padding,
-  double gap,
-  double figureTop,
-  double cellGap,
-  AppTextStyle figure,
-  double buttonSize,
-  double buttonSlot,
-});
-
-_Metrics _metricsOf(DashboardDensity density) => switch (density) {
-  DashboardDensity.standard => (
-    padding: const EdgeInsetsDirectional.fromSTEB(22, 20, 22, 20),
-    gap: 16,
-    figureTop: 8,
-    cellGap: 28,
-    figure: AppTextStyle.largeTitle,
-    buttonSize: 104,
-    buttonSlot: 120,
-  ),
-  DashboardDensity.compact => (
-    padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 20, 16),
-    gap: 16,
-    figureTop: 6,
-    cellGap: 22,
-    figure: AppTextStyle.title1,
-    buttonSize: 84,
-    buttonSlot: 100,
-  ),
-  DashboardDensity.mobile => (
-    padding: const EdgeInsetsDirectional.fromSTEB(20, 18, 18, 18),
-    gap: 10,
-    figureTop: 10,
-    cellGap: 24,
-    figure: AppTextStyle.largeTitle,
-    buttonSize: 100,
-    buttonSlot: 100,
-  ),
-};
-
-/// The status card that asks the network nothing: how long the tunnel has
-/// run, over the profile and the outbound mode it runs under, each switched
-/// from here.
-class RunStatusCard extends ConsumerWidget {
-  const RunStatusCard({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
     final density = DashboardDensityScope.of(context);
-    final running = ref.watch(isStartProvider);
-    final suspended = running && ref.watch(suspendProvider);
-    final metrics = _metricsOf(density);
-    final padding = metrics.padding;
+    final metrics = statusMetricsOf(density);
     final text = EdgeInsetsDirectional.only(start: _cellInset.left);
-    return DashboardCard(
-      padding: padding.subtract(
+    return Padding(
+      padding: metrics.padding.subtract(
         EdgeInsetsDirectional.only(
           start: _cellInset.left,
           bottom: _cellInset.bottom,
         ),
       ),
-      semanticLabel: context.appLocalizations.status,
-      child: Row(
-        spacing: metrics.gap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: text,
-                  child: StatusCardHeader(
-                    running: running,
-                    suspended: suspended,
-                  ),
-                ),
-                SizedBox(height: metrics.figureTop),
-                Padding(
-                  padding: text,
-                  child: RepaintBoundary(
-                    child: _RunTime(style: metrics.figure),
-                  ),
-                ),
-                if (density.isDesktop)
-                  const Spacer()
-                else
-                  SizedBox(height: 16 - _cellInset.top),
-                _Cells(gap: metrics.cellGap - _cellInset.horizontal),
-              ],
-            ),
-          ),
-          SizedBox(
-            width: metrics.buttonSlot,
-            child: Center(
-              child: BloomStartToggle(
-                size: metrics.buttonSize,
-                running: running,
-                suspended: suspended,
+          Padding(padding: text, child: header),
+          SizedBox(height: metrics.heroTop),
+          Padding(
+            padding: text,
+            child: SizedBox(
+              height: outboundExitHeight(
+                context,
+                ip: metrics.ip,
+                large: !density.isDesktop,
+              ),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: RepaintBoundary(child: _RunTime(style: metrics.figure)),
               ),
             ),
           ),
+          if (density.isDesktop)
+            const Spacer()
+          else
+            SizedBox(height: 16 - _cellInset.top),
+          _Cells(gap: metrics.cellGap - _cellInset.horizontal),
         ],
       ),
     );

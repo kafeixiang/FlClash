@@ -13,7 +13,7 @@ import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/dashboard/layout.dart';
 import 'package:fl_clash/views/dashboard/widgets/card.dart';
-import 'package:fl_clash/views/dashboard/widgets/current_outbound.dart';
+import 'package:fl_clash/views/dashboard/widgets/status_card.dart';
 import 'package:fl_clash/views/dashboard/widgets/su_access_glow.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'dart:async';
@@ -126,7 +126,7 @@ Widget _card({DashboardDensity density = DashboardDensity.standard}) =>
           child: DashboardDensityScope(
             density: density,
             scale: 1,
-            child: const CurrentOutboundCard(),
+            child: const StatusCard(),
           ),
         ),
       ),
@@ -483,15 +483,13 @@ void main() {
       expect(find.text(_ip), findsNothing);
       expect(find.text('*****'), findsNWidgets(2));
       final container = ProviderScope.containerOf(
-        tester.element(find.byType(CurrentOutboundCard)),
+        tester.element(find.byType(StatusCard)),
       );
       expect(container.read(appSettingProvider).hideIp, isTrue);
     });
 
     ProviderContainer containerOf(WidgetTester tester) =>
-        ProviderScope.containerOf(
-          tester.element(find.byType(CurrentOutboundCard)),
-        );
+        ProviderScope.containerOf(tester.element(find.byType(StatusCard)));
 
     void start(WidgetTester tester) {
       containerOf(tester).read(runTimeProvider.notifier).value = 1;
@@ -667,7 +665,7 @@ void main() {
       await pumpCard(tester);
       await tester.pumpAndSettle();
 
-      final context = tester.element(find.byType(CurrentOutboundCard));
+      final context = tester.element(find.byType(StatusCard));
       expect(
         find.byTooltip(context.appLocalizations.suspended),
         findsOneWidget,

@@ -26,7 +26,8 @@ _AppSettingProps _$AppSettingPropsFromJson(
       : dashboardSlotsFromJson(json['dashboardSlots'] as List?),
   statusCardStyle:
       $enumDecodeNullable(_$StatusCardStyleEnumMap, json['statusCardStyle']) ??
-      StatusCardStyle.exitAddress,
+      StatusCardStyle.classic,
+  statusCardExitAddress: json['statusCardExitAddress'] as bool? ?? true,
   onlyStatisticsProxy: json['onlyStatisticsProxy'] as bool? ?? false,
   trafficStatistics: json['trafficStatistics'] as bool? ?? true,
   showNotificationStopAction:
@@ -109,6 +110,7 @@ Map<String, dynamic> _$AppSettingPropsToJson(_AppSettingProps instance) =>
           .map((e) => _$DashboardWidgetEnumMap[e]!)
           .toList(),
       'statusCardStyle': _$StatusCardStyleEnumMap[instance.statusCardStyle]!,
+      'statusCardExitAddress': instance.statusCardExitAddress,
       'onlyStatisticsProxy': instance.onlyStatisticsProxy,
       'trafficStatistics': instance.trafficStatistics,
       'showNotificationStopAction': instance.showNotificationStopAction,
@@ -142,8 +144,8 @@ Map<String, dynamic> _$AppSettingPropsToJson(_AppSettingProps instance) =>
     };
 
 const _$StatusCardStyleEnumMap = {
-  StatusCardStyle.exitAddress: 'exitAddress',
-  StatusCardStyle.runTime: 'runTime',
+  StatusCardStyle.classic: 'classic',
+  StatusCardStyle.bloom: 'bloom',
 };
 
 const _$TabAnimationEnumMap = {

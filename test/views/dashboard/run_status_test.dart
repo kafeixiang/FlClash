@@ -10,13 +10,15 @@ import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/dashboard/dashboard.dart';
 import 'package:fl_clash/views/dashboard/layout.dart';
-import 'package:fl_clash/views/dashboard/status_style.dart';
+import 'package:fl_clash/views/dashboard/status_settings.dart';
 import 'package:fl_clash/views/dashboard/widgets/current_outbound.dart';
 import 'package:fl_clash/views/dashboard/widgets/current_outbound_toggle.dart';
 import 'package:fl_clash/views/dashboard/widgets/run_status.dart';
+import 'package:fl_clash/views/dashboard/widgets/status_backdrop.dart';
 import 'package:fl_clash/views/dashboard/widgets/status_card.dart';
 import 'package:fl_clash/views/profiles/profiles.dart';
 import 'package:fl_clash/widgets/widgets.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -58,8 +60,8 @@ class _WatchedIps extends OutboundIpProbe {
   void unwatch(String target) {}
 }
 
-Widget _card(DashboardDensity density) => HostScaffold(
-  body: SizedBox(
+Widget _card(DashboardDensity density) {
+  final card = SizedBox(
     width: density.isDesktop ? 600 : 380,
     height: density.isDesktop ? 208 : null,
     child: DashboardDensityScope(
@@ -67,8 +69,12 @@ Widget _card(DashboardDensity density) => HostScaffold(
       scale: 1,
       child: const StatusCard(),
     ),
-  ),
-);
+  );
+  // A phone's card is as tall as what it holds.
+  return HostScaffold(
+    body: density.isDesktop ? card : SingleChildScrollView(child: card),
+  );
+}
 
 void main() {
   late ProviderContainer container;
@@ -82,7 +88,8 @@ void main() {
     bool suspended = false,
     int? runTime,
     bool connected = false,
-    StatusCardStyle style = StatusCardStyle.runTime,
+    StatusCardStyle style = StatusCardStyle.bloom,
+    bool exitAddress = false,
   }) => ProviderContainer(
     overrides: [
       initProvider.overrideWithBuild((_, _) => true),
@@ -94,8 +101,11 @@ void main() {
         (_, _) => profiles.firstOrNull?.id,
       ),
       appSettingProvider.overrideWithBuild(
-        (_, _) =>
-            AppSettingProps(statusCardStyle: style, trafficStatistics: false),
+        (_, _) => AppSettingProps(
+          statusCardStyle: style,
+          statusCardExitAddress: exitAddress,
+          trafficStatistics: false,
+        ),
       ),
       outboundIpProbeProvider.overrideWith(() => ips = _WatchedIps()),
       ipQualityProvider.overrideWith((_, _) async => throw StateError('')),
@@ -147,15 +157,41 @@ void main() {
   Color glyphColor(WidgetTester tester, Glyph glyph) =>
       tester.widget<GlyphIcon>(find.byGlyph(glyph)).color!;
 
-  group('the run time card', () {
+  testWidgets('the glow repaints itself alone and rests once open', (
+    tester,
+  ) async {
+    container = containerWith();
+    await pumpCard(tester);
+    final glow = tester.renderObject<RenderRepaintBoundary>(
+      find
+          .descendant(
+            of: find.byType(GlowBackdrop),
+            matching: find.byType(RepaintBoundary),
+          )
+          .first,
+    );
+
+    await tester.tap(startButton());
+    await tester.pumpAndSettle();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+
+    glow.debugResetMetrics();
+    container.read(runTimeProvider.notifier).value = 5000;
+    await tester.pump();
+
+    expect(find.text('00:00:05'), findsOneWidget);
+    expect(glow.debugSymmetricPaintCount, 0);
+  });
+
+  group('without the exit address', () {
     testWidgets('names the profile and the mode and probes nothing', (
       tester,
     ) async {
       container = containerWith();
       await pumpCard(tester);
 
-      expect(find.byType(RunStatusCard), findsOneWidget);
-      expect(find.byType(CurrentOutboundCard), findsNothing);
+      expect(find.byType(RunTimeStatusContent), findsOneWidget);
+      expect(find.byType(ExitStatusContent), findsNothing);
       expect(find.text('Home'), findsOneWidget);
       expect(find.text('Rule'), findsOneWidget);
       expect(find.text('Not running'), findsOneWidget);
@@ -171,10 +207,12 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(find.text('02:14:36'), findsOneWidget);
-        final card = tester.getRect(find.byType(RunStatusCard));
+        final card = tester.getRect(find.byType(StatusCard));
         final button = tester.getRect(find.byType(BloomStartToggle));
         expect(
-          card.contains(button.inflate(button.width * 0.09).topRight),
+          card.contains(
+            button.inflate(button.width * BloomStartToggle.overhang).topRight,
+          ),
           isTrue,
         );
       });
@@ -185,7 +223,7 @@ void main() {
     ) async {
       container = containerWith();
       await pumpCard(tester);
-      final context = tester.element(find.byType(RunStatusCard));
+      final context = tester.element(find.byType(StatusCard));
       Color? figureColor(String text) =>
           tester.widget<Text>(find.text(text)).style!.color;
       expect(figureColor('00:00:00'), context.colorScheme.onSurfaceVariant);
@@ -244,12 +282,12 @@ void main() {
     ) async {
       container = containerWith(connected: true);
       await pumpCard(tester);
-      final context = tester.element(find.byType(RunStatusCard));
+      final context = tester.element(find.byType(StatusCard));
       final colorScheme = context.colorScheme;
 
       expect(find.byTooltip('Start'), findsOneWidget);
       expect(
-        (bloom(tester).cookie, bloom(tester).outer, bloom(tester).disc),
+        (bloom(tester).cookie, bloom(tester).halo, bloom(tester).disc),
         (0.0, 0.0, 0.0),
       );
       expect(bloom(tester).color, colorScheme.primary);
@@ -258,15 +296,14 @@ void main() {
       await tester.tap(startButton());
       expect(action.requests, [true]);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 120));
-      expect(bloom(tester).cookie, greaterThan(bloom(tester).inner));
-      expect(bloom(tester).inner, greaterThan(bloom(tester).outer));
-      expect(bloom(tester).outer, 0);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(bloom(tester).cookie, greaterThan(0));
+      expect(bloom(tester).halo, 0);
 
       await tester.pumpAndSettle();
       expect(find.byTooltip('Stop'), findsOneWidget);
       expect(
-        (bloom(tester).cookie, bloom(tester).outer, bloom(tester).disc),
+        (bloom(tester).cookie, bloom(tester).halo, bloom(tester).disc),
         (1.0, 1.0, 1.0),
       );
       expect(glyphColor(tester, AppGlyphs.power), colorScheme.primary);
@@ -285,7 +322,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(bloom(tester).outer, 1);
+      expect(bloom(tester).halo, 1);
       expect(tester.binding.hasScheduledFrame, isFalse);
     });
 
@@ -297,7 +334,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final suspended = tester
-          .element(find.byType(RunStatusCard))
+          .element(find.byType(StatusCard))
           .appLocalizations
           .suspended;
       expect(find.byTooltip(suspended), findsOneWidget);
@@ -307,21 +344,53 @@ void main() {
     });
   });
 
-  group('the status style', () {
-    testWidgets('defaults to the exit address, which watches its probe', (
+  group('the status settings', () {
+    testWidgets('default to the classic style over the exit address', (
       tester,
     ) async {
-      container = containerWith(style: StatusCardStyle.exitAddress);
+      container = containerWith(
+        style: StatusCardStyle.classic,
+        exitAddress: true,
+      );
       await pumpCard(tester);
 
-      expect(find.byType(CurrentOutboundCard), findsOneWidget);
-      expect(find.byType(RunStatusCard), findsNothing);
+      expect(find.byType(ExitStatusContent), findsOneWidget);
+      expect(find.byType(OutboundStartToggle), findsOneWidget);
       expect(ips!.watched, [routedOutbound]);
-      expect(
-        const AppSettingProps().statusCardStyle,
-        StatusCardStyle.exitAddress,
-      );
+      expect(const AppSettingProps().statusCardStyle, StatusCardStyle.classic);
+      expect(const AppSettingProps().statusCardExitAddress, isTrue);
     });
+
+    for (final style in StatusCardStyle.values) {
+      for (final exitAddress in [true, false]) {
+        testWidgets(
+          'stand the ${style.name} card equally tall with the exit address '
+          '${exitAddress ? 'on' : 'off'}',
+          (tester) async {
+            container = containerWith(
+              style: style,
+              exitAddress: exitAddress,
+              runTime: 1,
+            );
+            await pumpCard(tester);
+            await tester.pump(const Duration(seconds: 1));
+
+            expect(tester.takeException(), isNull);
+            expect(tester.getSize(find.byType(StatusCard)).height, 188);
+            expect(
+              find.byType(BloomStartToggle),
+              style == StatusCardStyle.bloom ? findsOneWidget : findsNothing,
+            );
+            expect(
+              find.byType(GlowBackdrop),
+              style == StatusCardStyle.bloom ? findsOneWidget : findsNothing,
+            );
+            expect(ips?.watched ?? const [], [if (exitAddress) routedOutbound]);
+            await tester.pumpWidget(const SizedBox.shrink());
+          },
+        );
+      }
+    }
 
     Future<void> pumpDashboard(WidgetTester tester, Size size) async {
       tester.view.physicalSize = size;
@@ -357,28 +426,36 @@ void main() {
       ('the phone', Size(412, 1400)),
       ('the wide grid', Size(1220, 900)),
     ]) {
-      testWidgets('turns over from its badge while $layout is edited', (
+      testWidgets('open from the badge while $layout is edited', (
         tester,
       ) async {
-        container = containerWith(style: StatusCardStyle.exitAddress);
+        container = containerWith(style: StatusCardStyle.classic);
         await pumpDashboard(tester, size);
-        expect(find.byType(StatusStyleBadge), findsNothing);
+        expect(find.byType(StatusSettingsBadge), findsNothing);
 
         await tester.tap(find.byTooltip('Edit'));
         await settle(tester);
-        await tester.tap(find.byTooltip('Replace Status'));
+        await tester.tap(find.byTooltip('Status card settings'));
         await settle(tester);
+        expect(find.byType(StatusSettingsSheet), findsOneWidget);
 
+        await tester.tap(find.bySemanticsLabel('Bloom'));
+        await settle(tester);
         expect(
           container.read(appSettingProvider).statusCardStyle,
-          StatusCardStyle.runTime,
+          StatusCardStyle.bloom,
         );
-        expect(find.byType(RunStatusCard), findsOneWidget);
-        expect(find.byType(CurrentOutboundCard), findsNothing);
 
-        await tester.tap(find.byTooltip('Replace Status'));
+        expect(find.byType(ExitStatusPreview), findsNothing);
+        await tester.tap(find.text('Exit IP check'));
         await settle(tester);
-        expect(find.byType(CurrentOutboundCard), findsOneWidget);
+        expect(
+          container.read(appSettingProvider).statusCardExitAddress,
+          isTrue,
+        );
+        expect(find.byType(ExitStatusPreview), findsNWidgets(2));
+        // The card behind the sheet looks it up; the two previews do not.
+        expect(ips!.watched, [routedOutbound]);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 5));
