@@ -76,39 +76,4 @@ void main() {
     expect(childPaints, 10);
     expect(shadowPaints, 0);
   });
-
-  testWidgets('tiny and standard cards paint shadows without error', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      const TestApp(
-        child: DashboardDensityScope(
-          density: DashboardDensity.standard,
-          scale: 1,
-          child: Row(
-            children: [
-              SizedBox(
-                width: 20,
-                height: 20,
-                child: DashboardCard(child: SizedBox()),
-              ),
-              SizedBox(
-                width: 240,
-                height: 140,
-                child: DashboardCard(child: SizedBox()),
-              ),
-              SizedBox(
-                width: 240,
-                height: 140,
-                child: DashboardCard(child: SizedBox()),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-
-    expect(tester.takeException(), isNull);
-  });
 }

@@ -21,15 +21,6 @@ import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
-Size resolveInitialViewSize(WindowProps windowProps) {
-  final dispatcher = WidgetsBinding.instance.platformDispatcher;
-  final view = dispatcher.implicitView ?? dispatcher.views.firstOrNull;
-  if (view != null && view.devicePixelRatio > 0 && !view.physicalSize.isEmpty) {
-    return view.physicalSize / view.devicePixelRatio;
-  }
-  return windowProps.savedSize ?? Size.zero;
-}
-
 class Bootstrap {
   static Bootstrap? _instance;
 
@@ -119,7 +110,7 @@ class Bootstrap {
     final appState = AppState(
       brightness: WidgetsBinding.instance.platformDispatcher.platformBrightness,
       version: version,
-      viewSize: resolveInitialViewSize(config.windowProps),
+      viewSize: Size.zero,
       requests: ConnectionLog(maxRequestsLength),
       logs: FixedList(maxLogsLength),
       traffics: FixedList(trafficSampleLength),
@@ -150,10 +141,6 @@ class Bootstrap {
           WidgetsBinding.instance.platformDispatcher.locale,
     );
     await window?.init(version, config.windowProps);
-    final resolvedViewSize = resolveInitialViewSize(config.windowProps);
-    if (!resolvedViewSize.isEmpty) {
-      container.read(viewSizeProvider.notifier).value = resolvedViewSize;
-    }
     if (system.isAndroid) {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }

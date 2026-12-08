@@ -31,7 +31,6 @@ class _Entry {
   _Entry? next;
   _Entry? activePrev;
   _Entry? activeNext;
-  bool inActive = false;
 
   _Entry(this.info, this.slot, this.seq);
 }
@@ -39,9 +38,7 @@ class _Entry {
 class _Entries {
   final byId = <int, _Entry>{};
   final closedOrder = Queue<int>();
-  _Entry? head;
   _Entry? tail;
-  _Entry? activeHead;
   _Entry? activeTail;
 
   /// Never before the latest start held.
@@ -95,8 +92,7 @@ class ConnectionLog {
 
   int get length => _entries.byId.length;
 
-  /// Active connections newest-first plus TCP/UDP counts in O(active) without
-  /// materializing [list] or scanning closed entries.
+  /// Active connections newest-first without materializing [list].
   ({List<TrackerInfo> active, int tcpCount, int udpCount}) activeSnapshot() {
     final out = <TrackerInfo>[];
     var tcp = 0;
@@ -107,18 +103,13 @@ class ConnectionLog {
     ) {
       final info = _infoOf(entry);
       out.add(info);
-      final net = info.metadata.network;
-      if (net.length == 3 &&
-          (net.codeUnitAt(0) | 32) == 116 &&
-          (net.codeUnitAt(1) | 32) == 99 &&
-          (net.codeUnitAt(2) | 32) == 112) {
+      if (info.metadata.network.toLowerCase() == 'tcp') {
         tcp++;
       }
     }
     return (active: out, tcpCount: tcp, udpCount: out.length - tcp);
   }
 
-  /// Up to [limit] most recent connections newest-first in O(limit).
   List<TrackerInfo> recentReversed(int limit) {
     if (limit <= 0 || _entries.tail == null) return const [];
     final out = <TrackerInfo>[];
@@ -470,29 +461,19 @@ class ConnectionLog {
   }
 
   void _linkAll(_Entry entry) {
-    final entries = _entries;
-    final prev = entries.tail;
+    final prev = _entries.tail;
     entry.prev = prev;
     entry.next = null;
-    if (prev == null) {
-      entries.head = entry;
-    } else {
-      prev.next = entry;
-    }
-    entries.tail = entry;
+    prev?.next = entry;
+    _entries.tail = entry;
   }
 
   void _unlinkAll(_Entry entry) {
-    final entries = _entries;
     final prev = entry.prev;
     final next = entry.next;
-    if (prev == null) {
-      entries.head = next;
-    } else {
-      prev.next = next;
-    }
+    prev?.next = next;
     if (next == null) {
-      entries.tail = prev;
+      _entries.tail = prev;
     } else {
       next.prev = prev;
     }
@@ -501,57 +482,24 @@ class ConnectionLog {
   }
 
   void _linkActive(_Entry entry) {
-    if (entry.inActive) return;
-    final entries = _entries;
-    final prev = entries.activeTail;
+    final prev = _entries.activeTail;
     entry.activePrev = prev;
     entry.activeNext = null;
-    if (prev == null) {
-      entries.activeHead = entry;
-    } else {
-      prev.activeNext = entry;
-    }
-    entries.activeTail = entry;
-    entry.inActive = true;
+    prev?.activeNext = entry;
+    _entries.activeTail = entry;
   }
 
   void _unlinkActive(_Entry entry) {
-    if (!entry.inActive) return;
-    final entries = _entries;
     final prev = entry.activePrev;
     final next = entry.activeNext;
-    if (prev == null) {
-      entries.activeHead = next;
-    } else {
-      prev.activeNext = next;
-    }
+    prev?.activeNext = next;
     if (next == null) {
-      entries.activeTail = prev;
+      _entries.activeTail = prev;
     } else {
       next.activePrev = prev;
     }
     entry.activePrev = null;
     entry.activeNext = null;
-    entry.inActive = false;
-  }
-
-  void _rebuildLinks() {
-    final entries = _entries;
-    entries.head = null;
-    entries.tail = null;
-    entries.activeHead = null;
-    entries.activeTail = null;
-    for (final entry in entries.byId.values) {
-      entry.prev = null;
-      entry.next = null;
-      entry.activePrev = null;
-      entry.activeNext = null;
-      entry.inActive = false;
-      _linkAll(entry);
-      if (entries.open[entry.slot] == 1) {
-        _linkActive(entry);
-      }
-    }
   }
 
   void _replace(_Entry entry, TrackerInfo info) {
@@ -582,7 +530,6 @@ class ConnectionLog {
       final id = closedOrder.removeFirst();
       final entry = entries.byId.remove(id)!;
       _unlinkAll(entry);
-      _unlinkActive(entry);
       trimmed[id] = _infoOf(entry);
       if (trimmed.length > closedCapacity) {
         trimmed.remove(trimmed.keys.first);
@@ -655,7 +602,8 @@ class ConnectionLog {
   }
 
   void _placeLate(int placed) {
-    final byId = _entries.byId;
+    final entries = _entries;
+    final byId = entries.byId;
     final all = byId.values.toList(growable: false);
     int byStart(_Entry a, _Entry b) => a.info.start.compareTo(b.info.start);
     final appended = all.sublist(placed);
@@ -667,13 +615,29 @@ class ConnectionLog {
     }
     final moved = [...all.sublist(from, placed), ...appended];
     mergeSort(moved, compare: byStart);
-    for (final entry in all.skip(from)) {
+    _Entry? firstMovedActive;
+    for (var i = from; i < all.length; i++) {
+      final entry = all[i];
+      if (firstMovedActive == null && entries.open[entry.slot] == 1) {
+        firstMovedActive = entry;
+      }
       byId.remove(entry.info.id);
+    }
+    final keptTail = from > 0 ? all[from - 1] : null;
+    keptTail?.next = null;
+    entries.tail = keptTail;
+    if (firstMovedActive != null) {
+      final keptActiveTail = firstMovedActive.activePrev;
+      keptActiveTail?.activeNext = null;
+      entries.activeTail = keptActiveTail;
     }
     for (final entry in moved) {
       byId[entry.info.id] = entry;
+      _linkAll(entry);
+      if (entries.open[entry.slot] == 1) {
+        _linkActive(entry);
+      }
     }
-    _rebuildLinks();
   }
 
   @override

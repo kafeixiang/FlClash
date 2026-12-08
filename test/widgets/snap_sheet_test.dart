@@ -1066,8 +1066,12 @@ void main() {
         debugOnProfilePaint = prevPaint;
       });
 
-      final gesture = await tester.startGesture(tester.getCenter(content()));
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(SheetDragHandle)),
+      );
       await gesture.moveBy(const Offset(0, 20));
+      await gesture.moveBy(const Offset(0, 10));
+      final firstTickNeedsLayout = viewportRender.debugNeedsLayout;
       await tester.pump(const Duration(milliseconds: 16));
       viewportRelayouts = 0;
       barrierRebuilds = 0;
@@ -1080,6 +1084,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
       }
 
+      expect(firstTickNeedsLayout, isTrue);
       expect(sheetTop(tester), greaterThan(startTop + 100));
       expect(viewportRelayouts, 0);
       expect(barrierRebuilds, 0);

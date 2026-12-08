@@ -457,4 +457,89 @@ void main() {
 
     await teardown(tester);
   });
+
+  testWidgets(
+    'an empty poll or disconnect during route motion supersedes a held snapshot',
+    (tester) async {
+      for (final byDisconnect in [false, true]) {
+        final connections = ProviderContainer(
+          overrides: [profilesProvider.overrideWith(TestProfiles.new)],
+        );
+        addTearDown(connections.dispose);
+        connections.read(coreStatusProvider.notifier).value =
+            CoreStatus.connected;
+        globalState.container = connections;
+        const size = Size(1000, 700);
+        connections.read(viewSizeProvider.notifier).value = size;
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: connections,
+            child: const TestApp(
+              child: HostScaffold(
+                body: SizedBox(
+                  width: 960,
+                  height: 600,
+                  child: DashboardDensityScope(
+                    density: DashboardDensity.standard,
+                    scale: 1,
+                    child: ConnectionsTableCard(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        final navigator = Navigator.of(
+          tester.element(find.byType(ConnectionsTableCard)),
+        );
+        navigator.didStartUserGesture();
+        await tester.pump();
+
+        connections
+            .read(connectionBookProvider)
+            .apply(
+              ConnectionsReset(
+                ConnectionSnapshot([_connection(1, network: 'tcp')]),
+              ),
+            );
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump();
+        expect(
+          find.textContaining('host-1.test', findRichText: true),
+          findsNothing,
+        );
+
+        if (byDisconnect) {
+          connections.read(coreStatusProvider.notifier).value =
+              CoreStatus.disconnected;
+        } else {
+          connections
+              .read(connectionBookProvider)
+              .apply(const ConnectionsChanged(ConnectionDelta(closed: [1])));
+        }
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump();
+
+        navigator.didStopUserGesture();
+        await tester.pump();
+
+        expect(
+          find.textContaining('host-1.test', findRichText: true),
+          findsNothing,
+          reason: byDisconnect ? 'disconnect' : 'empty poll',
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 2));
+      }
+    },
+  );
 }

@@ -340,9 +340,7 @@ class _MemoryDetailSheetState extends ConsumerState<MemoryDetailSheet>
     if (memory == null || !mounted) {
       return 0;
     }
-    if (memory != _snapshot) {
-      setState(() => _snapshot = memory);
-    }
+    setState(() => _snapshot = memory);
     return max(0, before - memory.total);
   }
 

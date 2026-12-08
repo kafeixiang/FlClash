@@ -457,6 +457,16 @@ void main() {
         full = _listed(full, listing, now);
         polled = polled.poll(listing, _details(listing), now);
         expect(_state(polled), _state(full), reason: 'round $round step $step');
+        final reversed = polled.list.reversed.toList();
+        expect(polled.activeSnapshot().active, [
+          for (final info in reversed)
+            if (info.isActive) info,
+        ], reason: 'activeSnapshot round $round step $step');
+        expect(
+          polled.recentReversed(3),
+          reversed.take(3).toList(),
+          reason: 'recentReversed round $round step $step',
+        );
       }
     }
   });
