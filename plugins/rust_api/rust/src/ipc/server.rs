@@ -436,7 +436,7 @@ mod tests {
         let mut peer = connect(&path);
         expect_connected(&events);
 
-        let header = (frame::MAX_FRAME_SIZE as u32 + 1).to_le_bytes();
+        let header = (frame::MAX_RECEIVED_SIZE as u32 + 1).to_le_bytes();
         peer.write_all(&header).unwrap();
 
         let Event::Disconnected { error: Some(error) } = next(&events) else {
