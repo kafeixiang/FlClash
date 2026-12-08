@@ -236,7 +236,7 @@ mod tests {
         )
         .unwrap_err();
 
-        assert!(!error.is_empty());
+        assert!(error.contains("interrupted"), "{error}");
         assert!(started.elapsed() < Duration::from_secs(5));
     }
 

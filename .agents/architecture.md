@@ -2413,9 +2413,9 @@ returns the JSON the script produced. Nothing about the script runs in Dart.
   builds enable its `bindgen` feature. That needs the NDK's own libclang and sysroot: `native_toolchain_rust` exports
   the sysroot through `BINDGEN_EXTRA_CLANG_ARGS_<target>`, and `hook/build.dart` adds `LIBCLANG_PATH` from the NDK
   toolchain Flutter hands the hook, because bindgen otherwise loads whatever libclang the host has, or none.
-- Evaluation is bounded: a 10-second interrupt deadline and a memory ceiling, because a script that never returns would
-  otherwise hold the profile forever. `console` is installed before the script runs, since scripts written for other
-  clients log as they work.
+- Evaluation is bounded: an interrupt deadline, a memory ceiling and an output limit, each sized by the profile handed
+  in (`Budget::for_input`), because a script that never returns would otherwise hold the profile forever. `console` is
+  installed before the script runs, since scripts written for other clients log as they work.
 - `rust/tests/fixtures/profile_script.js` is the compatibility regression: an extension script written for the suite that
   performs the transform real ones perform, so it exercises `Map`/`Set`, spread, destructuring, optional chaining,
   nullish coalescing, `Object.fromEntries`, named capture groups and lookbehind in one pass. Keep it first-party and
