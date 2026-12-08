@@ -262,6 +262,32 @@ void main() {
       expect(decodeRuleList('rules:'), isEmpty);
     });
 
+    test(
+      'decodes apart as it does in place, ids and bad lines alike',
+      () async {
+        final previous = [Rule.parse('DOMAIN,a.com,DIRECT', id: 7)];
+        const content = '- DOMAIN,b.com,DIRECT\n- DOMAIN,a.com,DIRECT\n';
+
+        final apart = await decodeRuleListApart(content, previous: previous);
+
+        expect(
+          apart.map((entry) => (entry.line, entry.rule.rawValue)),
+          decodeRuleList(
+            content,
+            previous: previous,
+          ).map((entry) => (entry.line, entry.rule.rawValue)),
+        );
+        expect(apart.last.rule.id, 7);
+        expect(apart.first.rule.id, greaterThan(7));
+        await expectLater(
+          decodeRuleListApart('- MATCH,DIRECT\n- NOPE,x\n'),
+          throwsA(
+            isA<RuleLineException>().having((error) => error.line, 'line', 2),
+          ),
+        );
+      },
+    );
+
     test('reports the line of an entry with no rule type', () {
       for (final (content, line) in [
         ('- DOMAIN,example.com,DIRECT\n\n- example.com,DIRECT', 3),

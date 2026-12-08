@@ -1,3 +1,5 @@
+import 'dart:isolate';
+
 import 'package:collection/collection.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
@@ -1967,18 +1969,51 @@ final _rulesHeader = RegExp(r'^rules\s*[:：]$', caseSensitive: false);
 List<({int line, Rule rule})> decodeRuleList(
   String content, {
   Iterable<Rule> previous = const [],
-}) {
-  final unusedIds = <String, List<int>>{};
-  for (final rule in previous) {
-    unusedIds.putIfAbsent(rule.rawValue, () => []).add(rule.id);
+}) => _decodeRuleList(content, _idsByRawValue(previous));
+
+/// New rules take their ids on the calling isolate: each isolate keeps its own
+/// [snowflake] sequence, so two of them can hand out the same id.
+Future<List<({int line, Rule rule})>> decodeRuleListApart(
+  String content, {
+  Iterable<Rule> previous = const [],
+}) async {
+  final unusedIds = _idsByRawValue(previous);
+  final decoded = await Isolate.run(
+    () => _decodeRuleList(content, unusedIds, newId: _unassignedId),
+  );
+  return [
+    for (final entry in decoded)
+      entry.rule.id == _unassignedId
+          ? (line: entry.line, rule: entry.rule.copyWith(id: snowflake.id))
+          : entry,
+  ];
+}
+
+const _unassignedId = -1;
+
+Map<String, List<int>> _idsByRawValue(Iterable<Rule> rules) {
+  final ids = <String, List<int>>{};
+  for (final rule in rules) {
+    ids.putIfAbsent(rule.rawValue, () => []).add(rule.id);
   }
+  return ids;
+}
+
+List<({int line, Rule rule})> _decodeRuleList(
+  String content,
+  Map<String, List<int>> unusedIds, {
+  int? newId,
+}) {
   return [
     for (final (index, line) in content.split('\n').indexed)
       if (line.trim() case final text
           when text.isNotEmpty &&
               !text.startsWith('#') &&
               !_rulesHeader.hasMatch(text))
-        (line: index + 1, rule: _ruleAt(_ruleText(text), index + 1, unusedIds)),
+        (
+          line: index + 1,
+          rule: _ruleAt(_ruleText(text), index + 1, unusedIds, newId),
+        ),
   ];
 }
 
@@ -2002,12 +2037,17 @@ Object? _loadScalar(String text) {
   }
 }
 
-Rule _ruleAt(String value, int line, Map<String, List<int>> unusedIds) {
+Rule _ruleAt(
+  String value,
+  int line,
+  Map<String, List<int>> unusedIds,
+  int? newId,
+) {
   final type = value.split(',').first.trim().toUpperCase();
   if (!RuleAction.values.any((action) => action.value == type)) {
     throw RuleLineException(line);
   }
-  final rule = Rule.parse(value);
+  final rule = Rule.parse(value, id: newId);
   final ids = unusedIds[rule.rawValue];
   return ids == null || ids.isEmpty ? rule : rule.copyWith(id: ids.removeAt(0));
 }

@@ -149,10 +149,12 @@ void main() {
 
       expect(editor.content, '- DOMAIN,a.com,DIRECT\n- MATCH,DIRECT\n');
 
-      final popped = await editor.onPop!(
-        context,
-        editor.title,
-        EditorContent.text('- DOMAIN,b.com,DIRECT\n${editor.content}'),
+      final popped = await tester.runAsync(
+        () => editor.onPop!(
+          context,
+          editor.title,
+          EditorContent.text('- DOMAIN,b.com,DIRECT\n${editor.content}'),
+        ),
       );
 
       expect(popped, isTrue);
@@ -165,15 +167,40 @@ void main() {
       expect(rules.skip(1).map((rule) => rule.id), [1, 2]);
     });
 
+    testWidgets('a save reads the rules away from the UI isolate', (
+      tester,
+    ) async {
+      final notifier = await pumpRules(tester);
+      final (:editor, :context) = await _openListEditor(tester);
+
+      final popped = editor.onPop!(
+        context,
+        editor.title,
+        EditorContent.text('- DOMAIN,b.com,DIRECT\n${editor.content}'),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(notifier.replaced, isEmpty);
+
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
+      await tester.pump();
+      expect(await popped, isTrue);
+      expect(notifier.replaced.single, hasLength(3));
+    });
+
     testWidgets('drops the SUB-RULE lines', (tester) async {
       final notifier = await pumpRules(tester);
       final (:editor, :context) = await _openListEditor(tester);
 
-      final popped = await editor.onPop!(
-        context,
-        editor.title,
-        EditorContent.text(
-          '- SUB-RULE,(NETWORK,tcp),streaming\n${editor.content}',
+      final popped = await tester.runAsync(
+        () => editor.onPop!(
+          context,
+          editor.title,
+          EditorContent.text(
+            '- SUB-RULE,(NETWORK,tcp),streaming\n${editor.content}',
+          ),
         ),
       );
 
@@ -194,6 +221,9 @@ void main() {
         context,
         editor.title,
         const EditorContent.text('- MATCH,DIRECT\n- DST-PORT,http,DIRECT\n'),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
       );
       await tester.pump();
       await tester.pump();

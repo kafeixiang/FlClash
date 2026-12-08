@@ -93,13 +93,17 @@ class _CustomRulesViewState extends ConsumerState<CustomRulesView> {
       content: encodeRuleList(previous),
       schema: EditorSchema.rules,
       invalidMessage: appLocalizations.ruleListInvalid,
-      apply: (content) {
+      apply: (content) async {
         final rules = <Rule>[];
         try {
-          for (final (:line, :rule) in decodeRuleList(
+          final decoded = await decodeRuleListApart(
             content,
             previous: previous,
-          )) {
+          );
+          if (!mounted) {
+            throw const QuickEditCancelled();
+          }
+          for (final (:line, :rule) in decoded) {
             if (rule.ruleAction == RuleAction.SUB_RULE) {
               continue;
             }
