@@ -686,7 +686,7 @@ void main() {
     expect(tester.getSize(find.text('Tile')), page);
   });
 
-  testWidgets('snapshots the page below only while the zoom covers it', (
+  testWidgets('snapshots the page below only while the zoom moves', (
     tester,
   ) async {
     await tester.pumpWidget(homeApp());
@@ -698,13 +698,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 60));
     expect(snapshots(tester, 'Below'), isTrue);
 
+    // Open, the page below may change, so a pop takes a new snapshot.
     await tester.pumpAndSettle();
     expect(snapshots(tester, 'Below'), isFalse);
 
     Navigator.of(tester.element(find.text('Page'))).pop();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(snapshots(tester, 'Below'), isFalse);
+    expect(snapshots(tester, 'Below'), isTrue);
 
     await tester.pumpAndSettle();
     expect(snapshots(tester, 'Below'), isFalse);
