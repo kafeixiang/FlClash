@@ -72,7 +72,7 @@ extension DashboardWidgetGrid on DashboardWidget {
       ],
     );
     return switch (this) {
-      DashboardWidget.currentOutbound => const CurrentOutboundCard(),
+      DashboardWidget.currentOutbound => const StatusCard(),
       DashboardWidget.networkSpeed => pair(
         const SpeedCard(direction: TrafficDirection.upload),
         const SpeedCard(direction: TrafficDirection.download),

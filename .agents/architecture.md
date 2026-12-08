@@ -589,6 +589,13 @@ shows its cache entry as it is. What keeps one from flashing a failure through a
 cache (Route Consistency): no probe leaves on the tap, since `proxied` turns with the Core's epoch once the listeners
 are up, and a failure that came back before its deadline stays checking until a second attempt agrees.
 
+The status card, `StatusCard`, comes in two styles, `AppSettingProps.statusCardStyle`: `CurrentOutboundCard` with the
+exit address, and `RunStatusCard` with the run time over the profile and the outbound mode, each switched from the
+card. The second is for a user who wants no exit address looked up: it never reads `outboundIpProbeProvider`, so
+nothing it shows may come to depend on a probe. The card holds the start button and is never removed, so in the
+dashboard's edit mode it wears `StatusStyleBadge` where another card wears its remove badge, and the badge turns it to
+the other style where it stands, in every layout.
+
 ## Route Consistency
 
 A probe result on the dashboard — the exit IP, a node's exit IP, a service check — either describes the route in

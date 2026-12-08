@@ -1,13 +1,15 @@
 import 'dart:math' as math;
+import 'dart:ui' show clampDouble, lerpDouble;
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
+import 'package:fl_clash/views/dashboard/style.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart';
-import 'package:prism_ui/shapes/shapes.dart';
+import 'package:prism_ui/shapes/shapes.dart' hide Cubic;
 
 import 'card.dart';
 
@@ -20,9 +22,68 @@ Path _morphPath(double progress) => _startMorph.toPath(progress: progress);
 
 double _morphTurn(double progress) => progress * 2 * math.pi / 9;
 
+/// What the start buttons share: the tap, the name they announce, and the M3
+/// state layer, which each paints inside its shape: the card's decoration
+/// covers the button, so ink on the card would never show.
+class _StartPress extends ConsumerStatefulWidget {
+  const _StartPress({
+    required this.running,
+    required this.suspended,
+    required this.builder,
+  });
+
+  final bool running;
+  final bool suspended;
+  final Widget Function(double overlay, bool focused) builder;
+
+  @override
+  ConsumerState<_StartPress> createState() => _StartPressState();
+}
+
+class _StartPressState extends ConsumerState<_StartPress> {
+  var _hovered = false;
+  var _focused = false;
+
+  double get _overlay => _focused
+      ? 0.1
+      : _hovered
+      ? 0.08
+      : 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final appLocalizations = context.appLocalizations;
+    final tooltip = widget.suspended
+        ? appLocalizations.suspended
+        : widget.running
+        ? appLocalizations.stop
+        : appLocalizations.start;
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        enabled: true,
+        label: tooltip,
+        child: PressRegion(
+          onTap: () => ref.read(commonActionProvider.notifier).toggleRunning(),
+          onHover: (value) => setState(() => _hovered = value),
+          onFocusChange: (value) => setState(() => _focused = value),
+          child: ElasticPress(
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(end: _overlay),
+              duration: context.motionDuration(_stateDuration),
+              builder: (_, overlay, _) => widget.builder(overlay, _focused),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A circle with a play glyph while stopped that grows the cookie-9 of a
 /// running tunnel, the way the M3 Expressive loader morphs between shapes.
-class OutboundStartToggle extends ConsumerStatefulWidget {
+class OutboundStartToggle extends StatefulWidget {
   const OutboundStartToggle({
     super.key,
     required this.size,
@@ -35,11 +96,10 @@ class OutboundStartToggle extends ConsumerStatefulWidget {
   final bool suspended;
 
   @override
-  ConsumerState<OutboundStartToggle> createState() =>
-      _OutboundStartToggleState();
+  State<OutboundStartToggle> createState() => _OutboundStartToggleState();
 }
 
-class _OutboundStartToggleState extends ConsumerState<OutboundStartToggle>
+class _OutboundStartToggleState extends State<OutboundStartToggle>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
@@ -51,16 +111,6 @@ class _OutboundStartToggleState extends ConsumerState<OutboundStartToggle>
     curve: Curves.easeOutBack,
     reverseCurve: Curves.easeInCubic,
   );
-  var _hovered = false;
-  var _focused = false;
-
-  /// The M3 state layer, painted inside the shape: the card's decoration
-  /// covers the button, so ink on the card would never show.
-  double get _overlay => _focused
-      ? 0.1
-      : _hovered
-      ? 0.08
-      : 0;
 
   @override
   void didUpdateWidget(OutboundStartToggle oldWidget) {
@@ -77,85 +127,50 @@ class _OutboundStartToggleState extends ConsumerState<OutboundStartToggle>
     super.dispose();
   }
 
-  void _toggle() {
-    ref.read(commonActionProvider.notifier).toggleRunning();
-  }
-
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
-    final appLocalizations = context.appLocalizations;
     final size = widget.size;
     final fill = colorScheme.primary;
     final ink = colorScheme.onPrimary;
-    final tooltip = widget.suspended
-        ? appLocalizations.suspended
-        : widget.running
-        ? appLocalizations.stop
-        : appLocalizations.start;
-    final stateDuration = context.motionDuration(_stateDuration);
-    return Tooltip(
-      message: tooltip,
-      child: Semantics(
-        button: true,
-        enabled: true,
-        label: tooltip,
-        child: PressRegion(
-          onTap: _toggle,
-          onHover: (value) => setState(() => _hovered = value),
-          onFocusChange: (value) => setState(() => _focused = value),
-          child: ElasticPress(
-            child: TweenAnimationBuilder<double>(
-              tween: Tween(end: _overlay),
-              duration: stateDuration,
-              builder: (_, overlay, child) => AnimatedBuilder(
-                animation: _progress,
-                builder: (_, child) {
-                  final progress = _progress.value;
-                  final color = Color.alphaBlend(
-                    ink.withValues(alpha: overlay),
-                    fill,
-                  );
-                  return CustomPaint(
-                    painter: _MorphPainter(
-                      progress: progress,
-                      color: color,
-                      shadow: colorScheme.primary.withValues(alpha: 0.3),
-                      ring: _focused
-                          ? focusRingSide(colorScheme, standsOff: true)
-                          : null,
-                    ),
-                    child: child,
-                  );
-                },
-                child: child,
-              ),
-              child: SizedBox.square(
-                dimension: size,
-                child: Center(
-                  child: widget.suspended
-                      ? GlyphIcon(
-                          AppGlyphs.wifiOff,
-                          size: size * 0.34,
-                          color: ink,
-                          fill: 1,
-                        )
-                      : TweenAnimationBuilder<double>(
-                          tween: Tween(end: widget.running ? 1 : 0),
-                          duration: outboundMorphDuration,
-                          curve: Curves.easeOutBack,
-                          builder: (_, progress, _) => GlyphIcon(
-                            AppGlyphs.playPause(progress),
-                            size: size * 0.34,
-                            color: ink,
-                            fill: 1,
-                          ),
-                        ),
+    final glyph = SizedBox.square(
+      dimension: size,
+      child: Center(
+        child: widget.suspended
+            ? GlyphIcon(
+                AppGlyphs.wifiOff,
+                size: size * 0.34,
+                color: ink,
+                fill: 1,
+              )
+            : TweenAnimationBuilder<double>(
+                tween: Tween(end: widget.running ? 1 : 0),
+                duration: outboundMorphDuration,
+                curve: Curves.easeOutBack,
+                builder: (_, progress, _) => GlyphIcon(
+                  AppGlyphs.playPause(progress),
+                  size: size * 0.34,
+                  color: ink,
+                  fill: 1,
                 ),
               ),
-            ),
+      ),
+    );
+    return _StartPress(
+      running: widget.running,
+      suspended: widget.suspended,
+      builder: (overlay, focused) => AnimatedBuilder(
+        animation: _progress,
+        builder: (_, child) => CustomPaint(
+          painter: _MorphPainter(
+            progress: _progress.value,
+            color: Color.alphaBlend(ink.withValues(alpha: overlay), fill),
+            shadow: colorScheme.primary.withValues(alpha: 0.3),
+            ring: focused ? focusRingSide(colorScheme, standsOff: true) : null,
           ),
+          child: child,
         ),
+        child: glyph,
       ),
     );
   }
@@ -216,5 +231,246 @@ class _MorphPainter extends CustomPainter {
       oldDelegate.progress != progress ||
       oldDelegate.color != color ||
       oldDelegate.shadow != shadow ||
+      oldDelegate.ring != ring;
+}
+
+const _bloomSpan = Duration(milliseconds: 500);
+const _discDelay = Duration(milliseconds: 40);
+const _innerDelay = Duration(milliseconds: 60);
+const _outerDelay = Duration(milliseconds: 130);
+const _closeDuration = Duration(milliseconds: 420);
+const _bloomCurve = Cubic(0.3, 1.25, 0.5, 1);
+
+final _bloomDuration = _bloomSpan + _outerDelay;
+final _cookiePath = _morphPath(1);
+
+// How far through its own opening a layer that waits [delay] is at [time].
+double _layerAt(double time, [Duration delay = Duration.zero]) {
+  final elapsed = time * _bloomDuration.inMicroseconds - delay.inMicroseconds;
+  return _bloomCurve.transform(
+    clampDouble(elapsed / _bloomSpan.inMicroseconds, 0, 1),
+  );
+}
+
+/// The run time card's start button: a circle in the primary color that
+/// blooms as the tunnel starts. It opens into the cookie-9, a disc of the
+/// card's color rises at its center, and two faint cookies turn out from
+/// behind it, half a lobe off, the outer one [overhang] past each edge.
+class BloomStartToggle extends StatefulWidget {
+  const BloomStartToggle({
+    super.key,
+    required this.size,
+    required this.running,
+    required this.suspended,
+  });
+
+  static const overhang = (_BloomPainter.outerSize - 1) / 2;
+
+  final double size;
+  final bool running;
+  final bool suspended;
+
+  @override
+  State<BloomStartToggle> createState() => _BloomStartToggleState();
+}
+
+class _BloomStartToggleState extends State<BloomStartToggle>
+    with SingleTickerProviderStateMixin {
+  static const _glyphShare = 0.28;
+
+  // The disc has grown past the glyph by here, so the glyph takes the color
+  // that reads on it.
+  static const _glyphOnDisc = 0.6;
+
+  late final _controller = AnimationController(
+    vsync: this,
+    value: widget.running ? 1 : 0,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _controller
+      ..duration = context.motionDuration(_bloomDuration)
+      ..reverseDuration = context.motionDuration(_closeDuration);
+  }
+
+  @override
+  void didUpdateWidget(BloomStartToggle oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.running != widget.running) {
+      widget.running ? _controller.forward() : _controller.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    final card = DashboardColors.of(context).card;
+    final dark = colorScheme.brightness == Brightness.dark;
+    final primary = colorScheme.primary;
+    final ink = colorScheme.onPrimary;
+    final size = widget.size;
+    final glyph = widget.suspended ? AppGlyphs.wifiOff : AppGlyphs.power;
+    Color faint(double alpha) =>
+        Color.alphaBlend(primary.withValues(alpha: alpha), card);
+    return _StartPress(
+      running: widget.running,
+      suspended: widget.suspended,
+      builder: (overlay, focused) => AnimatedBuilder(
+        animation: _controller,
+        builder: (_, _) {
+          final time = _controller.value;
+          final disc = _layerAt(time, _discDelay);
+          return CustomPaint(
+            painter: _BloomPainter(
+              cookie: _layerAt(time),
+              inner: _layerAt(time, _innerDelay),
+              outer: _layerAt(time, _outerDelay),
+              disc: disc,
+              color: Color.alphaBlend(ink.withValues(alpha: overlay), primary),
+              innerColor: faint(dark ? 0.42 : 0.36),
+              outerColor: faint(dark ? 0.13 : 0.1),
+              discColor: card,
+              ring: focused
+                  ? focusRingSide(colorScheme, standsOff: true)
+                  : null,
+            ),
+            child: SizedBox.square(
+              dimension: size,
+              child: Center(
+                child: GlyphIcon(
+                  glyph,
+                  size: size * _glyphShare,
+                  color: Color.lerp(
+                    ink,
+                    primary,
+                    clampDouble(disc / _glyphOnDisc, 0, 1),
+                  ),
+                  fill: 1,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _BloomPainter extends CustomPainter {
+  const _BloomPainter({
+    required this.cookie,
+    required this.inner,
+    required this.outer,
+    required this.disc,
+    required this.color,
+    required this.innerColor,
+    required this.outerColor,
+    required this.discColor,
+    required this.ring,
+  });
+
+  static const outerSize = 1.18;
+  static const _innerSize = 1.07;
+  static const _discSize = 0.54;
+
+  // Closed, every layer hides behind the circle, itself a little under the
+  // cookie it opens into.
+  static const _closedSize = 0.92;
+  static const _innerClosedSize = 0.85;
+  static const _outerClosedSize = 0.68;
+  static const _outerClosedTurn = -17 * math.pi / 180;
+  static const _halfLobe = math.pi / 9;
+
+  static const _discShadow = Color(0x29000000);
+  static const _discShadowOffset = Offset(0, 2);
+  static const _discShadowSigma = 3.0;
+
+  final double cookie;
+  final double inner;
+  final double outer;
+  final double disc;
+  final Color color;
+  final Color innerColor;
+  final Color outerColor;
+  final Color discColor;
+  final BorderSide? ring;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    void shape(
+      Path path, {
+      required double extent,
+      required double turn,
+      required Color color,
+      BorderSide? ring,
+    }) {
+      canvas
+        ..save()
+        ..translate(center.dx, center.dy)
+        ..rotate(turn)
+        ..scale(extent)
+        ..translate(-0.5, -0.5)
+        ..drawPath(path, Paint()..color = color);
+      if (ring != null) {
+        strokeUnitShape(canvas, path, extent, ring);
+      }
+      canvas.restore();
+    }
+
+    shape(
+      _cookiePath,
+      extent: size.width * outerSize * lerpDouble(_outerClosedSize, 1, outer)!,
+      turn: lerpDouble(_outerClosedTurn, _halfLobe, outer)!,
+      color: outerColor,
+    );
+    shape(
+      _cookiePath,
+      extent: size.width * _innerSize * lerpDouble(_innerClosedSize, 1, inner)!,
+      turn: _halfLobe * inner,
+      color: innerColor,
+    );
+    shape(
+      _morphPath(cookie),
+      extent: size.width * lerpDouble(_closedSize, 1, cookie)!,
+      turn: _morphTurn(cookie),
+      color: color,
+      ring: ring,
+    );
+    if (disc > 0) {
+      final radius = size.width * _discSize / 2 * disc;
+      canvas
+        ..drawCircle(
+          center + _discShadowOffset * disc,
+          radius,
+          Paint()
+            ..color = _discShadow
+            ..maskFilter = const MaskFilter.blur(
+              BlurStyle.normal,
+              _discShadowSigma,
+            ),
+        )
+        ..drawCircle(center, radius, Paint()..color = discColor);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BloomPainter oldDelegate) =>
+      oldDelegate.cookie != cookie ||
+      oldDelegate.inner != inner ||
+      oldDelegate.outer != outer ||
+      oldDelegate.disc != disc ||
+      oldDelegate.color != color ||
+      oldDelegate.innerColor != innerColor ||
+      oldDelegate.outerColor != outerColor ||
+      oldDelegate.discColor != discColor ||
       oldDelegate.ring != ring;
 }

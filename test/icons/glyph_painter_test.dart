@@ -138,6 +138,7 @@ final _glyphs = {
   'broom': AppGlyphs.broom,
   'wifi': AppGlyphs.wifi,
   'wifiOff': AppGlyphs.wifiOff,
+  'power': AppGlyphs.power,
   'gavel': AppGlyphs.gavel,
   'appsList': AppGlyphs.appsList,
   'collapsed sidebar': AppGlyphs.sidebar(0),

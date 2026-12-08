@@ -7,7 +7,6 @@ import 'package:fl_clash/providers/ip_quality.dart';
 import 'package:fl_clash/providers/outbound_ip.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/providers/routed_probe.dart';
-import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/dashboard/layout.dart';
 import 'package:fl_clash/views/dashboard/style.dart';
 import 'package:fl_clash/widgets/widgets.dart';
@@ -18,6 +17,7 @@ import 'package:prism_ui/shapes/shapes.dart';
 import 'card.dart';
 import 'current_outbound_exit.dart';
 import 'current_outbound_toggle.dart';
+import 'run_status.dart';
 import 'su_access_glow.dart';
 
 const _builtinOutbounds = {'DIRECT', 'REJECT', 'REJECT-DROP', 'PASS'};
@@ -147,12 +147,6 @@ class _CurrentOutboundCardState extends ConsumerState<CurrentOutboundCard> {
         qualityState != null && quality == null && qualityState.isLoading;
     final loading = ipInfo == null ? !failed : qualityLoading;
     final metrics = _OutboundMetrics.of(density);
-    final appLocalizations = context.appLocalizations;
-    final (chipLabel, chipTone) = suspended
-        ? (appLocalizations.suspended, DashboardChipTone.warn)
-        : isStart
-        ? (appLocalizations.running, DashboardChipTone.ok)
-        : (appLocalizations.notRunning, DashboardChipTone.idle);
     final content = Stack(
       children: [
         _buildBackgroundDecoration(
@@ -170,17 +164,7 @@ class _CurrentOutboundCardState extends ConsumerState<CurrentOutboundCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    DashboardCardHeader(
-                      glyph: AppGlyphs.status,
-                      title: appLocalizations.status,
-                      leading: [
-                        DashboardChip(
-                          label: chipLabel,
-                          tone: chipTone,
-                          dot: isStart,
-                        ),
-                      ],
-                    ),
+                    StatusCardHeader(running: isStart, suspended: suspended),
                     SizedBox(height: metrics.ipTop),
                     OutboundExitRow(
                       info: ipInfo,

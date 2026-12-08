@@ -15,6 +15,7 @@ import 'flow.dart';
 import 'grid.dart';
 import 'layout.dart';
 import 'slot_sheet.dart';
+import 'status_style.dart';
 import 'style.dart';
 import 'widget_registry.dart';
 import 'widgets/widgets.dart';
@@ -226,9 +227,25 @@ class _DesktopDashboard extends ConsumerWidget {
   final bool editing;
   final VoidCallback onDone;
 
+  /// Of the fixed cards only the status card changes in an edit, so stays lit.
+  Widget _topRow(Widget Function(List<(int, Widget)> cards) row) => row([
+    (2, AbsorbPointer(absorbing: editing, child: const StatusCard())),
+    (
+      2,
+      _Dimmed(
+        dimmed: editing,
+        child: row(const [
+          (1, SpeedCard(direction: TrafficDirection.upload)),
+          (1, SpeedCard(direction: TrafficDirection.download)),
+        ]),
+      ),
+    ),
+  ]);
+
   List<Widget> _replaceBadges(
     BuildContext context, {
     required List<DashboardWidget> slots,
+    required double statusTop,
     required double top,
     required double start,
     required double column,
@@ -241,6 +258,12 @@ class _DesktopDashboard extends ConsumerWidget {
         width: 0,
         height: 0,
         child: BackLayerScope(onBack: onDone, child: const SizedBox.shrink()),
+      ),
+      PositionedDirectional(
+        top: statusTop - _badgeOverhang,
+        start:
+            start + column * 2 + gap - DashboardEditBadge.size + _badgeOverhang,
+        child: const StatusStyleBadge(),
       ),
       for (final (index, slot) in slots.indexed)
         PositionedDirectional(
@@ -327,14 +350,7 @@ class _DesktopDashboard extends ConsumerWidget {
                   child: Column(
                     spacing: gap,
                     children: [
-                      fixed(
-                        heights.top,
-                        row(const [
-                          (2, CurrentOutboundCard()),
-                          (1, SpeedCard(direction: TrafficDirection.upload)),
-                          (1, SpeedCard(direction: TrafficDirection.download)),
-                        ]),
-                      ),
+                      SizedBox(height: heights.top, child: _topRow(row)),
                       fixed(
                         heights.control,
                         row([(2, const OutboundModeBar()), ...switches]),
@@ -386,6 +402,7 @@ class _DesktopDashboard extends ConsumerWidget {
                   ..._replaceBadges(
                     context,
                     slots: slots,
+                    statusTop: padding.top,
                     top: cellsTop,
                     start: padding.start,
                     column: column,

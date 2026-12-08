@@ -295,6 +295,26 @@ void main() {
       );
     });
 
+    test('the status card keeps its style, and one this version does not '
+        'know falls back to the exit address', () {
+      expect(
+        AppSettingProps.fromJson({}).statusCardStyle,
+        StatusCardStyle.exitAddress,
+      );
+      final restored = AppSettingProps.fromJson({'statusCardStyle': 'runTime'});
+      expect(restored.statusCardStyle, StatusCardStyle.runTime);
+      expect(
+        roundTrip(restored.toJson, AppSettingProps.fromJson).statusCardStyle,
+        StatusCardStyle.runTime,
+      );
+      final salvaged = AppSettingProps.safeFromJson({
+        'statusCardStyle': 'nonsense',
+        'hideIp': true,
+      });
+      expect(salvaged.statusCardStyle, StatusCardStyle.exitAddress);
+      expect(salvaged.hideIp, isTrue);
+    });
+
     test('an old dashboard emptied of cards keeps only the current '
         'outbound', () {
       for (final saved in [

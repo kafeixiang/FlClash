@@ -1800,6 +1800,21 @@ abstract final class AppGlyphs {
     GlyphCircle(12, 18.6, 1.7, role: GlyphRole.line, solid: true),
   ]);
 
+  static const power = Glyph([
+    GlyphArc(
+      12,
+      12.8,
+      7.7,
+      -math.pi * 0.3,
+      math.pi * 1.6,
+      role: GlyphRole.line,
+    ),
+    GlyphPolyline([
+      GlyphVertex(12, 3.5),
+      GlyphVertex(12, 11.5),
+    ], role: GlyphRole.line),
+  ]);
+
   static const wifiOff = Glyph([
     GlyphPath('M3.32 9.56 A13.5 13.5 0 0 1 6.15 7.73', role: GlyphRole.line),
     GlyphPath('M10.75 6.46 A13.5 13.5 0 0 1 20.68 9.56', role: GlyphRole.line),

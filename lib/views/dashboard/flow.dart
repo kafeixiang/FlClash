@@ -18,6 +18,7 @@ import 'edit.dart';
 import 'flow_layout.dart';
 import 'grid.dart';
 import 'layout.dart';
+import 'status_style.dart';
 import 'style.dart';
 import 'widget_registry.dart';
 
@@ -465,6 +466,12 @@ class _DashboardFlowState extends ConsumerState<DashboardFlow>
               foreground: colorScheme.onErrorFill,
               onPressed: () => _remove(card),
             ),
+          )
+        else if (card == DashboardWidget.currentOutbound)
+          const PositionedDirectional(
+            top: 0,
+            end: 0,
+            child: StatusStyleBadge(),
           ),
       ],
     );
