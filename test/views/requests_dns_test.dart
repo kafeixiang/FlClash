@@ -8,6 +8,7 @@ import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/features/features.dart';
 import 'package:fl_clash/views/connection/requests.dart';
 import 'package:fl_clash/widgets/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -18,6 +19,7 @@ import 'package:mocktail/mocktail.dart';
 import '../helpers/core_mocks.dart';
 import '../helpers/glyph_finders.dart';
 import '../helpers/hidden_segments.dart';
+import '../helpers/page_activity.dart';
 import '../helpers/record_lines.dart';
 import '../helpers/status_menu.dart';
 import '../helpers/test_app.dart';
@@ -84,6 +86,7 @@ void main() {
   Future<void> pumpDnsQueries(
     WidgetTester tester, {
     Size size = _paneSize,
+    ValueListenable<bool>? active,
   }) async {
     container.read(viewSizeProvider.notifier).update((_) => size);
     tester.view.physicalSize = size;
@@ -94,7 +97,14 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const TestApp(child: RequestsView(segment: RequestsSegment.dns)),
+        child: TestApp(
+          child: active == null
+              ? const RequestsView(segment: RequestsSegment.dns)
+              : keptPage(
+                  active,
+                  const RequestsView(segment: RequestsSegment.dns),
+                ),
+        ),
       ),
     );
     await tester.pump();
@@ -233,6 +243,63 @@ void main() {
     await tester.pump();
 
     expect(find.text('gamma.test'), findsOneWidget);
+
+    await teardownView(tester);
+  });
+
+  DnsQueryFeed feedOf(WidgetTester tester) => tester
+      .widget<DnsQueryList>(find.byType(DnsQueryList, skipOffstage: false))
+      .feed;
+
+  testWidgets('a page off screen takes the queries once it shows again', (
+    tester,
+  ) async {
+    seedDnsQueries([_dnsQuery('alpha.test')]);
+    final active = ValueNotifier(true);
+    addTearDown(active.dispose);
+    await pumpDnsQueries(tester, active: active);
+    active.value = false;
+    await tester.pump();
+
+    container.read(dnsQueriesProvider.notifier).addQueries([
+      _dnsQuery('gamma.test'),
+    ]);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(feedOf(tester).items.map((query) => query.domain), ['alpha.test']);
+
+    active.value = true;
+    await tester.pump();
+    await tester.pump();
+    expect(
+      feedOf(tester).items.map((query) => query.domain),
+      contains('gamma.test'),
+    );
+
+    await teardownView(tester);
+  });
+
+  testWidgets('a paused page off screen still takes new queries', (
+    tester,
+  ) async {
+    seedDnsQueries([_dnsQuery('alpha.test')]);
+    final active = ValueNotifier(true);
+    addTearDown(active.dispose);
+    await pumpDnsQueries(tester, active: active);
+    feedOf(tester).following = false;
+    active.value = false;
+    await tester.pump();
+
+    container.read(dnsQueriesProvider.notifier).addQueries([
+      _dnsQuery('gamma.test'),
+    ]);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+
+    expect(
+      feedOf(tester).items.map((query) => query.domain),
+      contains('gamma.test'),
+    );
 
     await teardownView(tester);
   });

@@ -148,7 +148,7 @@ class _RequestsViewState extends ConsumerState<RequestsView>
   }
 
   @override
-  void didActivatePage() => _catchUpShown();
+  void didActivatePage() => updateWhenRouteSettled(_catchUpShown);
 
   void _catchUpShown() {
     switch (_segment) {

@@ -7,6 +7,7 @@ import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/views/views.dart';
 import 'package:fl_clash/widgets/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,6 +32,7 @@ void main() {
     WidgetTester tester, {
     Size size = const Size(1400, 1000),
     Size? viewSize,
+    ValueListenable<bool>? active,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -47,7 +49,11 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const TestApp(child: LogsView()),
+        child: TestApp(
+          child: active == null
+              ? const LogsView()
+              : keptPage(active, const LogsView()),
+        ),
       ),
     );
     final notifier = container.read(logsProvider.notifier);
@@ -359,22 +365,9 @@ void main() {
   testWidgets('a page off screen leaves the logs until it shows again', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1400, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    container = ProviderContainer();
-    addTearDown(container.dispose);
-    globalState.container = container;
     final active = ValueNotifier(true);
     addTearDown(active.dispose);
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: TestApp(child: keptPage(active, const LogsView())),
-      ),
-    );
-    await tester.pump();
+    await pumpLogsView(tester, active: active);
     active.value = false;
     await tester.pump();
 
@@ -391,13 +384,78 @@ void main() {
     expect(find.text('away'), findsOneWidget);
   });
 
+  testWidgets('a paused page off screen still takes the logs, so none go '
+      'missing', (tester) async {
+    final active = ValueNotifier(true);
+    addTearDown(active.dispose);
+    await pumpLogsView(tester, active: active);
+    tester.widget<ScrollToEndBox>(find.byType(ScrollToEndBox)).onCancelToEnd!();
+    await tester.pump();
+    expect(
+      tester.widget<ScrollToEndBox>(find.byType(ScrollToEndBox)).enable,
+      isFalse,
+    );
+    active.value = false;
+    await tester.pump();
+
+    final notifier = container.read(logsProvider.notifier);
+    for (var batch = 0; batch < 3; batch++) {
+      for (var i = 0; i < 600; i++) {
+        notifier.add(
+          Log(
+            payload: 'new ${batch * 600 + i}',
+            dateTime: '2024-01-01 12:01:00',
+          ),
+        );
+      }
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+    active.value = true;
+    await tester.pump();
+    await tester.pump();
+
+    final items = tester
+        .widget<RecordFeedList<Log>>(find.byType(RecordFeedList<Log>))
+        .items;
+    expect(items.map((log) => log.payload), contains('new 0'));
+  });
+
+  testWidgets('a page switched away and back rebuilds none of its logs', (
+    tester,
+  ) async {
+    final active = ValueNotifier(true);
+    addTearDown(active.dispose);
+    await pumpLogsView(
+      tester,
+      viewSize: const Size(1400, 1000),
+      active: active,
+    );
+    var built = 0;
+    debugOnRebuildDirtyWidget = (element, _) {
+      if (element.widget is LogItem) {
+        built++;
+      }
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = null);
+
+    active.value = false;
+    await tester.pump();
+    active.value = true;
+    await tester.pump();
+    await tester.pump();
+    debugOnRebuildDirtyWidget = null;
+
+    expect(built, 0);
+  });
+
   testWidgets('a page pushed over the logs and popped rebuilds none of them', (
     tester,
   ) async {
-    await pumpLogsView(tester);
+    await pumpLogsView(tester, viewSize: const Size(1400, 1000));
+    expect(find.byType(TableColumnResizer), findsOneWidget);
 
     expect(
-      await rebuildsWhileCovered<LogsView>(tester, find.byType(LogsView)),
+      await rebuildsWhileCovered<LogItem>(tester, find.byType(LogsView)),
       0,
     );
   });

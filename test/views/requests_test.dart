@@ -10,6 +10,7 @@ import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/connection/requests.dart';
+import 'package:fl_clash/views/connection/requests_connections.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -370,6 +371,30 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(targetOf('gamma.test'), findsWidgets);
+
+    await teardownView(tester);
+  });
+
+  testWidgets('a paused page off screen still takes new connections', (
+    tester,
+  ) async {
+    seedRequests([_tracker(id: 1, host: 'alpha.test')]);
+    final active = ValueNotifier(true);
+    addTearDown(active.dispose);
+    await pumpRequests(tester, active: active);
+    final rows = tester
+        .widget<ConnectionsSegmentList>(find.byType(ConnectionsSegmentList))
+        .controller
+        .rows;
+    rows.stopFollowing();
+    active.value = false;
+    await tester.pump();
+
+    addRequest(_tracker(id: 3, host: 'gamma.test'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+
+    expect(rows.countOf(ConnectionStatus.all), 2);
 
     await teardownView(tester);
   });
@@ -2419,7 +2444,7 @@ void main() {
     await pumpRequests(tester);
 
     expect(
-      await rebuildsWhileCovered<RequestsView>(
+      await rebuildsWhileCovered<TrackerInfoItem>(
         tester,
         find.byType(RequestsView),
       ),

@@ -158,7 +158,7 @@ class ConnectionsSegmentController {
         if (!_isMounted()) {
           return;
         }
-        if (!_isShowing()) {
+        if (!_isShowing() && rows.following) {
           _behind = true;
           return;
         }

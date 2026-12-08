@@ -115,7 +115,7 @@ class DnsSegmentController {
   }
 
   void _setQueries(List<DnsQuery> dnsQueries) {
-    if (!_isShowing()) {
+    if (!_isShowing() && feed.following) {
       _behind = true;
       return;
     }

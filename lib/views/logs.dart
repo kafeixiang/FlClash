@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/features.dart';
+import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
@@ -108,7 +109,12 @@ class _LogsViewState extends ConsumerState<LogsView>
     isFollowing: () => _listController.value.autoScrollToEnd,
   );
   LogTable? _table;
-  ({double width, Map<String, double> overrides})? _tableKey;
+  ({
+    double width,
+    Map<String, double> overrides,
+    AppLocalizations appLocalizations,
+  })?
+  _tableKey;
   var _pageActive = true;
   var _behind = false;
 
@@ -182,7 +188,6 @@ class _LogsViewState extends ConsumerState<LogsView>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _table = null;
     _pageActive = isPageActiveOf(context);
     if (_pageActive && _behind) {
       _behind = false;
@@ -199,7 +204,7 @@ class _LogsViewState extends ConsumerState<LogsView>
       if (!mounted) {
         return;
       }
-      if (!_pageActive) {
+      if (!_pageActive && _listController.value.autoScrollToEnd) {
         _behind = true;
         return;
       }
@@ -220,14 +225,23 @@ class _LogsViewState extends ConsumerState<LogsView>
   LogTable _tableOf(BuildContext context, double width) {
     final table = _table;
     final key = _tableKey;
+    final appLocalizations = context.appLocalizations;
+    final sameText = identical(key?.appLocalizations, appLocalizations);
     if (table != null &&
         key != null &&
+        sameText &&
         key.width == width &&
         identical(key.overrides, columnWidths)) {
       return table;
     }
-    final columns = table?.columns ?? _logColumns(context);
-    _tableKey = (width: width, overrides: columnWidths);
+    final columns = table != null && sameText
+        ? table.columns
+        : _logColumns(context);
+    _tableKey = (
+      width: width,
+      overrides: columnWidths,
+      appLocalizations: appLocalizations,
+    );
     return _table = LogTable(
       columns,
       tableColumnWidths(columns, width, columnWidths),
