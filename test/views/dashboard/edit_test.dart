@@ -66,7 +66,7 @@ void main() {
   }
 
   Future<void> edit(WidgetTester tester) async {
-    await tester.tap(find.byTooltip('Edit dashboard'));
+    await tester.tap(find.byTooltip('Edit'));
     await settle(tester);
   }
 
@@ -386,7 +386,7 @@ void main() {
 
     expect(find.byType(DashboardEditSway), findsNothing);
     expect(find.byTooltip('Remove Network speed'), findsNothing);
-    expect(find.byTooltip('Edit dashboard'), findsOneWidget);
+    expect(find.byTooltip('Edit'), findsOneWidget);
     expect(position.pixels, offset);
     expect(
       tester.state(find.byType(MemoryInfo, skipOffstage: false)),
@@ -498,7 +498,7 @@ void main() {
     expect(find.byType(DashboardEditSway), findsNothing);
     await resize(const Size(412, 1400));
     expect(find.byType(DashboardEditSway), findsNothing);
-    expect(find.byTooltip('Edit dashboard'), findsOneWidget);
+    expect(find.byTooltip('Edit'), findsOneWidget);
 
     await teardown(tester);
   });

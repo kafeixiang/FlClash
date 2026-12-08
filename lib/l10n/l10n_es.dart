@@ -530,7 +530,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get core => 'Núcleo';
 
   @override
-  String get uiLibrary => 'Biblioteca de interfaz';
+  String get ui => 'UI';
 
   @override
   String get tabAnimation => 'Animación de pestañas';
@@ -3587,9 +3587,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get memoryInfoDesc => 'Memoria que usan la app y el núcleo';
-
-  @override
-  String get editDashboard => 'Editar panel';
 
   @override
   String get done => 'Hecho';

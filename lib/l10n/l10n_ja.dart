@@ -509,7 +509,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get core => 'コア';
 
   @override
-  String get uiLibrary => 'UI ライブラリ';
+  String get ui => 'UI';
 
   @override
   String get tabAnimation => 'タブアニメーション';
@@ -3382,9 +3382,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get memoryInfoDesc => 'アプリとコアが使用するメモリ';
-
-  @override
-  String get editDashboard => 'ダッシュボードを編集';
 
   @override
   String get done => '完了';

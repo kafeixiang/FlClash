@@ -95,9 +95,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
     final faults = ref.watch(serviceFaultsProvider);
     return Scaffold(
       backgroundColor: DashboardColors.of(context).page,
-      title: editing
-          ? appLocalizations.editDashboard
-          : appLocalizations.dashboard,
+      title: appLocalizations.dashboard,
       statusActions: [
         if (!editing && faults.isNotEmpty) ServiceFaultsButton(faults),
         if (!editing) const LiveStatusButton(),
@@ -113,7 +111,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
         if (!editing)
           IconButtonData(
             glyph: AppGlyphs.edit,
-            tooltip: appLocalizations.editDashboard,
+            tooltip: appLocalizations.edit,
             onPressed: () => _edit(layout),
           ),
       ],

@@ -508,7 +508,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get core => '코어';
 
   @override
-  String get uiLibrary => 'UI 라이브러리';
+  String get ui => 'UI';
 
   @override
   String get tabAnimation => '탭 애니메이션';
@@ -3458,9 +3458,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get memoryInfoDesc => '앱과 코어가 사용하는 메모리';
-
-  @override
-  String get editDashboard => '대시보드 편집';
 
   @override
   String get done => '완료';

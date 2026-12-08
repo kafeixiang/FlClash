@@ -301,7 +301,7 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.byTooltip('Edit dashboard'));
+    await tester.tap(find.byTooltip('Edit'));
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byTooltip('Done'), findsOneWidget);
 
@@ -310,7 +310,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.byTooltip('Done'), findsNothing);
-    expect(find.byTooltip('Edit dashboard'), findsOneWidget);
+    expect(find.byTooltip('Edit'), findsOneWidget);
   });
 
   testWidgets('inactive page scope exits access search layer', (tester) async {
@@ -365,7 +365,7 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.byTooltip('Edit dashboard'));
+    await tester.tap(find.byTooltip('Edit'));
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byTooltip('Done'), findsOneWidget);
 
@@ -374,7 +374,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.byTooltip('Done'), findsNothing);
-    expect(find.byTooltip('Edit dashboard'), findsOneWidget);
+    expect(find.byTooltip('Edit'), findsOneWidget);
   });
 
   testWidgets('system back keeps a card removed in edit mode', (tester) async {
@@ -408,7 +408,7 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.byTooltip('Edit dashboard'));
+    await tester.tap(find.byTooltip('Edit'));
     await tester.pump(const Duration(milliseconds: 500));
 
     await tester.tap(find.byTooltip('Remove Network speed'));

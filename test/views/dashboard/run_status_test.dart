@@ -364,7 +364,7 @@ void main() {
         await pumpDashboard(tester, size);
         expect(find.byType(StatusStyleBadge), findsNothing);
 
-        await tester.tap(find.byTooltip('Edit dashboard'));
+        await tester.tap(find.byTooltip('Edit'));
         await settle(tester);
         await tester.tap(find.byTooltip('Replace Status'));
         await settle(tester);

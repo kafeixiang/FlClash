@@ -530,7 +530,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get core => 'Cœur';
 
   @override
-  String get uiLibrary => 'Bibliothèque d\'interface';
+  String get ui => 'UI';
 
   @override
   String get tabAnimation => 'Animation des onglets';
@@ -3587,9 +3587,6 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get memoryInfoDesc => 'Mémoire utilisée par l’app et le cœur';
-
-  @override
-  String get editDashboard => 'Modifier le tableau de bord';
 
   @override
   String get done => 'Terminé';

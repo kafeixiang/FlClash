@@ -507,7 +507,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get core => '内核';
 
   @override
-  String get uiLibrary => '界面库';
+  String get ui => 'UI';
 
   @override
   String get tabAnimation => '选项卡动画';
@@ -3350,9 +3350,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get memoryInfoDesc => '应用与内核占用的内存';
-
-  @override
-  String get editDashboard => '编辑仪表盘';
 
   @override
   String get done => '完成';

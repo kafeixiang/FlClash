@@ -150,7 +150,7 @@ void main() {
     await pumpDashboard(tester);
 
     expect(find.byTooltip('Services not started'), findsNothing);
-    expect(find.byTooltip('Edit dashboard'), findsOneWidget);
+    expect(find.byTooltip('Edit'), findsOneWidget);
 
     report(const [_portTaken]);
     await tester.pump();
@@ -159,7 +159,7 @@ void main() {
     report(const []);
     await tester.pump();
     expect(find.byTooltip('Services not started'), findsNothing);
-    expect(find.byTooltip('Edit dashboard'), findsOneWidget);
+    expect(find.byTooltip('Edit'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });

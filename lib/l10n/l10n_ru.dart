@@ -522,7 +522,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get core => 'Ядро';
 
   @override
-  String get uiLibrary => 'Библиотека интерфейса';
+  String get ui => 'UI';
 
   @override
   String get tabAnimation => 'Анимация вкладок';
@@ -3541,9 +3541,6 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get memoryInfoDesc => 'Память приложения и ядра';
-
-  @override
-  String get editDashboard => 'Изменить панель';
 
   @override
   String get done => 'Готово';

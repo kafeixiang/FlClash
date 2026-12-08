@@ -1071,11 +1071,11 @@ abstract class AppLocalizations {
   /// **'Core'**
   String get core;
 
-  /// No description provided for @uiLibrary.
+  /// No description provided for @ui.
   ///
   /// In en, this message translates to:
-  /// **'UI library'**
-  String get uiLibrary;
+  /// **'UI'**
+  String get ui;
 
   /// No description provided for @tabAnimation.
   ///
@@ -6320,12 +6320,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Memory the app and the core use'**
   String get memoryInfoDesc;
-
-  /// No description provided for @editDashboard.
-  ///
-  /// In en, this message translates to:
-  /// **'Edit dashboard'**
-  String get editDashboard;
 
   /// No description provided for @done.
   ///

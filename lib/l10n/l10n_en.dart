@@ -523,7 +523,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get core => 'Core';
 
   @override
-  String get uiLibrary => 'UI library';
+  String get ui => 'UI';
 
   @override
   String get tabAnimation => 'Tab animation';
@@ -3550,9 +3550,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get memoryInfoDesc => 'Memory the app and the core use';
-
-  @override
-  String get editDashboard => 'Edit dashboard';
 
   @override
   String get done => 'Done';
