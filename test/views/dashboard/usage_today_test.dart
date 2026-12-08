@@ -164,8 +164,7 @@ void main() {
     );
     await _until(tester, () => _shows(find.text('4 KB')));
 
-    expect(find.text('Proxy 2 KB'), findsOneWidget);
-    expect(find.text('50%'), findsOneWidget);
+    expect(find.text('Proxy 50%'), findsOneWidget);
     expect(find.byType(UsageBar), findsNWidgets(7));
     final card = tester.getRect(find.byType(UsageTodayCard));
     for (final bar in tester.widgetList(find.byType(UsageBar))) {

@@ -36,7 +36,7 @@ class UsageTodayCard extends ConsumerWidget {
         onTap: () => showUsageSheet(context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: density.isCompact ? 4 : 6,
+          spacing: density.isCompact ? 8 : 10,
           children: [
             DashboardCardHeader(
               glyph: AppGlyphs.dataUsage,
@@ -185,15 +185,9 @@ class _RecentState extends ConsumerState<_Recent> {
     if (density.isDesktop) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: density.isCompact ? 6 : 8,
+        spacing: density.isCompact ? 12 : 16,
         children: [
-          Row(
-            spacing: 12,
-            children: [
-              Expanded(child: _Today(sum: today)),
-              _Share(sum: today, size: density.isCompact ? 44 : 48),
-            ],
-          ),
+          _CellSummary(sum: today),
           Expanded(child: _CellBars(days: recent.days)),
         ],
       );
@@ -218,45 +212,16 @@ class _Today extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = context.appLocalizations;
     final label = DashboardText.label(context);
-    final total = sum.total.traffic;
-    final desktop = DashboardDensityScope.of(context).isDesktop;
     return Column(
       mainAxisAlignment: MainAxisAlignment.end,
-      mainAxisSize: desktop ? MainAxisSize.min : MainAxisSize.max,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (!desktop) Text(l.usageToday, maxLines: 1, style: label),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: AlignmentDirectional.centerStart,
-          child: Text.rich(
-            TextSpan(
-              text: total.value,
-              style: DashboardText.figure(
-                context,
-                desktop ? AppTextStyle.title2 : AppTextStyle.title1,
-              ),
-              children: [
-                TextSpan(
-                  text: ' ${total.unit}',
-                  style: DashboardText.unit(context, AppTextStyle.footnote),
-                ),
-              ],
-            ),
-            maxLines: 1,
-          ),
-        ),
+        Text(l.usageToday, maxLines: 1, style: label),
+        _Total(sum: sum, style: AppTextStyle.title1),
         Row(
           spacing: 5,
           children: [
-            if (sum.total > 0 && !desktop)
-              DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: context.colorScheme.primary,
-                  shape: AppShape.circle,
-                ),
-                child: const SizedBox.square(dimension: 8),
-              ),
+            if (sum.total > 0) const _ProxyDot(),
             Flexible(
               child: Text(
                 sum.total > 0
@@ -274,42 +239,94 @@ class _Today extends StatelessWidget {
   }
 }
 
-class _Share extends StatelessWidget {
-  const _Share({required this.sum, required this.size});
+class _CellSummary extends StatelessWidget {
+  const _CellSummary({required this.sum});
 
-  static const _labelInset = 9.0;
+  static const _noteShare = 0.6;
 
   final UsageSum sum;
-  final double size;
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      label: context.appLocalizations.usageProxyShare(sum.proxyPercent),
-      child: SizedBox.square(
-        dimension: size,
-        child: CustomPaint(
-          painter: UsageRingPainter(
-            share: sum.total == 0 ? 0 : sum.proxy / sum.total,
-            active: context.colorScheme.primary,
-            track: DashboardColors.of(context).series2,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(_labelInset),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: ExcludeSemantics(
-                child: Text(
-                  '${sum.proxyPercent}%',
-                  style: AppTextStyle.caption1
-                      .of(context, emphasized: true)
-                      .toTabular,
-                ),
-              ),
+    final l = context.appLocalizations;
+    final compact = DashboardDensityScope.of(context).isCompact;
+    final note = Text(
+      sum.total > 0 ? '${l.usageProxy} ${sum.proxyPercent}%' : l.usageNoTraffic,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: DashboardText.label(context),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        spacing: 8,
+        children: [
+          Expanded(
+            child: _Total(
+              sum: sum,
+              style: compact ? AppTextStyle.title2 : AppTextStyle.title1,
             ),
           ),
-        ),
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: constraints.maxWidth * _noteShare,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 5,
+              children: [
+                if (sum.total > 0) const _ProxyDot(),
+                Flexible(child: note),
+              ],
+            ),
+          ),
+        ],
       ),
+    );
+  }
+}
+
+class _Total extends StatelessWidget {
+  const _Total({required this.sum, required this.style});
+
+  final UsageSum sum;
+  final AppTextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = sum.total.traffic;
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: AlignmentDirectional.centerStart,
+      child: Text.rich(
+        TextSpan(
+          text: total.value,
+          style: DashboardText.figure(context, style),
+          children: [
+            TextSpan(
+              text: ' ${total.unit}',
+              style: DashboardText.unit(context, AppTextStyle.footnote),
+            ),
+          ],
+        ),
+        maxLines: 1,
+      ),
+    );
+  }
+}
+
+class _ProxyDot extends StatelessWidget {
+  const _ProxyDot();
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        color: context.colorScheme.primary,
+        shape: AppShape.circle,
+      ),
+      child: const SizedBox.square(dimension: 8),
     );
   }
 }
