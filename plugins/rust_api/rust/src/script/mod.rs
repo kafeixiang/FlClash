@@ -15,8 +15,7 @@ struct Budget {
 }
 
 impl Budget {
-    // A deep copy of a profile with non-Latin names takes about 13 times its
-    // size. An ordinary profile stays at the floors.
+    // A deep copy of a profile with non-Latin names takes about 13 times its size.
     fn for_input(bytes: usize) -> Self {
         Self {
             memory: bytes.saturating_mul(16).max(256 << 20),
@@ -38,11 +37,11 @@ fn evaluate_within(script: &str, config: &str, budget: Budget) -> Result<String,
 
     let context = Context::full(&runtime).map_err(|e| format!("{e}"))?;
     context.with(|ctx| {
-        let describe = |error: CaughtError<'_>| describe(error, budget.memory);
-        console::install(&ctx).catch(&ctx).map_err(describe)?;
+        let explain = |error: CaughtError<'_>| describe(error, budget.memory);
+        console::install(&ctx).catch(&ctx).map_err(explain)?;
         ctx.eval::<Value, _>(script.as_bytes())
             .catch(&ctx)
-            .map_err(describe)?;
+            .map_err(explain)?;
         // Evaluated as an expression rather than read off `globals()` because a
         // top-level `const main = ...` is a global lexical binding, not a
         // property of globalThis.
@@ -53,7 +52,7 @@ fn evaluate_within(script: &str, config: &str, budget: Budget) -> Result<String,
             out_of_memory(&error, budget.memory)
                 .unwrap_or_else(|| "profile is not valid JSON".to_owned())
         })?;
-        let result: Value = entry.call((parsed,)).catch(&ctx).map_err(describe)?;
+        let result: Value = entry.call((parsed,)).catch(&ctx).map_err(explain)?;
         let result = match result.as_promise() {
             Some(promise) => promise.finish::<Value>().catch(&ctx).map_err(|error| {
                 match error {
@@ -62,7 +61,7 @@ fn evaluate_within(script: &str, config: &str, budget: Budget) -> Result<String,
                     CaughtError::Error(rquickjs::Error::WouldBlock) => {
                         format!("{ENTRY}() returned a Promise that did not settle")
                     }
-                    other => describe(other),
+                    other => explain(other),
                 }
             })?,
             None => result,
@@ -73,9 +72,17 @@ fn evaluate_within(script: &str, config: &str, budget: Budget) -> Result<String,
         let json = ctx
             .json_stringify(result)
             .catch(&ctx)
-            .map_err(describe)?
+            .map_err(explain)?
             .ok_or_else(|| format!("{ENTRY}() returned a value that is not JSON"))?;
-        let text = json.to_string().catch(&ctx).map_err(describe)?;
+        let text = json
+            .to_string()
+            .map_err(|error| match error {
+                // rquickjs says Unknown here and leaves the exception pending.
+                rquickjs::Error::Unknown => rquickjs::Error::Exception,
+                other => other,
+            })
+            .catch(&ctx)
+            .map_err(explain)?;
         if text.len() > budget.output {
             return Err(format!(
                 "{ENTRY}() output exceeds {} MiB",
@@ -90,11 +97,13 @@ fn out_of_memory(error: &CaughtError<'_>, limit: usize) -> Option<String> {
     let message = format!("script ran out of memory (limit {} MiB)", limit >> 20);
     match error {
         CaughtError::Exception(exception)
-            if exception.message().as_deref() == Some("out of memory") =>
+            if exception
+                .get::<_, String>("name")
+                .is_ok_and(|name| name == "InternalError")
+                && exception.message().as_deref() == Some("out of memory") =>
         {
             Some(message)
         }
-        CaughtError::Error(rquickjs::Error::Allocation) => Some(message),
         // QuickJS throws null when it cannot even allocate the error.
         CaughtError::Value(value) if value.is_null() => Some(message + ", or threw null"),
         _ => None,
@@ -360,6 +369,29 @@ mod tests {
             error.starts_with("script ran out of memory (limit 4 MiB)"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn says_memory_ran_out_when_the_result_cannot_be_read_back() {
+        let error = evaluate_within(
+            "function main() { globalThis.kept = '中'.repeat(4 << 20); return kept }",
+            "{}",
+            with_memory(27 * MIB),
+        )
+        .unwrap_err();
+
+        assert_eq!(error, "script ran out of memory (limit 27 MiB)");
+    }
+
+    #[test]
+    fn keeps_an_error_the_script_words_like_running_out_of_memory() {
+        let error = run(
+            "function main() { throw new Error('out of memory') }",
+            json!({}),
+        )
+        .unwrap_err();
+
+        assert!(error.starts_with("out of memory\n"), "{error}");
     }
 
     #[test]
