@@ -96,10 +96,7 @@ class _CustomRulesViewState extends ConsumerState<CustomRulesView> {
       apply: (content) async {
         final rules = <Rule>[];
         try {
-          final decoded = await decodeRuleListApart(
-            content,
-            previous: previous,
-          );
+          final decoded = await decodeRuleList(content, previous: previous);
           if (!mounted) {
             throw const QuickEditCancelled();
           }

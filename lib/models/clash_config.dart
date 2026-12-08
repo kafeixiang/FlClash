@@ -1966,21 +1966,17 @@ String _ruleScalar(String value) {
 
 final _rulesHeader = RegExp(r'^rules\s*[:：]$', caseSensitive: false);
 
-List<({int line, Rule rule})> decodeRuleList(
-  String content, {
-  Iterable<Rule> previous = const [],
-}) => _decodeRuleList(content, _idsByRawValue(previous));
-
-/// New rules take their ids on the calling isolate: each isolate keeps its own
-/// [snowflake] sequence, so two of them can hand out the same id.
-Future<List<({int line, Rule rule})>> decodeRuleListApart(
+/// Decodes on another isolate; new rules take their ids back here, since each
+/// isolate keeps its own [snowflake] sequence and two could hand out one id.
+Future<List<({int line, Rule rule})>> decodeRuleList(
   String content, {
   Iterable<Rule> previous = const [],
 }) async {
-  final unusedIds = _idsByRawValue(previous);
-  final decoded = await Isolate.run(
-    () => _decodeRuleList(content, unusedIds, newId: _unassignedId),
-  );
+  final unusedIds = <String, List<int>>{};
+  for (final rule in previous) {
+    unusedIds.putIfAbsent(rule.rawValue, () => []).add(rule.id);
+  }
+  final decoded = await Isolate.run(() => _decodeRuleList(content, unusedIds));
   return [
     for (final entry in decoded)
       entry.rule.id == _unassignedId
@@ -1991,29 +1987,17 @@ Future<List<({int line, Rule rule})>> decodeRuleListApart(
 
 const _unassignedId = -1;
 
-Map<String, List<int>> _idsByRawValue(Iterable<Rule> rules) {
-  final ids = <String, List<int>>{};
-  for (final rule in rules) {
-    ids.putIfAbsent(rule.rawValue, () => []).add(rule.id);
-  }
-  return ids;
-}
-
 List<({int line, Rule rule})> _decodeRuleList(
   String content,
-  Map<String, List<int>> unusedIds, {
-  int? newId,
-}) {
+  Map<String, List<int>> unusedIds,
+) {
   return [
     for (final (index, line) in content.split('\n').indexed)
       if (line.trim() case final text
           when text.isNotEmpty &&
               !text.startsWith('#') &&
               !_rulesHeader.hasMatch(text))
-        (
-          line: index + 1,
-          rule: _ruleAt(_ruleText(text), index + 1, unusedIds, newId),
-        ),
+        (line: index + 1, rule: _ruleAt(_ruleText(text), index + 1, unusedIds)),
   ];
 }
 
@@ -2037,17 +2021,12 @@ Object? _loadScalar(String text) {
   }
 }
 
-Rule _ruleAt(
-  String value,
-  int line,
-  Map<String, List<int>> unusedIds,
-  int? newId,
-) {
+Rule _ruleAt(String value, int line, Map<String, List<int>> unusedIds) {
   final type = value.split(',').first.trim().toUpperCase();
   if (!RuleAction.values.any((action) => action.value == type)) {
     throw RuleLineException(line);
   }
-  final rule = Rule.parse(value, id: newId);
+  final rule = Rule.parse(value, id: _unassignedId);
   final ids = unusedIds[rule.rawValue];
   return ids == null || ids.isEmpty ? rule : rule.copyWith(id: ids.removeAt(0));
 }
