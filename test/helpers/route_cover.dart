@@ -23,7 +23,7 @@ Future<int> rebuildsWhileCovered<T extends Widget>(
   await _pumpUntil(tester, () => route.animation?.isCompleted ?? false);
   await tester.pump();
   navigator.pop();
-  await _pumpUntil(tester, () => !route.isActive);
+  await _pumpUntil(tester, () => route.navigator == null);
   await tester.pump();
   debugOnRebuildDirtyWidget = null;
   return rebuilds;
