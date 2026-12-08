@@ -9,7 +9,6 @@ import 'package:fl_clash/core/api/mapping.dart';
 import 'package:fl_clash/core/api/model_api.dart';
 import 'package:fl_clash/core/controller.dart';
 import 'package:fl_clash/core/desktop/model.dart';
-import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
@@ -691,86 +690,6 @@ void main() {
       expect(result.base.proxies, 2);
       expect(result.base.proxyGroups, 1);
       expect(result.base.rules, 3);
-    });
-  });
-
-  group('getProxiesGroups', () {
-    test('builds the groups the Core lists', () async {
-      when(() => api.proxyGroups()).thenAnswer(
-        (_) async => const ProxyGroupsDto(
-          order: ['G'],
-          groups: [
-            GroupInfo(
-              name: 'G',
-              type: 'Selector',
-              now: 'a',
-              all: ['a'],
-              testUrl: '',
-              hidden: false,
-              icon: '',
-              emptyFallback: '',
-            ),
-          ],
-          nodes: [NodeInfo(name: 'a', type: 'ss')],
-        ),
-      );
-
-      final groups = await controller.getProxiesGroups(
-        sortType: ProxiesSortType.none,
-        delayMap: const {},
-        selectedMap: const {},
-        defaultTestUrl: 'http://t',
-      );
-
-      expect(groups.map((group) => group.name), ['G']);
-      expect(groups.single.now, 'a');
-      expect(groups.single.all.map((proxy) => proxy.name), ['a']);
-    });
-
-    test('keeps a smart group', () async {
-      when(() => api.proxyGroups()).thenAnswer(
-        (_) async => const ProxyGroupsDto(
-          order: ['S'],
-          groups: [
-            GroupInfo(
-              name: 'S',
-              type: 'Smart',
-              now: 'a',
-              all: ['a'],
-              testUrl: '',
-              hidden: false,
-              icon: '',
-              emptyFallback: '',
-            ),
-          ],
-          nodes: [NodeInfo(name: 'a', type: 'ss')],
-        ),
-      );
-
-      final groups = await controller.getProxiesGroups(
-        sortType: ProxiesSortType.none,
-        delayMap: const {},
-        selectedMap: const {},
-        defaultTestUrl: 'http://t',
-      );
-
-      expect(groups.single.type, GroupType.Smart);
-    });
-
-    test('is empty when the Core lists no groups', () async {
-      when(
-        () => api.proxyGroups(),
-      ).thenAnswer((_) async => const ProxyGroupsDto());
-
-      expect(
-        await controller.getProxiesGroups(
-          sortType: ProxiesSortType.none,
-          delayMap: const {},
-          selectedMap: const {},
-          defaultTestUrl: 'http://t',
-        ),
-        isEmpty,
-      );
     });
   });
 

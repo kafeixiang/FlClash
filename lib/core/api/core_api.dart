@@ -243,8 +243,6 @@ abstract interface class CoreApi {
 
   Future<void> clearEffect(int profileId);
 
-  Future<ProxyGroupsDto> proxyGroups();
-
   Stream<ProxyUpdate> watchProxies();
 
   Future<SelectResult> selectProxy(String group, String proxy);

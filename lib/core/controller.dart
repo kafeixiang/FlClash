@@ -219,24 +219,6 @@ extension type CoreController._(CoreBackend _backend) implements CoreBackend {
   Future<int> updateConfig(ConfigPatch patch, {int? generation}) =>
       api.patchConfig(patch, generation: generation);
 
-  Future<List<Group>> getProxiesGroups({
-    required ProxiesSortType sortType,
-    required DelayMap delayMap,
-    required Map<String, String> selectedMap,
-    required String defaultTestUrl,
-  }) async {
-    final proxyGroups = await api.proxyGroups();
-    return toGroupsTask(
-      ComputeGroupsState(
-        proxyGroups: proxyGroups,
-        sortType: sortType,
-        delayMap: delayMap,
-        selectedMap: selectedMap,
-        defaultTestUrl: defaultTestUrl,
-      ),
-    );
-  }
-
   Future<Map<String, dynamic>> readConfig(int id) async {
     final path = await appPath.getProfilePath(id.toString());
     final read = await api.readConfig(path);

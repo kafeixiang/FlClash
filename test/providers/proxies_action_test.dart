@@ -174,40 +174,59 @@ void main() {
   );
 
   group('updateGroups', () {
-    test('publishes the groups derived from core proxy data', () async {
-      when(mocks.api.proxyGroups).thenAnswer((_) async => proxyListing);
+    void told(ProviderContainer container, ProxyGroupsDto listing) =>
+        container.read(proxyBookProvider).apply(ProxiesReset(listing));
+
+    ProxyGroupsDto listingOf(
+      String group,
+      List<String> members, {
+      String type = 'Selector',
+    }) => ProxyGroupsDto(
+      order: [group],
+      groups: [
+        GroupInfo(
+          name: group,
+          type: type,
+          now: members.first,
+          all: members,
+          testUrl: '',
+          hidden: false,
+          icon: '',
+          emptyFallback: '',
+        ),
+      ],
+      nodes: [for (final name in members) NodeInfo(name: name, type: 'ss')],
+    );
+
+    List<String> namesIn(ProviderContainer container) => [
+      for (final group in container.read(groupsProvider)) group.name,
+    ];
+
+    test('publishes the groups of the listing the watch holds', () async {
       final container = buildContainer();
+      told(container, proxyListing);
 
       await actionOf(container).updateGroups();
 
-      final groups = container.read(groupsProvider);
-      expect(groups.map((group) => group.name), ['Proxy']);
-      expect(groups.single.all.map((proxy) => proxy.name), ['HK-01']);
+      expect(namesIn(container), ['Proxy']);
+      expect(
+        container.read(groupsProvider).single.all.map((proxy) => proxy.name),
+        ['HK-01'],
+      );
+    });
+
+    test('keeps a smart group', () async {
+      final container = buildContainer();
+      told(container, listingOf('S', ['a'], type: 'Smart'));
+
+      await actionOf(container).updateGroups();
+
+      expect(container.read(groupsProvider).single.type, GroupType.Smart);
     });
 
     test('sorts by the delays measured when it sorts by delay', () async {
-      when(mocks.api.proxyGroups).thenAnswer(
-        (_) async => const ProxyGroupsDto(
-          order: ['Proxy'],
-          groups: [
-            GroupInfo(
-              name: 'Proxy',
-              type: 'Selector',
-              now: 'Slow',
-              all: ['Slow', 'Fast'],
-              testUrl: '',
-              hidden: false,
-              icon: '',
-              emptyFallback: '',
-            ),
-          ],
-          nodes: [
-            NodeInfo(name: 'Slow', type: 'ss'),
-            NodeInfo(name: 'Fast', type: 'ss'),
-          ],
-        ),
-      );
       final container = buildContainer();
+      told(container, listingOf('Proxy', ['Slow', 'Fast']));
       container
           .read(proxiesStyleSettingProvider.notifier)
           .update((state) => state.copyWith(sortType: ProxiesSortType.delay));
@@ -224,42 +243,42 @@ void main() {
       ]);
     });
 
-    test(
-      'publishes the groups once a retry succeeds after core throws',
-      () async {
-        var attempt = 0;
-        when(mocks.api.proxyGroups).thenAnswer((_) async {
-          attempt++;
-          if (attempt == 1) {
-            throw StateError('core down');
-          }
-          return proxyListing;
-        });
-        final container = buildContainer();
+    test('an older listing never lands on a newer one', () async {
+      final container = buildContainer();
+      final action = actionOf(container);
+      told(
+        container,
+        listingOf('Older', [for (var i = 0; i < 100000; i++) 'node-$i']),
+      );
+      final older = action.updateGroups();
+      told(container, listingOf('Newer', ['a']));
 
-        await actionOf(container).updateGroups();
+      await Future.wait([older, action.updateGroups()]);
 
-        final groups = container.read(groupsProvider);
-        expect(groups.map((group) => group.name), ['Proxy']);
-        verify(mocks.api.proxyGroups).called(2);
-      },
-    );
+      expect(namesIn(container), ['Newer']);
+    });
 
-    test(
-      'clears the groups once retry is exhausted after core throws',
-      () async {
-        when(mocks.api.proxyGroups).thenThrow(StateError('core down'));
-        final container = buildContainer();
-        container.read(groupsProvider.notifier).value = [
-          _group('Stale', const []),
-        ];
+    test('the requests made during a build share the next one', () async {
+      final container = buildContainer();
+      final action = actionOf(container);
+      final published = <List<String>>[];
+      container.listen(
+        groupsProvider,
+        (_, groups) => published.add([for (final group in groups) group.name]),
+      );
+      told(container, listingOf('First', ['a']));
+      final first = action.updateGroups();
+      told(container, listingOf('Second', ['a']));
+      final second = action.updateGroups();
+      told(container, listingOf('Third', ['a']));
 
-        await actionOf(container).updateGroups();
+      await Future.wait([first, second, action.updateGroups()]);
 
-        expect(container.read(groupsProvider), isEmpty);
-        verify(mocks.api.proxyGroups).called(3);
-      },
-    );
+      expect(published, [
+        ['First'],
+        ['Third'],
+      ]);
+    });
 
     test('a core status change alone does not clear the groups', () {
       final container = buildContainer();

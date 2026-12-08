@@ -250,16 +250,14 @@ final class RpcCoreApi implements CoreApi {
       _command('profile.clearEffect', params: {'profileId': profileId});
 
   @override
-  Future<ProxyGroupsDto> proxyGroups() =>
-      _call('proxy.groups', (r) => ProxyGroupsDto.fromJson(_object(r)));
-
-  @override
   Stream<ProxyUpdate> watchProxies() {
     return client
         .watch<ProxyGroupsDto, ProxyDelta>(
           'proxy.watch',
           decodeSnapshot: (r) => ProxyGroupsDto.fromJson(_object(r)),
           decodeEvent: ProxyDelta.fromJson,
+          // A change too large for one message is dropped and not sent again.
+          resyncOnDrop: true,
         )
         .expand(
           (frame) => [

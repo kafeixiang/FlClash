@@ -29,6 +29,10 @@ class ProxiesAction extends _$ProxiesAction {
 
   final Map<String, String> _pendingSelectedRollback = {};
 
+  Future<void>? _groupBuild;
+
+  var _groupsOutdated = false;
+
   @override
   void build() {
     ref.onDispose(() => _delayWindow?.cancelled.complete());
@@ -71,43 +75,45 @@ class ProxiesAction extends _$ProxiesAction {
     return ref.read(currentProfileProvider)?.selectedMap[groupName] ?? '';
   }
 
-  Future<void> updateGroups() async {
+  /// One build at a time, so an older listing never lands on a newer one.
+  Future<void> updateGroups() {
+    _groupsOutdated = true;
+    return _groupBuild ??= _buildWhileOutdated();
+  }
+
+  Future<void> _buildWhileOutdated() async {
     try {
-      ref.read(groupsProvider.notifier).value = await retry(
-        task: () async {
-          final sortType = ref.read(
-            proxiesStyleSettingProvider.select((state) => state.sortType),
-          );
-          final DelayMap delayMap = sortType == ProxiesSortType.delay
-              ? ref.read(delayDataSourceProvider)
-              : const {};
-          final testUrl = ref.read(
+      while (_groupsOutdated) {
+        _groupsOutdated = false;
+        await _buildGroups();
+      }
+    } finally {
+      _groupBuild = null;
+    }
+  }
+
+  Future<void> _buildGroups() async {
+    try {
+      final sortType = ref.read(
+        proxiesStyleSettingProvider.select((state) => state.sortType),
+      );
+      final DelayMap delayMap = sortType == ProxiesSortType.delay
+          ? ref.read(delayDataSourceProvider)
+          : const {};
+      ref.read(groupsProvider.notifier).value = await toGroupsTask(
+        ComputeGroupsState(
+          proxyGroups: ref.read(proxyBookProvider).listing,
+          sortType: sortType,
+          delayMap: delayMap,
+          defaultTestUrl: ref.read(
             patchClashConfigProvider.select((state) => state.testUrl),
-          );
-          final selectedMap = ref.read(
+          ),
+          selectedMap: ref.read(
             currentProfileProvider.select((state) => state?.selectedMap ?? {}),
-          );
-          try {
-            return await _core.getProxiesGroups(
-              selectedMap: selectedMap,
-              sortType: sortType,
-              delayMap: delayMap,
-              defaultTestUrl: testUrl,
-            );
-          } catch (e) {
-            commonPrint.log(
-              'updateGroups error: $e',
-              logLevel: coreFailureLogLevel(e),
-            );
-            return [];
-          }
-        },
-        retryIf: (res) => res.isEmpty,
+          ),
+        ),
       );
     } catch (e) {
-      // The Core failure path already runs inside the retry task above; a
-      // throw here only means ref.read hit a disposed container or the
-      // groupsProvider write itself failed.
       commonPrint.log(
         'updateGroups failed: $e',
         logLevel: coreFailureLogLevel(e),

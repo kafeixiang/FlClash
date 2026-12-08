@@ -82,12 +82,7 @@ void main() {
     home = Directory.systemTemp.createTempSync('flclash-providers-');
   });
 
-  setUp(() {
-    reset(mocks.api);
-    when(
-      () => mocks.api.proxyGroups(),
-    ).thenAnswer((_) async => const ProxyGroupsDto());
-  });
+  setUp(() => reset(mocks.api));
 
   tearDownAll(() {
     if (home.existsSync()) home.deleteSync(recursive: true);

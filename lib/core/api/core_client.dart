@@ -15,6 +15,9 @@ part 'core_watch.dart';
 /// A response above this size is decoded off the UI isolate.
 const coreOffloadBytes = 51200;
 
+/// Above a full batch of the Core's, which decodes faster than an isolate starts.
+const coreEventOffloadBytes = 1 << 20;
+
 const _defaultTimeout = Duration(minutes: 3);
 const _connectTimeout = Duration(seconds: 10);
 const _initialCredit = 4;
@@ -103,6 +106,7 @@ final class CoreClient {
   HelloResult? _session;
   bool _closed = false;
   Future<void>? _sendTail;
+  Future<void>? _receiveTail;
 
   CoreClient(
     this._channel, {
@@ -300,6 +304,7 @@ final class CoreClient {
     bool Function(E event)? isLast,
     int? maxBatchMs,
     int? maxBatchBytes,
+    bool resyncOnDrop = false,
   }) {
     final watch = _Watch<S, E>(
       this,
@@ -313,6 +318,7 @@ final class CoreClient {
       decodeSnapshot,
       decodeEvent,
       isLast,
+      resyncOnDrop,
     );
     return watch.stream;
   }
@@ -452,8 +458,42 @@ final class CoreClient {
     return cursor == _responsePrefix.length ? null : id;
   }
 
+  /// Taken in the order received, so an ended connection's reach nothing newer.
   void _onFrame(Uint8List frame) {
     final id = _responseId(frame);
+    final large = id == null && frame.length >= coreEventOffloadBytes;
+    final queued = _receiveTail;
+    if (queued == null && !large) {
+      _take(frame, id);
+      return;
+    }
+    late final Future<void> taken;
+    taken = (queued ?? Future<void>.value())
+        .then((_) async {
+          if (large) {
+            _dispatch(await _decodeOffIsolate(frame));
+          } else {
+            _take(frame, id);
+          }
+        })
+        .catchError(_unreadable)
+        .whenComplete(() {
+          if (identical(_receiveTail, taken)) {
+            _receiveTail = null;
+          }
+        });
+    _receiveTail = taken;
+  }
+
+  static Future<Object?> _decodeOffIsolate(Uint8List frame) =>
+      Isolate.run(() => _decoder.convert(frame));
+
+  static void _unreadable(Object error) => commonPrint.log(
+    'Unable to parse a Core frame: $error',
+    logLevel: LogLevel.error,
+  );
+
+  void _take(Uint8List frame, int? id) {
     if (id != null && frame.length >= coreOffloadBytes) {
       final pending = _pending[id];
       if (pending != null) {
@@ -465,12 +505,13 @@ final class CoreClient {
     try {
       decoded = _decoder.convert(frame);
     } catch (error) {
-      commonPrint.log(
-        'Unable to parse a Core frame: $error',
-        logLevel: LogLevel.error,
-      );
+      _unreadable(error);
       return;
     }
+    _dispatch(decoded);
+  }
+
+  void _dispatch(Object? decoded) {
     if (decoded is! Map) {
       return;
     }

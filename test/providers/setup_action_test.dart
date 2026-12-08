@@ -3288,15 +3288,14 @@ void main() {
         nodes: const [NodeInfo(name: 'DIRECT', type: 'Direct')],
       );
       var rejecting = false;
-      var coreProxies = profileProxies;
+      final book = ProxyBook();
       when(
         () => mocks.api.inspectProfile(any()),
       ).thenAnswer((_) async => _inspected());
       when(() => mocks.api.providers()).thenAnswer((_) async => []);
-      when(() => mocks.api.proxyGroups()).thenAnswer((_) async => coreProxies);
       when(() => _applied(mocks.api)).thenAnswer((_) async {
         if (rejecting) {
-          coreProxies = fallbackProxies;
+          book.apply(ProxiesReset(fallbackProxies));
           throw CoreMethodException.fromError({
             'message': 'invalid hosts',
             'data': {
@@ -3308,7 +3307,7 @@ void main() {
             },
           });
         }
-        coreProxies = profileProxies;
+        book.apply(ProxiesReset(profileProxies));
         return const [];
       });
       final scoped = ProviderContainer(
@@ -3319,6 +3318,7 @@ void main() {
             (_, profileId) =>
                 nullProfileSetupState.copyWith(profileId: profileId),
           ),
+          proxyBookProvider.overrideWithValue(book),
           coreHandlerProvider.overrideWithValue(mocks.controller),
           setupActionProvider.overrideWith(SetupAction.new),
         ],

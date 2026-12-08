@@ -21,3 +21,6 @@ ConnectionBook connectionBook(Ref ref) => ConnectionBook();
 
 @Riverpod(keepAlive: true)
 CoreStateSync coreStateSync(Ref ref) => CoreStateSync();
+
+@Riverpod(keepAlive: true)
+ProxyBook proxyBook(Ref ref) => ProxyBook();

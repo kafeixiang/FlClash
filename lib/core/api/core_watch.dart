@@ -7,6 +7,7 @@ final class _Watch<S, E> {
   final Decoder<S>? _decodeSnapshot;
   final E Function(JsonMap event) _decodeEvent;
   final bool Function(E event)? _isLast;
+  final bool _resyncOnDrop;
   late final StreamController<WatchFrame<S, E>> _controller;
   int? _requestId;
   int? _sub;
@@ -23,6 +24,7 @@ final class _Watch<S, E> {
     this._decodeSnapshot,
     this._decodeEvent,
     this._isLast,
+    this._resyncOnDrop,
   ) {
     _controller = StreamController<WatchFrame<S, E>>(
       sync: true,
@@ -92,13 +94,13 @@ final class _Watch<S, E> {
       return;
     }
     if (params['resync'] == true) {
-      _detach();
-      _resyncing = true;
-      _reopen = Timer(_resyncPause, () {
-        if (_active) {
-          unawaited(_open());
-        }
-      });
+      _openAgain();
+      return;
+    }
+    final dropped = params['dropped'] as int? ?? 0;
+    if (_resyncOnDrop && dropped > 0) {
+      _client._notify(r'$/cancel', {'id': _requestId});
+      _openAgain();
       return;
     }
     final events = <E>[];
@@ -117,14 +119,22 @@ final class _Watch<S, E> {
       events.add(event);
       last = last || (_isLast?.call(event) ?? false);
     }
-    _controller.add(
-      WatchFrame(events: events, dropped: params['dropped'] as int? ?? 0),
-    );
+    _controller.add(WatchFrame(events: events, dropped: dropped));
     if (last) {
       unawaited(_finish());
       return;
     }
     _refill();
+  }
+
+  void _openAgain() {
+    _detach();
+    _resyncing = true;
+    _reopen = Timer(_resyncPause, () {
+      if (_active) {
+        unawaited(_open());
+      }
+    });
   }
 
   void _refill() {

@@ -10,7 +10,8 @@ import 'schema_core.dart';
 
 /// Methods of the schema this app never calls: the Kotlin service owns the
 /// first three, the next four serve the views of a dashboard on the external
-/// controller.
+/// controller, and the app follows `proxy.watch` rather than ask for
+/// `proxy.groups`.
 const _notCalledByDart = {
   'core.setPressure',
   'tun.start',
@@ -20,6 +21,7 @@ const _notCalledByDart = {
   'delay.run',
   'provider.healthCheck',
   'proxy.states',
+  'proxy.groups',
 };
 
 typedef _Call = Future<Object?> Function(CoreApi api);
@@ -99,7 +101,6 @@ final Map<String, _Call> _calls = {
   'profile.outbounds': (api) => api.profileOutbounds('/p.yaml'),
   'profile.build': (api) => api.buildProfile('/p.yaml', const {'rules': []}),
   'profile.clearEffect': (api) => api.clearEffect(1),
-  'proxy.groups': (api) => api.proxyGroups(),
   'proxy.watch': (api) => _first(api.watchProxies()),
   'proxy.select': (api) => api.selectProxy('g', 'p'),
   'proxy.definition': (api) => api.proxyDefinition('p'),

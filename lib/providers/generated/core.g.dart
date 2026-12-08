@@ -184,3 +184,44 @@ final class CoreStateSyncProvider
 }
 
 String _$coreStateSyncHash() => r'30a64c8adb4793928b90822af2fdde0bf69b631d';
+
+@ProviderFor(proxyBook)
+final proxyBookProvider = ProxyBookProvider._();
+
+final class ProxyBookProvider
+    extends $FunctionalProvider<ProxyBook, ProxyBook, ProxyBook>
+    with $Provider<ProxyBook> {
+  ProxyBookProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'proxyBookProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$proxyBookHash();
+
+  @$internal
+  @override
+  $ProviderElement<ProxyBook> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  ProxyBook create(Ref ref) {
+    return proxyBook(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(ProxyBook value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<ProxyBook>(value),
+    );
+  }
+}
+
+String _$proxyBookHash() => r'266ba96dad940a620cd180509228c65148e969f6';

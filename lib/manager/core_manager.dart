@@ -185,8 +185,12 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
     unawaited(_resyncState());
     _feed('engine', api.watchEngineStatus(), _onEngineStatus);
     _openConnections();
-    _feed('proxies', api.watchProxies(), (_) {
-      ref.read(proxiesActionProvider.notifier).updateGroupsDebounce();
+    _feed('proxies', api.watchProxies(), (update) {
+      ref.read(proxyBookProvider).apply(update);
+      // The Core already batches these.
+      ref
+          .read(proxiesActionProvider.notifier)
+          .updateGroupsDebounce(Duration.zero);
     });
     _syncLogFeed();
   }

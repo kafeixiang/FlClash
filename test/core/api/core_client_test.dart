@@ -680,6 +680,106 @@ void main() {
       await subscription.cancel();
     });
 
+    List<List<int>> eventsOf(List<WatchFrame<JsonMap, int>> frames) => [
+      for (final frame in frames)
+        if (frame.events.isNotEmpty) frame.events,
+    ];
+
+    final padding = 'x' * coreEventOffloadBytes;
+
+    Future<void> until(bool Function() done) async {
+      while (!done()) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    }
+
+    test('decodes a large event off the UI isolate and takes what follows '
+        'after it', () async {
+      final (stream, _) = await open();
+      final frames = <WatchFrame<JsonMap, int>>[];
+      final subscription = stream.listen(frames.add);
+      await answerOpen();
+      var answered = false;
+      final call = client
+          .call<Object?>('engine.state', decode: (result) => result)
+          .then((_) => answered = true);
+      await settle();
+
+      channel.event(7, [
+        {'n': 1, 'padding': padding},
+      ]);
+      channel.event(7, [
+        {'n': 2},
+      ]);
+      channel.answer(channel.lastCall('engine.state')['id'], null);
+      await _runMicrotasks();
+
+      expect(eventsOf(frames), isEmpty);
+      expect(answered, isFalse);
+      await call;
+      expect(eventsOf(frames), [
+        [1],
+        [2],
+      ]);
+      await subscription.cancel();
+    });
+
+    test('a large frame it cannot read holds nothing back', () async {
+      final (stream, _) = await open();
+      final frames = <WatchFrame<JsonMap, int>>[];
+      final subscription = stream.listen(frames.add);
+      await answerOpen();
+
+      channel.pushRaw(Uint8List.fromList(utf8.encode(padding)));
+      channel.event(7, [
+        {'n': 2},
+      ]);
+      await until(() => eventsOf(frames).isNotEmpty);
+
+      expect(eventsOf(frames), [
+        [2],
+      ]);
+      await subscription.cancel();
+    });
+
+    test('a large event of an ended connection reaches no later '
+        'subscription', () async {
+      final (stream, _) = await open();
+      final errors = <Object>[];
+      final old = stream.listen((_) {}, onError: errors.add);
+      await answerOpen();
+      channel.event(7, [
+        {'n': 1, 'padding': padding},
+      ]);
+      channel.disconnect();
+      channel.connect();
+      final frames = <WatchFrame<JsonMap, int>>[];
+      final subscription = client
+          .watch<JsonMap, int>(
+            'traffic.watch',
+            decodeSnapshot: _object,
+            decodeEvent: (event) => event['n'] as int,
+          )
+          .listen(frames.add);
+      await _runMicrotasks();
+      channel.answerHello();
+      await _runMicrotasks();
+      expect(channel.calls('traffic.watch'), hasLength(1));
+      await until(() => channel.calls('traffic.watch').length == 2);
+      channel.answer(channel.lastCall('traffic.watch')['id'], {'sub': 7});
+      await until(() => frames.isNotEmpty);
+      channel.event(7, [
+        {'n': 2},
+      ]);
+
+      expect(errors, hasLength(1));
+      expect(eventsOf(frames), [
+        [2],
+      ]);
+      await old.cancel();
+      await subscription.cancel();
+    });
+
     test('opens again after a resync and says so', () async {
       final (stream, _) = await open();
       final frames = <WatchFrame<JsonMap, int>>[];

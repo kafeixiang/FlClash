@@ -63,13 +63,15 @@ class _ApplyRecordingSetupAction extends SetupAction {
 
 class _RecordingProxiesAction extends ProxiesAction {
   final delays = <Delay>[];
-  int groupUpdates = 0;
+  final groupWaits = <Duration?>[];
+
+  int get groupUpdates => groupWaits.length;
 
   @override
   void setDelay(Delay delay) => delays.add(delay);
 
   @override
-  void updateGroupsDebounce([Duration? duration]) => groupUpdates++;
+  void updateGroupsDebounce([Duration? duration]) => groupWaits.add(duration);
 }
 
 class _LostRecordingSetupAction extends SetupAction {
@@ -125,9 +127,6 @@ _Harness _harness() {
   ).thenAnswer((_) => feeds.engine.stream);
   when(() => mocks.api.lastWarnings()).thenAnswer((_) async => const []);
   when(() => mocks.api.providers()).thenAnswer((_) async => const []);
-  when(
-    () => mocks.api.proxyGroups(),
-  ).thenAnswer((_) async => const ProxyGroupsDto());
   return (mocks: mocks, feeds: feeds);
 }
 
@@ -1285,7 +1284,7 @@ void main() {
   ) async {
     final harness = _harness();
     final proxies = _RecordingProxiesAction();
-    await _pumpConnected(
+    final container = await _pumpConnected(
       tester,
       harness,
       overrides: [proxiesActionProvider.overrideWith(() => proxies)],
@@ -1296,14 +1295,17 @@ void main() {
         DelayResult(name: 'node', url: 'https://probe.test', value: 42),
       ),
     ]);
-    harness.feeds.proxies.add(const ProxiesChanged(ProxyDelta()));
+    harness.feeds.proxies
+      ..add(const ProxiesReset(ProxyGroupsDto(order: ['Old'])))
+      ..add(const ProxiesChanged(ProxyDelta(order: ['New'])));
     await tester.pump();
 
+    expect(container.read(proxyBookProvider).listing.order, ['New']);
     expect(proxies.delays, hasLength(1));
     expect(proxies.delays.single.name, 'node');
     expect(proxies.delays.single.url, 'https://probe.test');
     expect(proxies.delays.single.value, 42);
-    expect(proxies.groupUpdates, 1);
+    expect(proxies.groupWaits, [Duration.zero, Duration.zero]);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -1918,10 +1920,6 @@ void main() {
         when(
           () => harness.mocks.api.providers(),
         ).thenAnswer((_) async => const []);
-        when(() => harness.mocks.api.proxyGroups()).thenAnswer(
-          (_) async =>
-              const ProxyGroupsDto(order: ['GLOBAL'], groups: [], nodes: []),
-        );
         when(
           () => harness.mocks.api.patchConfig(any()),
         ).thenAnswer((_) async => 4);
@@ -2044,10 +2042,6 @@ void main() {
         when(
           () => harness.mocks.api.providers(),
         ).thenAnswer((_) async => const []);
-        when(() => harness.mocks.api.proxyGroups()).thenAnswer(
-          (_) async =>
-              const ProxyGroupsDto(order: ['GLOBAL'], groups: [], nodes: []),
-        );
         when(
           () => harness.mocks.api.patchConfig(any()),
         ).thenAnswer((_) async => 7);
