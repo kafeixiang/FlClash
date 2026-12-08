@@ -500,12 +500,13 @@ A method's wire name is `area.verb`, declared once in the `concord-api` method t
 camelCase. `CoreApi` returns the decoded result or throws a `CoreMethodException` (`lib/core/api/errors.dart`): `code` is
 the error's `kind`, or its `reason` when the Core gives one (`rule_set_*` arrive as `rejected` with a `reason`). A Core out of
 reach is `core_unavailable` or `transport_*`, and `isUnansweredCoreError` tells a Core that never answered from one that
-refused. A response over 50 KB is decoded in an isolate, as is an event over 1 MiB, and the frames behind such an event
-wait for it, so they are taken in the order sent. A batch closes at 50 KB, so only one large event gets that big.
+refused. A response over 50 KB is decoded in an isolate, as is an event over 1 MiB, with the frame subscription paused
+so what follows is taken in the order sent. A batch closes at 50 KB, so only one large event gets that big.
 Streams (`traffic`, `connection`, `log`, `dns`, `route`, `events`, `proxy`) replace polling;
 `CoreManager` opens them when the Core is connected, `ConnectionBook` folds `connection.watch` into the open set and
 `ProxyBook` folds `proxy.watch` into the proxy listing. The groups shown are built from that listing alone, so after an
-apply they follow it by the Core's 250 ms of batching. A `proxy.watch` that reports a dropped change subscribes again.
+apply they follow it by the Core's 250 ms of batching. A Core with no config lists nothing, which leaves the groups
+already shown, and a `proxy.watch` that reports a dropped change subscribes again.
 Keep arguments, results and event data as structured JSON values rather than pre-encoded JSON strings; plain domain
 strings, such as country codes or provider contents, remain strings.
 

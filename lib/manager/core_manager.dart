@@ -187,10 +187,7 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
     _openConnections();
     _feed('proxies', api.watchProxies(), (update) {
       ref.read(proxyBookProvider).apply(update);
-      // The Core already batches these.
-      ref
-          .read(proxiesActionProvider.notifier)
-          .updateGroupsDebounce(Duration.zero);
+      unawaited(ref.read(proxiesActionProvider.notifier).updateGroups());
     });
     _syncLogFeed();
   }
@@ -316,7 +313,6 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
 
   Future<void> _onResynced() async {
     ref.read(geoResourceActionProvider.notifier).forgetUpdates();
-    ref.read(proxiesActionProvider.notifier).updateGroupsDebounce();
     await ref.read(providersProvider.notifier).syncProviders();
   }
 

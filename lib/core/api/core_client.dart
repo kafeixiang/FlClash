@@ -106,7 +106,6 @@ final class CoreClient {
   HelloResult? _session;
   bool _closed = false;
   Future<void>? _sendTail;
-  Future<void>? _receiveTail;
 
   CoreClient(
     this._channel, {
@@ -458,42 +457,15 @@ final class CoreClient {
     return cursor == _responsePrefix.length ? null : id;
   }
 
-  /// Taken in the order received, so an ended connection's reach nothing newer.
   void _onFrame(Uint8List frame) {
     final id = _responseId(frame);
-    final large = id == null && frame.length >= coreEventOffloadBytes;
-    final queued = _receiveTail;
-    if (queued == null && !large) {
-      _take(frame, id);
+    if (id == null && frame.length >= coreEventOffloadBytes) {
+      // Paused, the subscription keeps what follows in the order received.
+      _frameSubscription.pause(
+        _decodeOffIsolate(frame).then(_dispatch, onError: _unreadable),
+      );
       return;
     }
-    late final Future<void> taken;
-    taken = (queued ?? Future<void>.value())
-        .then((_) async {
-          if (large) {
-            _dispatch(await _decodeOffIsolate(frame));
-          } else {
-            _take(frame, id);
-          }
-        })
-        .catchError(_unreadable)
-        .whenComplete(() {
-          if (identical(_receiveTail, taken)) {
-            _receiveTail = null;
-          }
-        });
-    _receiveTail = taken;
-  }
-
-  static Future<Object?> _decodeOffIsolate(Uint8List frame) =>
-      Isolate.run(() => _decoder.convert(frame));
-
-  static void _unreadable(Object error) => commonPrint.log(
-    'Unable to parse a Core frame: $error',
-    logLevel: LogLevel.error,
-  );
-
-  void _take(Uint8List frame, int? id) {
     if (id != null && frame.length >= coreOffloadBytes) {
       final pending = _pending[id];
       if (pending != null) {
@@ -510,6 +482,14 @@ final class CoreClient {
     }
     _dispatch(decoded);
   }
+
+  static Future<Object?> _decodeOffIsolate(Uint8List frame) =>
+      Isolate.run(() => _decoder.convert(frame));
+
+  static void _unreadable(Object error) => commonPrint.log(
+    'Unable to parse a Core frame: $error',
+    logLevel: LogLevel.error,
+  );
 
   void _dispatch(Object? decoded) {
     if (decoded is! Map) {

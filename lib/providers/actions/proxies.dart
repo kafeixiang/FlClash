@@ -31,7 +31,7 @@ class ProxiesAction extends _$ProxiesAction {
 
   Future<void>? _groupBuild;
 
-  var _groupsOutdated = false;
+  Future<void>? _nextGroupBuild;
 
   @override
   void build() {
@@ -75,25 +75,30 @@ class ProxiesAction extends _$ProxiesAction {
     return ref.read(currentProfileProvider)?.selectedMap[groupName] ?? '';
   }
 
-  /// One build at a time, so an older listing never lands on a newer one.
+  /// One build at a time; a call ends with the first build begun after it.
   Future<void> updateGroups() {
-    _groupsOutdated = true;
-    return _groupBuild ??= _buildWhileOutdated();
+    if (_nextGroupBuild case final next?) {
+      return next;
+    }
+    final running = _groupBuild;
+    if (running == null) {
+      return _startGroupBuild();
+    }
+    return _nextGroupBuild = running.then((_) {
+      _nextGroupBuild = null;
+      return _startGroupBuild();
+    });
   }
 
-  Future<void> _buildWhileOutdated() async {
-    try {
-      while (_groupsOutdated) {
-        _groupsOutdated = false;
-        await _buildGroups();
-      }
-    } finally {
-      _groupBuild = null;
-    }
-  }
+  Future<void> _startGroupBuild() =>
+      _groupBuild = _buildGroups().whenComplete(() => _groupBuild = null);
 
   Future<void> _buildGroups() async {
     try {
+      final listing = ref.read(proxyBookProvider).listing;
+      if (listing == null) {
+        return;
+      }
       final sortType = ref.read(
         proxiesStyleSettingProvider.select((state) => state.sortType),
       );
@@ -102,7 +107,7 @@ class ProxiesAction extends _$ProxiesAction {
           : const {};
       ref.read(groupsProvider.notifier).value = await toGroupsTask(
         ComputeGroupsState(
-          proxyGroups: ref.read(proxyBookProvider).listing,
+          proxyGroups: listing,
           sortType: sortType,
           delayMap: delayMap,
           defaultTestUrl: ref.read(

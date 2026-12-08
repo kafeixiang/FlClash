@@ -63,15 +63,13 @@ class _ApplyRecordingSetupAction extends SetupAction {
 
 class _RecordingProxiesAction extends ProxiesAction {
   final delays = <Delay>[];
-  final groupWaits = <Duration?>[];
-
-  int get groupUpdates => groupWaits.length;
+  int groupUpdates = 0;
 
   @override
   void setDelay(Delay delay) => delays.add(delay);
 
   @override
-  void updateGroupsDebounce([Duration? duration]) => groupWaits.add(duration);
+  Future<void> updateGroups() async => groupUpdates++;
 }
 
 class _LostRecordingSetupAction extends SetupAction {
@@ -1300,12 +1298,12 @@ void main() {
       ..add(const ProxiesChanged(ProxyDelta(order: ['New'])));
     await tester.pump();
 
-    expect(container.read(proxyBookProvider).listing.order, ['New']);
+    expect(container.read(proxyBookProvider).listing?.order, ['New']);
     expect(proxies.delays, hasLength(1));
     expect(proxies.delays.single.name, 'node');
     expect(proxies.delays.single.url, 'https://probe.test');
     expect(proxies.delays.single.value, 42);
-    expect(proxies.groupWaits, [Duration.zero, Duration.zero]);
+    expect(proxies.groupUpdates, 2);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -1404,16 +1402,9 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('a resynced event reads the groups and providers again', (
-    tester,
-  ) async {
+  testWidgets('a resynced event reads the providers again', (tester) async {
     final harness = _harness();
-    final proxies = _RecordingProxiesAction();
-    final container = await _pumpConnected(
-      tester,
-      harness,
-      overrides: [proxiesActionProvider.overrideWith(() => proxies)],
-    );
+    final container = await _pumpConnected(tester, harness);
     when(() => harness.mocks.api.providers()).thenAnswer(
       (_) async => const [
         ProviderInfo(
@@ -1430,7 +1421,6 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(proxies.groupUpdates, 1);
     expect(container.read(providersProvider).map((item) => item.name), [
       'rules',
     ]);

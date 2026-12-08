@@ -3288,6 +3288,7 @@ void main() {
         nodes: const [NodeInfo(name: 'DIRECT', type: 'Direct')],
       );
       var rejecting = false;
+      var coreProxies = profileProxies;
       final book = ProxyBook();
       when(
         () => mocks.api.inspectProfile(any()),
@@ -3295,7 +3296,7 @@ void main() {
       when(() => mocks.api.providers()).thenAnswer((_) async => []);
       when(() => _applied(mocks.api)).thenAnswer((_) async {
         if (rejecting) {
-          book.apply(ProxiesReset(fallbackProxies));
+          coreProxies = fallbackProxies;
           throw CoreMethodException.fromError({
             'message': 'invalid hosts',
             'data': {
@@ -3307,7 +3308,7 @@ void main() {
             },
           });
         }
-        book.apply(ProxiesReset(profileProxies));
+        coreProxies = profileProxies;
         return const [];
       });
       final scoped = ProviderContainer(
@@ -3335,19 +3336,28 @@ void main() {
             .update((state) => state.copyWith(hosts: hosts));
       }
 
+      // The Core's change reaches the app after the apply has returned.
+      Future<void> watchReports() {
+        book.apply(ProxiesReset(coreProxies));
+        return scoped.read(proxiesActionProvider.notifier).updateGroups();
+      }
+
       final originalHosts = scoped.read(patchClashConfigProvider).hosts;
       expect(await setupAction.applyProfile(force: true), isTrue);
+      await watchReports();
       expect(shownGroups(), ['Proxy']);
 
       rejecting = true;
       setHosts({'example.com': 'not-an-address'});
       expect(await setupAction.applyProfile(), isFalse);
+      await watchReports();
       expect(shownGroups(), isEmpty);
 
       rejecting = false;
       setHosts(originalHosts);
       expect(await setupAction.applyProfile(), isTrue);
       verify(() => _applied(mocks.api)).called(3);
+      await watchReports();
       expect(shownGroups(), ['Proxy']);
     });
 

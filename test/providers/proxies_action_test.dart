@@ -215,6 +215,20 @@ void main() {
       );
     });
 
+    test(
+      'a restarted Core with no config yet leaves the groups shown',
+      () async {
+        final container = buildContainer();
+        told(container, proxyListing);
+        await actionOf(container).updateGroups();
+
+        told(container, const ProxyGroupsDto());
+        await actionOf(container).updateGroups();
+
+        expect(namesIn(container), ['Proxy']);
+      },
+    );
+
     test('keeps a smart group', () async {
       final container = buildContainer();
       told(container, listingOf('S', ['a'], type: 'Smart'));
@@ -257,6 +271,34 @@ void main() {
 
       expect(namesIn(container), ['Newer']);
     });
+
+    test(
+      'a call ends with its build while more keep being asked for',
+      () async {
+        final container = buildContainer();
+        final action = actionOf(container);
+        var churning = true;
+        var published = 0;
+        container.listen(groupsProvider, (_, _) {
+          published++;
+          if (churning) {
+            told(container, listingOf('Round$published', ['a']));
+            unawaited(action.updateGroups());
+          }
+        });
+        told(container, listingOf('First', ['a']));
+        final first = action.updateGroups();
+        final second = action.updateGroups();
+
+        await first.timeout(const Duration(seconds: 5));
+        expect(published, 1);
+        await second.timeout(const Duration(seconds: 5));
+        expect(published, 2);
+
+        churning = false;
+        await action.updateGroups();
+      },
+    );
 
     test('the requests made during a build share the next one', () async {
       final container = buildContainer();

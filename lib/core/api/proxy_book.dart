@@ -7,11 +7,14 @@ class ProxyBook {
   final _groups = <String, GroupInfo>{};
   final _nodes = <String, NodeInfo>{};
 
-  ProxyGroupsDto get listing => ProxyGroupsDto(
-    order: _order,
-    groups: List.of(_groups.values),
-    nodes: List.of(_nodes.values),
-  );
+  /// Null while the Core runs no config, which always orders at least GLOBAL.
+  ProxyGroupsDto? get listing => _order.isEmpty
+      ? null
+      : ProxyGroupsDto(
+          order: _order,
+          groups: List.of(_groups.values),
+          nodes: List.of(_nodes.values),
+        );
 
   void apply(ProxyUpdate update) {
     switch (update) {
