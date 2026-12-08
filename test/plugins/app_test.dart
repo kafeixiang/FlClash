@@ -157,6 +157,15 @@ void main() {
     expect(method, 'getDeviceNames');
   });
 
+  test('answers no device name when Android cannot read one', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (_) async {
+          throw PlatformException(code: 'PLATFORM_ERROR');
+        });
+
+    expect(await App().getDeviceNames(), isEmpty);
+  });
+
   test('reads the last process exit info from Android', () async {
     MethodCall? receivedCall;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

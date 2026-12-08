@@ -81,8 +81,16 @@ class App extends AppIconSource {
 
   /// The name the user gave the device, when there is one, then its model.
   Future<List<String>> getDeviceNames() async {
-    return await methodChannel.invokeListMethod<String>('getDeviceNames') ??
-        const [];
+    try {
+      return await methodChannel.invokeListMethod<String>('getDeviceNames') ??
+          const [];
+    } catch (error) {
+      commonPrint.log(
+        'Failed to read the device name: ${compactError(error)}',
+        logLevel: LogLevel.warning,
+      );
+      return const [];
+    }
   }
 
   Future<bool?> moveTaskToBack() async {
