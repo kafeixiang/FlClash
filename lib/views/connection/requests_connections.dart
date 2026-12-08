@@ -21,7 +21,6 @@ String connectionDetailTitle(BuildContext context) {
 
 class ConnectionsSegmentController {
   final WidgetRef _ref;
-  final Future<List<TrackerInfo>> Function()? _connectionsReader;
   final bool Function() _isMounted;
   final bool Function() _isShowing;
   final void Function(VoidCallback) _updateWhenRouteSettled;
@@ -30,7 +29,6 @@ class ConnectionsSegmentController {
   final rows = ConnectionRows();
   final filters = connectionFilters();
   final selected = ValueNotifier<int?>(null);
-  final _poller = ConnectionPoller();
   late final menuActions = TrackerMenuActions(
     close: closeConnection,
     onlyApp: _onlyApp,
@@ -48,13 +46,11 @@ class ConnectionsSegmentController {
   ConnectionsSegmentController({
     required WidgetRef ref,
     required ConnectionStatus initialStatus,
-    required Future<List<TrackerInfo>> Function()? connectionsReader,
     required bool Function() isMounted,
     required bool Function() isShowing,
     required void Function(VoidCallback) updateWhenRouteSettled,
     required VoidCallback onSelectionGone,
   }) : _ref = ref,
-       _connectionsReader = connectionsReader,
        _isMounted = isMounted,
        _isShowing = isShowing,
        _updateWhenRouteSettled = updateWhenRouteSettled,
@@ -80,8 +76,7 @@ class ConnectionsSegmentController {
   bool get isSearching =>
       SearchQuery(_query).isNotEmpty || filters.narrowsPastStatus;
 
-  Future<void> poll() =>
-      _poller.read(_ref, reader: _connectionsReader, mounted: _isMounted);
+  void poll() => pollConnections(_ref);
 
   void follow() => rows.follow(_ref.read(requestsProvider));
 
@@ -187,9 +182,7 @@ class ConnectionsSegmentController {
   Future<void> _close(Future<void> Function() close) async {
     await globalState.safeRun(close, title: 'close connections');
     if (_isMounted()) {
-      await poll();
-    }
-    if (_isMounted()) {
+      poll();
       _scheduleRefresh();
     }
   }

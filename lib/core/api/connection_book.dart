@@ -150,8 +150,6 @@ class ConnectionBook {
     );
   }
 
-  List<TrackerInfo> list() => [for (final open in _open.values) open.tracker];
-
   ({List<TrackerInfo> trackers, Int64List details}) read() {
     final opens = _open.values.toList(growable: false);
     final details = Int64List(opens.length);

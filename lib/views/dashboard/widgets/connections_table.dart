@@ -85,7 +85,6 @@ mixin ConnectionsPolling<T extends ConsumerStatefulWidget>
         ActivePollingMixin<T>,
         RouteMotionHoldMixin<T> {
   final connectionCount = ValueNotifier(0);
-  final _poller = ConnectionPoller();
   List<TrackerInfo> connections = const [];
   var tcpCount = 0;
   var udpCount = 0;
@@ -102,10 +101,10 @@ mixin ConnectionsPolling<T extends ConsumerStatefulWidget>
   }
 
   @override
-  Future<void> poll(PollGuard isCurrent) async {
+  Future<void> poll(PollGuard _) async {
     if (ref.read(coreStatusProvider) != CoreStatus.connected) {
       connectionCount.value = 0;
-      if (connections.isNotEmpty && isCurrent()) {
+      if (connections.isNotEmpty) {
         updateWhenRouteSettled(
           () => setState(() {
             connections = const [];
@@ -118,16 +117,8 @@ mixin ConnectionsPolling<T extends ConsumerStatefulWidget>
     }
     try {
       if (pollsConnections) {
-        final lineage = ref.read(requestsProvider).lineage;
-        await _poller.read(
-          ref,
-          reader: null,
-          mounted: () => mounted && isCurrent(),
-        );
+        pollConnections(ref);
         final log = ref.read(requestsProvider);
-        if (!mounted || !isCurrent() || !identical(log.lineage, lineage)) {
-          return;
-        }
         connectionCount.value = ref.read(connectionBookProvider).count;
         final next = [
           for (final trackerInfo in log.list.reversed)
@@ -144,9 +135,7 @@ mixin ConnectionsPolling<T extends ConsumerStatefulWidget>
           }),
         );
       } else {
-        final count = ref.read(connectionBookProvider).count;
-        if (!isCurrent()) return;
-        connectionCount.value = count;
+        connectionCount.value = ref.read(connectionBookProvider).count;
       }
     } catch (error) {
       commonPrint.log(

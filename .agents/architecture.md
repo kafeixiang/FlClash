@@ -1558,7 +1558,7 @@ other direction.
 (`lib/common/fixed.dart`), which trades a normal copy-on-write for a shared
 buffer tagged with a generation counter. `requestsProvider` holds a
 `ConnectionLog` (`lib/models/connection_log.dart`), which shares its entries the
-same way: `open`, `close`, `sync` and `updateTraffic` change them in place and
+same way: `open`, `close`, `poll` and `updateTraffic` change them in place and
 return a wrapper one `revision` ahead, and the rules below hold for it too.
 
 - `append` mutates the buffer in place and returns a new wrapper one generation

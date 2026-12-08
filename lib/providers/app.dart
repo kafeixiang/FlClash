@@ -178,29 +178,8 @@ class Requests extends _$Requests with AutoDisposeNotifierMixin {
 
   void startOver() => _apply((log) => ConnectionLog(log.closedCapacity));
 
-  /// False, writing nothing, once a new log has replaced [lineage].
-  bool sync(
-    List<TrackerInfo> open, {
-    required DateTime requestedAt,
-    required Object lineage,
-  }) => _applyWithin(lineage, (log) => log.sync(open, requestedAt));
-
-  bool poll(
-    ConnectionPoll poll, {
-    required DateTime requestedAt,
-    required Object lineage,
-  }) => _applyWithin(lineage, (log) => log.poll(poll, requestedAt));
-
-  bool _applyWithin(
-    Object lineage,
-    ConnectionLog Function(ConnectionLog log) change,
-  ) {
-    if (!ref.mounted || !identical(state.lineage, lineage)) {
-      return false;
-    }
-    value = change(state);
-    return true;
-  }
+  void poll(ConnectionPoll poll, {required DateTime requestedAt}) =>
+      _apply((log) => log.poll(poll, requestedAt));
 }
 
 @Riverpod(keepAlive: true)

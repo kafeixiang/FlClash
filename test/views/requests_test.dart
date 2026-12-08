@@ -23,6 +23,7 @@ import 'package:mocktail/mocktail.dart';
 import '../helpers/core_mocks.dart';
 import '../helpers/route_cover.dart';
 import '../helpers/detail_tabs.dart';
+import '../helpers/fed_connection_book.dart';
 import '../helpers/glyph_finders.dart';
 import '../helpers/hidden_segments.dart';
 import '../helpers/keep_alive.dart';
@@ -80,10 +81,15 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late ProviderContainer container;
+  late FedConnectionBook book;
 
   setUp(() {
+    book = FedConnectionBook();
     container = ProviderContainer(
-      overrides: [profilesProvider.overrideWith(TestProfiles.new)],
+      overrides: [
+        profilesProvider.overrideWith(TestProfiles.new),
+        connectionBookProvider.overrideWithValue(book),
+      ],
     );
     globalState.container = container;
     container
@@ -109,7 +115,7 @@ void main() {
     WidgetTester tester, {
     Size size = _tableSize,
     ConnectionStatus status = ConnectionStatus.all,
-    Future<List<TrackerInfo>> Function()? connectionsReader,
+    List<TrackerInfo> Function()? openConnections,
     bool hotKeys = false,
     ValueListenable<bool>? active,
   }) async {
@@ -119,10 +125,11 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final view = RequestsView(
-      status: status,
-      connectionsReader: connectionsReader,
-    );
+    if (openConnections != null) {
+      book.feed = openConnections;
+      container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+    }
+    final view = RequestsView(status: status);
     final app = TestApp(child: active == null ? view : keptPage(active, view));
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -293,7 +300,7 @@ void main() {
       tester,
       size: _listSize,
       status: ConnectionStatus.active,
-      connectionsReader: () async => [active],
+      openConnections: () => [active],
     );
 
     expect(shownStatusText(tester), 'Active 1');
@@ -306,7 +313,7 @@ void main() {
       tester,
       size: _listSize,
       status: ConnectionStatus.failed,
-      connectionsReader: () async => [active],
+      openConnections: () => [active],
     );
 
     expect(shownStatusText(tester), 'Failed 1');
@@ -709,11 +716,7 @@ void main() {
       seedRequests(open, closedCapacity: 1);
       final requests = container.read(requestsProvider.notifier);
 
-      await pumpRequests(
-        tester,
-        size: size,
-        connectionsReader: () async => open,
-      );
+      await pumpRequests(tester, size: size, openConnections: () => open);
       await tester.tap(targetOf('alpha.test'));
       await tester.pumpAndSettle();
       final detail = find.byType(TrackerInfoHeader);
@@ -742,7 +745,7 @@ void main() {
       _failed(id: 102, host: 'two.test', second: 2),
       open,
     ], closedCapacity: 2);
-    await pumpRequests(tester, connectionsReader: () async => [open]);
+    await pumpRequests(tester, openConnections: () => [open]);
     await pickStatus(tester, 'Failed 2');
 
     addRequest(_failed(id: 103, host: 'three.test', second: 3));
@@ -775,7 +778,7 @@ void main() {
     final open = _tracker(id: 1, host: 'alpha.test');
     seedRequests([open, _tracker(id: 2, host: 'beta.test', process: 'chrome')]);
 
-    await pumpRequests(tester, connectionsReader: () async => [open]);
+    await pumpRequests(tester, openConnections: () => [open]);
     await tester.pump(const Duration(seconds: 1));
 
     await openMenu(tester, 'beta.test');
@@ -811,7 +814,7 @@ void main() {
     var live = [open];
     const total = 3 * 1024 * 1024;
 
-    await pumpRequests(tester, connectionsReader: () async => live);
+    await pumpRequests(tester, openConnections: () => live);
     await tester.pump(const Duration(seconds: 1));
     expect(inRow(1, _figure(total.traffic.show)), findsNothing);
 
@@ -839,7 +842,7 @@ void main() {
     seedRequests([open]);
     var live = [open];
 
-    await pumpRequests(tester, connectionsReader: () async => live);
+    await pumpRequests(tester, openConnections: () => live);
     await tester.pump(const Duration(seconds: 1));
     Finder inRoute(String text) => inRow(1, find.textContaining(text));
     expect(inRoute('Route A'), findsOneWidget);
@@ -877,7 +880,7 @@ void main() {
         .close([for (final c in closed) c.id], start);
     var round = 0;
 
-    await pumpRequests(tester, connectionsReader: () async => open(++round));
+    await pumpRequests(tester, openConnections: () => open(++round));
     await tester.pump(const Duration(seconds: 2));
     var rows = 0;
     debugOnRebuildDirtyWidget = (element, _) {
@@ -919,7 +922,7 @@ void main() {
     var live = [a, b];
     const total = 3 * 1024 * 1024;
 
-    await pumpRequests(tester, connectionsReader: () async => live);
+    await pumpRequests(tester, openConnections: () => live);
     await tester.pump(const Duration(seconds: 1));
     expect(dotOf(1), findsOneWidget);
     expect(inRow(1, _figureContaining('/s')), findsOneWidget);
@@ -943,7 +946,7 @@ void main() {
     seedRequests([open]);
     var live = [open];
 
-    await pumpRequests(tester, connectionsReader: () async => live);
+    await pumpRequests(tester, openConnections: () => live);
     await tester.pump(const Duration(seconds: 1));
     expect(targetOf('1.1.1.1'), findsOneWidget);
     expect(inRow(1, find.textContaining('Timeout')), findsNothing);
@@ -986,7 +989,7 @@ void main() {
     seedRequests(open());
     var live = open();
 
-    await pumpRequests(tester, connectionsReader: () async => live);
+    await pumpRequests(tester, openConnections: () => live);
     await tester.pump(const Duration(seconds: 1));
     final list = find.byType(ScrollToEndBox);
     final shown = {
@@ -1036,7 +1039,7 @@ void main() {
     final a = _tracker(id: 1, host: 'alpha.test');
     seedRequests([a]);
 
-    await pumpRequests(tester, connectionsReader: () async => [a]);
+    await pumpRequests(tester, openConnections: () => [a]);
     await tester.pump(const Duration(seconds: 1));
     var rows = 0;
     var ticks = 0;
@@ -1133,11 +1136,7 @@ void main() {
       seedRequests(open, closedCapacity: 5);
       final requests = container.read(requestsProvider.notifier);
 
-      await pumpRequests(
-        tester,
-        size: size,
-        connectionsReader: () async => open,
-      );
+      await pumpRequests(tester, size: size, openConnections: () => open);
       await tester.pumpAndSettle();
       await tester.drag(find.byType(ScrollToEndBox), const Offset(0, -300));
       await tester.pumpAndSettle();
@@ -1189,12 +1188,13 @@ void main() {
       overrides: [
         profilesProvider.overrideWith(TestProfiles.new),
         coreHandlerProvider.overrideWithValue(core.controller),
+        connectionBookProvider.overrideWithValue(book),
       ],
     );
     globalState.container = container;
     seedRequests([alpha, beta]);
 
-    await pumpRequests(tester, connectionsReader: () async => live);
+    await pumpRequests(tester, openConnections: () => live);
     await tester.pump(const Duration(seconds: 1));
     await pickStatus(tester, 'Active 2');
     await openMenu(tester, 'alpha.test');
@@ -1235,17 +1235,14 @@ void main() {
       overrides: [
         profilesProvider.overrideWith(TestProfiles.new),
         coreHandlerProvider.overrideWithValue(core.controller),
+        connectionBookProvider.overrideWithValue(book),
       ],
     );
     globalState.container = container;
     final open = _tracker(id: 1, host: 'alpha.test', process: 'chrome');
     seedRequests([open, _tracker(id: 2, host: 'beta.test', process: 'slack')]);
 
-    await pumpRequests(
-      tester,
-      size: _listSize,
-      connectionsReader: () async => [open],
-    );
+    await pumpRequests(tester, size: _listSize, openConnections: () => [open]);
     await tester.tap(find.text('alpha.test'));
     await tester.pumpAndSettle();
 
@@ -1320,11 +1317,7 @@ void main() {
     seedRequests([open]);
     var live = [open];
 
-    await pumpRequests(
-      tester,
-      size: _listSize,
-      connectionsReader: () async => live,
-    );
+    await pumpRequests(tester, size: _listSize, openConnections: () => live);
     await tester.pump(const Duration(seconds: 1));
     await tester.tap(find.text('alpha.test'));
     await tester.pumpAndSettle();
@@ -1357,7 +1350,7 @@ void main() {
     var live = [open];
     final copied = mockClipboard(tester);
 
-    await pumpRequests(tester, connectionsReader: () async => live);
+    await pumpRequests(tester, openConnections: () => live);
     await tester.pump(const Duration(seconds: 1));
     await tester.tap(targetOf('alpha.test'));
     await tester.pumpAndSettle();
@@ -1504,12 +1497,7 @@ void main() {
     ).copyWith(start: DateTime.now().subtract(const Duration(seconds: 10)));
     seedRequests([open]);
 
-    final unanswered = Completer<List<TrackerInfo>>();
-    await pumpRequests(
-      tester,
-      size: _listSize,
-      connectionsReader: () => unanswered.future,
-    );
+    await pumpRequests(tester, size: _listSize, openConnections: () => [open]);
     final revision = container.read(requestsProvider).revision;
     final before = recordLinesIn(tester).single;
     expect(before, startsWith('[Proxy] [0:1'));
@@ -1534,12 +1522,7 @@ void main() {
       ).copyWith(start: DateTime.now().subtract(const Duration(seconds: 10)));
       seedRequests([open]);
 
-      final unanswered = Completer<List<TrackerInfo>>();
-      await pumpRequests(
-        tester,
-        size: size,
-        connectionsReader: () => unanswered.future,
-      );
+      await pumpRequests(tester, size: size, openConnections: () => [open]);
       await tester.tap(targetOf('alpha.test'));
       await tester.pumpAndSettle();
       String age() =>
@@ -1649,11 +1632,7 @@ void main() {
       for (var i = 0; i < 6; i++) _tracker(id: 100 + i, host: 'a$i.test'),
     ];
     seedRequests(live);
-    await pumpRequests(
-      tester,
-      size: _listSize,
-      connectionsReader: () async => live,
-    );
+    await pumpRequests(tester, size: _listSize, openConnections: () => live);
     await tester.pump(const Duration(seconds: 1));
     await tester.tap(find.text('DNS').first);
     await tester.pump();
@@ -1763,7 +1742,7 @@ void main() {
     await pumpRequests(
       tester,
       size: _listSize,
-      connectionsReader: () async => [...open],
+      openConnections: () => [...open],
     );
     await tester.tap(addCondition);
     await tester.pumpAndSettle();
@@ -1958,6 +1937,7 @@ void main() {
       overrides: [
         profilesProvider.overrideWith(TestProfiles.new),
         coreHandlerProvider.overrideWithValue(core.controller),
+        connectionBookProvider.overrideWithValue(book),
       ],
     );
     globalState.container = container;
@@ -1965,7 +1945,7 @@ void main() {
     final beta = _tracker(id: 2, host: 'beta.test');
     seedRequests([alpha, beta]);
 
-    await pumpRequests(tester, connectionsReader: () async => [alpha, beta]);
+    await pumpRequests(tester, openConnections: () => [alpha, beta]);
     await tester.tap(more);
     await tester.pumpAndSettle();
     expect(
@@ -2180,7 +2160,7 @@ void main() {
       _failed(id: 2, host: 'beta.test', chains: const ['Tokyo']),
     ]);
 
-    await pumpRequests(tester, connectionsReader: () async => [open]);
+    await pumpRequests(tester, openConnections: () => [open]);
     await tester.pump(const Duration(milliseconds: 400));
     expect(shownStatusText(tester), 'All 2');
     await openStatusMenu(tester);
@@ -2223,11 +2203,7 @@ void main() {
     ];
     seedRequests(open);
 
-    await pumpRequests(
-      tester,
-      size: _listSize,
-      connectionsReader: () async => open,
-    );
+    await pumpRequests(tester, size: _listSize, openConnections: () => open);
     await tester.pump(const Duration(milliseconds: 400));
     final pickers = find.ancestor(
       of: find.byGlyph(AppGlyphs.picker),
@@ -2282,11 +2258,7 @@ void main() {
         _tracker(id: id, host: 'h$id.test', download: id * 10),
     ];
     seedRequests(open);
-    await pumpRequests(
-      tester,
-      size: _listSize,
-      connectionsReader: () async => open,
-    );
+    await pumpRequests(tester, size: _listSize, openConnections: () => open);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(
       find
@@ -2539,11 +2511,7 @@ void main() {
       'and provider updates after dispose throw nothing', (tester) async {
     final open = _tracker(id: 1, host: 'alpha.test');
     seedRequests([open]);
-    await pumpRequests(
-      tester,
-      size: _listSize,
-      connectionsReader: () async => [open],
-    );
+    await pumpRequests(tester, size: _listSize, openConnections: () => [open]);
     await tester.pump(const Duration(seconds: 1));
 
     var scaffolds = 0;
@@ -2595,7 +2563,7 @@ void main() {
     await pumpRequests(
       tester,
       size: _listSize,
-      connectionsReader: () async => const [],
+      openConnections: () => const [],
     );
 
     final navigator = Navigator.of(tester.element(find.byType(RequestsView)));

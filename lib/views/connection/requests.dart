@@ -24,7 +24,6 @@ class RequestsView extends ConsumerStatefulWidget {
   final ScrollController? scrollController;
   final RequestsSegment segment;
   final ConnectionStatus status;
-  final Future<List<TrackerInfo>> Function()? connectionsReader;
   final MitmQuery? httpQuery;
 
   const RequestsView({
@@ -32,7 +31,6 @@ class RequestsView extends ConsumerStatefulWidget {
     this.scrollController,
     this.segment = RequestsSegment.connections,
     this.status = ConnectionStatus.all,
-    @visibleForTesting this.connectionsReader,
     @visibleForTesting this.httpQuery,
   });
 
@@ -74,7 +72,6 @@ class _RequestsViewState extends ConsumerState<RequestsView>
     _connections = ConnectionsSegmentController(
       ref: ref,
       initialStatus: widget.status,
-      connectionsReader: widget.connectionsReader,
       isMounted: () => mounted,
       isShowing: () => isPageActive && _segment == RequestsSegment.connections,
       updateWhenRouteSettled: (update) =>
@@ -126,10 +123,10 @@ class _RequestsViewState extends ConsumerState<RequestsView>
 
   @override
   Future<void> poll(PollGuard isCurrent) async {
-    await Future.wait([
-      _connections.poll(),
-      if (_segment == RequestsSegment.http) _http.poll(),
-    ]);
+    _connections.poll();
+    if (_segment == RequestsSegment.http) {
+      await _http.poll();
+    }
   }
 
   void _setSegment(RequestsSegment segment) {

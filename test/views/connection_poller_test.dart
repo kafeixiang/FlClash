@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../helpers/fed_connection_book.dart';
 import '../helpers/test_profiles.dart';
 
 class _Book extends ConnectionBook {
@@ -22,10 +23,15 @@ class _Book extends ConnectionBook {
 }
 
 void main() {
-  testWidgets('a poller new to a log goes on from the speeds the log took '
-      'from the pollers before it', (tester) async {
+  testWidgets('a poll goes on from the speeds the log took from the polls '
+      'before it', (tester) async {
+    final book = FedConnectionBook();
     final container = ProviderContainer(
-      overrides: [profilesProvider.overrideWith(TestProfiles.new)],
+      overrides: [
+        profilesProvider.overrideWith(TestProfiles.new),
+        connectionBookProvider.overrideWithValue(book),
+        coreStatusProvider.overrideWithBuild((_, _) => CoreStatus.connected),
+      ],
     );
     addTearDown(container.dispose);
     container.listen(requestsProvider, (_, _) {});
@@ -64,16 +70,12 @@ void main() {
           generations: log.slotGenerations,
         ),
         requestedAt: at,
-        lineage: log.lineage,
       );
     }
     expect(container.read(requestsProvider).rankSpeedOf(1), 2000);
 
-    await ConnectionPoller().read(
-      ref,
-      reader: () async => [connection(4000)],
-      mounted: () => true,
-    );
+    book.feed = () => [connection(4000)];
+    pollConnections(ref);
 
     expect(container.read(requestsProvider).rankSpeedOf(1), 1000);
   });
@@ -112,11 +114,9 @@ void main() {
       rule: 'MATCH',
       rulePayload: '',
     );
-    final poller = ConnectionPoller();
-
     for (final host in ['kept.test', 'moved.test']) {
       book.trackers = [connection(host)];
-      await poller.read(ref, reader: null, mounted: () => true);
+      pollConnections(ref);
     }
 
     expect(container.read(requestsProvider)[1]?.metadata.host, 'kept.test');

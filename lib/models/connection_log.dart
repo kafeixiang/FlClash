@@ -272,52 +272,10 @@ class ConnectionLog {
       if (entry.info.isActive) entry.info.id,
   ], at);
 
-  /// [requestedAt] is when [open] was asked for: a connection opened after
-  /// it is missing from the snapshot however late the answer comes.
-  ConnectionLog sync(List<TrackerInfo> open, DateTime requestedAt) {
-    final entries = _entries;
-    final byId = entries.byId;
-    final placed = byId.length;
-    final trimmed = entries.trimmed;
-    final listed = <int>{};
-    var changed = false;
-    var late = false;
-    for (final trackerInfo in open) {
-      listed.add(trackerInfo.id);
-      final entry = byId[trackerInfo.id];
-      if (entry == null) {
-        if (trimmed.containsKey(trackerInfo.id)) {
-          continue;
-        }
-        late = _appendWasLate(trackerInfo) || late;
-        changed = true;
-      } else if (entry.info.isActive) {
-        changed = _takeSnapshot(entry, trackerInfo) || changed;
-      }
-    }
-    final settled = requestedAt.subtract(_openingGrace);
-    final gone = [
-      for (final entry in byId.values)
-        if (entry.info.isActive &&
-            !listed.contains(entry.info.id) &&
-            entry.info.start.isBefore(settled))
-          entry.info.id,
-    ];
-    for (final id in gone) {
-      changed = _close(id, requestedAt) || changed;
-    }
-    if (!changed) {
-      return this;
-    }
-    if (late) {
-      _placeLate(placed);
-    }
-    _trim();
-    return _next();
-  }
-
-  /// Like [sync], from what changed since the poll [poll] was taken after;
-  /// the slots it learns are written back into its samples for the next.
+  /// The open connections, from what changed since the poll [poll] was taken
+  /// after; the slots it learns are written back into its samples for the
+  /// next. [requestedAt] is when they were asked for: a connection opened
+  /// after it is missing from the poll.
   ConnectionLog poll(ConnectionPoll poll, DateTime requestedAt) {
     final entries = _entries;
     final byId = entries.byId;
@@ -408,8 +366,6 @@ class ConnectionLog {
   bool _takeSnapshot(_Entry entry, TrackerInfo snapshot) {
     final entries = _entries;
     final slot = entry.slot;
-    final ranked =
-        snapshot.uploadSpeed != null || snapshot.downloadSpeed != null;
     var moved = false;
     if (entries.upload[slot] != snapshot.upload ||
         entries.download[slot] != snapshot.download) {
@@ -417,15 +373,13 @@ class ConnectionLog {
       entries.download[slot] = snapshot.download;
       moved = true;
     }
-    if (ranked) {
-      final uploadSpeed = snapshot.uploadSpeed ?? _noSpeed;
-      final downloadSpeed = snapshot.downloadSpeed ?? _noSpeed;
-      if (entries.uploadSpeed[slot] != uploadSpeed ||
-          entries.downloadSpeed[slot] != downloadSpeed) {
-        entries.uploadSpeed[slot] = uploadSpeed;
-        entries.downloadSpeed[slot] = downloadSpeed;
-        moved = true;
-      }
+    final uploadSpeed = snapshot.uploadSpeed ?? _noSpeed;
+    final downloadSpeed = snapshot.downloadSpeed ?? _noSpeed;
+    if (entries.uploadSpeed[slot] != uploadSpeed ||
+        entries.downloadSpeed[slot] != downloadSpeed) {
+      entries.uploadSpeed[slot] = uploadSpeed;
+      entries.downloadSpeed[slot] = downloadSpeed;
+      moved = true;
     }
     final known = _infoOf(entry);
     final next = _keepingKnown(snapshot, known);
@@ -437,20 +391,12 @@ class ConnectionLog {
     return true;
   }
 
-  /// An unranked snapshot keeps the last speeds, and one without DNS queries,
-  /// as a dev Core's always is, keeps those its opening event named.
-  static TrackerInfo _keepingKnown(TrackerInfo next, TrackerInfo known) {
-    final ranked = next.uploadSpeed != null || next.downloadSpeed != null;
-    final keepsQueries = next.dnsQueries.isEmpty && known.dnsQueries.isNotEmpty;
-    if (ranked && !keepsQueries) {
-      return next;
-    }
-    return next.copyWith(
-      uploadSpeed: ranked ? next.uploadSpeed : known.uploadSpeed,
-      downloadSpeed: ranked ? next.downloadSpeed : known.downloadSpeed,
-      dnsQueries: keepsQueries ? known.dnsQueries : next.dnsQueries,
-    );
-  }
+  /// A poll without DNS queries, as a dev Core's always is, keeps those its
+  /// opening event named.
+  static TrackerInfo _keepingKnown(TrackerInfo next, TrackerInfo known) =>
+      next.dnsQueries.isEmpty && known.dnsQueries.isNotEmpty
+      ? next.copyWith(dnsQueries: known.dnsQueries)
+      : next;
 
   bool _close(int id, DateTime at, [ConnectionEnd? end]) {
     final entry = _entries.byId[id];

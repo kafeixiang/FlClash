@@ -1,5 +1,6 @@
 import 'dart:collection';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
@@ -7,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 final _t0 = DateTime.utc(2026, 11, 21, 8);
 
-TrackerInfo _connection(int id, {int second = 0, int? downloadSpeed}) {
+TrackerInfo _connection(int id, {int second = 0, int download = 0}) {
   return TrackerInfo(
     id: id,
     start: _t0.add(Duration(seconds: second)),
@@ -15,11 +16,18 @@ TrackerInfo _connection(int id, {int second = 0, int? downloadSpeed}) {
     chains: const ['Proxy'],
     rule: 'MATCH',
     rulePayload: '',
-    downloadSpeed: downloadSpeed,
+    download: download,
   );
 }
 
 List<int> _ids(ConnectionLog log) => [for (final c in log.list) c.id];
+
+/// Lists [open] in full, as a poll that knows none of the log's slots.
+ConnectionLog _listed(ConnectionLog log, List<TrackerInfo> open, DateTime at) =>
+    log.poll(
+      pollTrackerInfos(open, log.samples, at, generations: Int32List(0)),
+      at,
+    );
 
 /// Counts how often a lookup reads it.
 class _ReadQueries extends ListBase<int> {
@@ -48,7 +56,7 @@ void main() {
   test('a connection keeps its place when it closes', () {
     var log = ConnectionLog(10).open([
       _connection(1),
-      _connection(2, second: 1, downloadSpeed: 900),
+      _connection(2, second: 1).copyWith(downloadSpeed: 900),
       _connection(3, second: 2),
     ]);
     final closedAt = _t0.add(const Duration(minutes: 1));
@@ -79,31 +87,25 @@ void main() {
   test('a snapshot keeps the connections it repeats and takes those whose '
       'traffic or anything else moved', () {
     final requestedAt = _t0.add(const Duration(minutes: 1));
-    final log = ConnectionLog(10).sync([
-      _connection(1, downloadSpeed: 10),
-      _connection(2, downloadSpeed: 10),
-      _connection(3, downloadSpeed: 10),
+    final log = _listed(ConnectionLog(10), [
+      _connection(1, download: 10),
+      _connection(2, download: 10),
+      _connection(3, download: 10),
     ], requestedAt);
     final kept = log[1];
+    final moved = [
+      _connection(1, download: 10),
+      _connection(2, download: 20),
+      _connection(3, download: 10).copyWith(chains: const ['Tokyo']),
+    ];
 
-    final next = log.sync([
-      _connection(1, downloadSpeed: 10),
-      _connection(2, downloadSpeed: 20),
-      _connection(3, downloadSpeed: 10).copyWith(chains: const ['Tokyo']),
-    ], requestedAt);
+    final next = _listed(log, moved, requestedAt);
 
     expect(next.revision, log.revision + 1);
     expect(next[1], same(kept));
-    expect(next[2]!.downloadSpeed, 20);
+    expect(next[2]!.download, 20);
     expect(next[3]!.chains, ['Tokyo']);
-    expect(
-      next.sync([
-        _connection(1, downloadSpeed: 10),
-        _connection(2, downloadSpeed: 20),
-        _connection(3, downloadSpeed: 10).copyWith(chains: const ['Tokyo']),
-      ], requestedAt).revision,
-      next.revision,
-    );
+    expect(_listed(next, moved, requestedAt).revision, next.revision);
   });
 
   test('the history makes way for new closes, never the open connections', () {
@@ -196,14 +198,14 @@ void main() {
     ]);
     final at = _t0.add(const Duration(seconds: 60, milliseconds: 500));
 
-    log = log.sync([
+    log = _listed(log, [
       _connection(5, second: 5),
-      _connection(2, second: 20, downloadSpeed: 300),
+      _connection(2, second: 20, download: 300),
     ], at);
 
     expect(_ids(log), [5, 1, 2, 60]);
     expect(log[1]!.closedAt, at, reason: 'missing from the snapshot');
-    expect(log[2]!.downloadSpeed, 300);
+    expect(log[2]!.download, 300);
     expect(
       log[60]!.isActive,
       isTrue,
@@ -217,23 +219,25 @@ void main() {
       _connection(1).copyWith(dnsQueries: const [7]),
     ]);
 
-    log = log.sync([
-      _connection(1, downloadSpeed: 40),
+    log = _listed(log, [
+      _connection(1, download: 40),
     ], _t0.add(const Duration(seconds: 2)));
 
     expect(log[1]!.dnsQueries, [7]);
-    expect(log[1]!.downloadSpeed, 40);
+    expect(log[1]!.download, 40);
   });
 
   test('an opening event that comes after a snapshot still brings its DNS '
       'queries, and the log ends as it would the other way round', () {
     final listedAt = _t0.add(const Duration(seconds: 2));
     final opened = _connection(1).copyWith(dnsQueries: const [7]);
-    final snapshot = [_connection(1, downloadSpeed: 40).copyWith(download: 9)];
-    final eventFirst = ConnectionLog(
-      10,
-    ).open([opened]).sync(snapshot, listedAt);
-    final listed = ConnectionLog(10).sync(snapshot, listedAt);
+    final snapshot = [_connection(1, download: 9)];
+    final eventFirst = _listed(
+      ConnectionLog(10).open([opened]),
+      snapshot,
+      listedAt,
+    );
+    final listed = _listed(ConnectionLog(10), snapshot, listedAt);
 
     final snapshotFirst = listed.open([opened]);
 
@@ -289,7 +293,7 @@ void main() {
     var log = ConnectionLog(10).open([_connection(1)]);
     log = log.close([1], _t0);
 
-    log = log.sync([_connection(1, downloadSpeed: 5)], _t0);
+    log = _listed(log, [_connection(1, download: 5)], _t0);
 
     expect(log[1]!.isActive, isFalse);
   });
@@ -305,7 +309,7 @@ void main() {
 
   test('a first snapshot in another order is kept in the order they '
       'opened', () {
-    final log = ConnectionLog(10).sync([
+    final log = _listed(ConnectionLog(10), [
       _connection(2, second: 2),
       _connection(1),
       _connection(3, second: 3),
@@ -324,7 +328,7 @@ void main() {
     log = log.open([_connection(5, second: 5), _connection(4, second: 30)]);
     expect(_ids(log), [1, 5, 2, 3, 4]);
 
-    log = log.sync([
+    log = _listed(log, [
       for (final id in [1, 5, 2, 3, 4]) log[id]!,
       _connection(6, second: 15),
     ], _t0);
@@ -349,7 +353,7 @@ void main() {
     log = log.close([1], _t0).close([2], _t0);
     expect(_ids(log), [2]);
 
-    log = log.sync(snapshot, requestedAt);
+    log = _listed(log, snapshot, requestedAt);
 
     expect(_ids(log), [2, 3]);
     expect(log[2]!.isActive, isFalse);
@@ -394,8 +398,8 @@ void main() {
   test('polls taken change by change leave the log a full snapshot would', () {
     final random = Random(11);
     for (var round = 0; round < 200; round++) {
-      var synced = ConnectionLog(1 + random.nextInt(4));
-      var polled = ConnectionLog(synced.closedCapacity);
+      var full = ConnectionLog(1 + random.nextInt(4));
+      var polled = ConnectionLog(full.closedCapacity);
       final core = <int, TrackerInfo>{};
       var samples = TrackerSamples.empty;
       var older = TrackerSamples.empty;
@@ -403,7 +407,7 @@ void main() {
       var next = 0;
       for (var step = 0; step < 40; step++) {
         now = now.add(Duration(milliseconds: 300 + random.nextInt(600)));
-        (List<TrackerInfo>, ConnectionPoll) takePoll() {
+        (List<TrackerInfo>, TrackerSamples, ConnectionPoll) takePoll() {
           final listing = core.values.toList()..shuffle(random);
           final base = random.nextInt(5) == 0 ? older : samples;
           final poll = pollTrackerInfos(
@@ -412,7 +416,7 @@ void main() {
             now,
             generations: polled.slotGenerations,
           );
-          return (listing, poll);
+          return (listing, base, poll);
         }
 
         final inFlight = random.nextInt(4) == 0 ? takePoll() : null;
@@ -432,7 +436,7 @@ void main() {
               );
               core[opened.id] = opened;
               if (random.nextBool()) {
-                synced = synced.open([opened]);
+                full = full.open([opened]);
                 polled = polled.open([opened]);
               }
             }
@@ -443,16 +447,12 @@ void main() {
               core.remove(id);
             }
             if (listedAfterClosing || random.nextBool()) {
-              synced = synced.close([id], now);
+              full = full.close([id], now);
               polled = polled.close([id], now);
             }
           case 2 when ids.isNotEmpty:
             final id = ids[random.nextInt(ids.length)];
             core[id] = core[id]!.copyWith(chains: ['Proxy', 'hop $step']);
-          case 3 when ids.isNotEmpty:
-            final listing = core.values.toList()..shuffle(random);
-            synced = synced.sync(listing, now);
-            polled = polled.sync(listing, now);
           case _:
             for (final id in ids) {
               final info = core[id]!;
@@ -462,22 +462,15 @@ void main() {
               );
             }
         }
-        final (listing, poll) = inFlight ?? takePoll();
-        synced = synced.sync([
-          for (final (index, info) in listing.indexed)
-            info.copyWith(
-              uploadSpeed: poll.samples.uploadSpeedAt(index),
-              downloadSpeed: poll.samples.downloadSpeedAt(index),
-            ),
-        ], now);
+        final (listing, base, poll) = inFlight ?? takePoll();
+        full = full.poll(
+          pollTrackerInfos(listing, base, now, generations: Int32List(0)),
+          now,
+        );
         polled = polled.poll(poll, now);
         older = samples;
         samples = poll.samples;
-        expect(
-          _state(polled),
-          _state(synced),
-          reason: 'round $round step $step',
-        );
+        expect(_state(polled), _state(full), reason: 'round $round step $step');
       }
     }
   });

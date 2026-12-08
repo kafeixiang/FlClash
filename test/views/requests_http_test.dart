@@ -134,12 +134,7 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: TestApp(
-          child: RequestsView(
-            connectionsReader: () async => const [],
-            httpQuery: query,
-          ),
-        ),
+        child: TestApp(child: RequestsView(httpQuery: query)),
       ),
     );
     await tester.pump();
@@ -215,7 +210,6 @@ void main() {
         child: TestApp(
           child: RequestsView(
             segment: RequestsSegment.http,
-            connectionsReader: () async => const [],
             httpQuery: ({before, since, required limit}) async {
               asked.add(since);
               return page;
@@ -267,7 +261,6 @@ void main() {
           child: TestApp(
             child: RequestsView(
               segment: RequestsSegment.http,
-              connectionsReader: () async => const [],
               httpQuery: ({before, since, required limit}) async => page,
             ),
           ),
@@ -329,12 +322,8 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: TestApp(
-          child: RequestsView(
-            segment: RequestsSegment.http,
-            connectionsReader: () async => const [],
-            httpQuery: _query,
-          ),
+        child: const TestApp(
+          child: RequestsView(segment: RequestsSegment.http, httpQuery: _query),
         ),
       ),
     );
@@ -390,12 +379,8 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: TestApp(
-          child: RequestsView(
-            segment: RequestsSegment.http,
-            connectionsReader: () async => const [],
-            httpQuery: _query,
-          ),
+        child: const TestApp(
+          child: RequestsView(segment: RequestsSegment.http, httpQuery: _query),
         ),
       ),
     );
@@ -445,12 +430,8 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: TestApp(
-          child: RequestsView(
-            segment: RequestsSegment.http,
-            connectionsReader: () async => const [],
-            httpQuery: _query,
-          ),
+        child: const TestApp(
+          child: RequestsView(segment: RequestsSegment.http, httpQuery: _query),
         ),
       ),
     );
@@ -796,12 +777,8 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: TestApp(
-          child: RequestsView(
-            segment: RequestsSegment.http,
-            connectionsReader: () async => const [],
-            httpQuery: _query,
-          ),
+        child: const TestApp(
+          child: RequestsView(segment: RequestsSegment.http, httpQuery: _query),
         ),
       ),
     );

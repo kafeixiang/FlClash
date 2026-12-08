@@ -239,8 +239,10 @@ void main() {
     await teardown(tester);
   });
 
-  testWidgets('the table keeps the newest rows, sorts every connection and '
-      'counts them all', (tester) async {
+  Future<ProviderContainer> pumpLiveCard(
+    WidgetTester tester,
+    List<ConnectionInfo> open,
+  ) async {
     final connections = ProviderContainer(
       overrides: [
         profilesProvider.overrideWith(TestProfiles.new),
@@ -250,18 +252,7 @@ void main() {
     addTearDown(connections.dispose);
     connections
         .read(connectionBookProvider)
-        .apply(
-          ConnectionsReset(
-            ConnectionSnapshot([
-              for (var index = 0; index < 150; index++)
-                _connection(
-                  index,
-                  network: index < 130 ? 'tcp' : 'udp',
-                  download: index == 0 ? 1 << 30 : index,
-                ),
-            ]),
-          ),
-        );
+        .apply(ConnectionsReset(ConnectionSnapshot(open)));
     globalState.container = connections;
     const size = Size(1000, 700);
     connections.read(viewSizeProvider.notifier).value = size;
@@ -290,6 +281,19 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
+    return connections;
+  }
+
+  testWidgets('the table keeps the newest rows, sorts every connection and '
+      'counts them all', (tester) async {
+    final connections = await pumpLiveCard(tester, [
+      for (var index = 0; index < 150; index++)
+        _connection(
+          index,
+          network: index < 130 ? 'tcp' : 'udp',
+          download: index == 0 ? 1 << 30 : index,
+        ),
+    ]);
 
     expect(find.text('TCP 130'), findsOneWidget);
     expect(find.text('UDP 20'), findsOneWidget);
@@ -315,6 +319,31 @@ void main() {
       find.textContaining('host-0.test', findRichText: true),
       findsOneWidget,
     );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('a connection gone from the book leaves the table', (
+    tester,
+  ) async {
+    final connections = await pumpLiveCard(tester, [
+      _connection(1, network: 'tcp'),
+      _connection(2, network: 'udp'),
+    ]);
+    Finder row(int index) =>
+        find.textContaining('host-$index.test', findRichText: true);
+    expect(row(1), findsOneWidget);
+
+    connections
+        .read(connectionBookProvider)
+        .apply(const ConnectionsChanged(ConnectionDelta(closed: [1])));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+
+    expect(row(1), findsNothing);
+    expect(row(2), findsOneWidget);
+    expect(connections.read(requestsProvider)[1]!.isActive, isFalse);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 2));

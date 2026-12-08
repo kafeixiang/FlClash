@@ -425,24 +425,28 @@ void main() {
       );
       addTearDown(subscription.close);
       final later = DateTime.utc(2026, 1, 2);
+      void listOpen(List<TrackerInfo> open) {
+        final log = container.read(requestsProvider);
+        notifier.poll(
+          pollTrackerInfos(
+            open,
+            log.samples,
+            later,
+            generations: log.slotGenerations,
+          ),
+          requestedAt: later,
+        );
+      }
 
       notifier.close([1], at: later);
       expect(notifications, 1);
       notifier.close([1, 99], at: later);
       expect(notifications, 1);
 
-      notifier.sync(
-        [request(3, 2)],
-        requestedAt: later,
-        lineage: container.read(requestsProvider).lineage,
-      );
+      listOpen([request(3, 2)]);
       expect(notifications, 2);
       expect(container.read(requestsProvider)[2]!.closedAt, later);
-      notifier.sync(
-        [request(3, 2)],
-        requestedAt: later,
-        lineage: container.read(requestsProvider).lineage,
-      );
+      listOpen([request(3, 2)]);
       expect(notifications, 2);
 
       notifier.closeAll(at: later);

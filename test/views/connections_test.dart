@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/features.dart';
 import 'package:fl_clash/models/models.dart';
@@ -17,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../helpers/core_mocks.dart';
+import '../helpers/fed_connection_book.dart';
 import '../helpers/glyph_finders.dart';
 import '../helpers/test_app.dart';
 import '../helpers/test_profiles.dart';
@@ -55,22 +54,23 @@ void main() {
 
   late CoreMocks mocks;
   late ProviderContainer container;
-  late Future<List<TrackerInfo>> Function() readConnections;
+  late List<TrackerInfo> Function() readConnections;
   var reads = 0;
-
-  Future<List<TrackerInfo>> read() {
-    reads++;
-    return readConnections();
-  }
 
   setUp(() {
     mocks = coreMocks();
     reads = 0;
-    readConnections = () async => const [];
+    readConnections = () => const [];
+    final book = FedConnectionBook()
+      ..feed = () {
+        reads++;
+        return readConnections();
+      };
     container = ProviderContainer(
       overrides: [
         profilesProvider.overrideWith(TestProfiles.new),
         coreHandlerProvider.overrideWithValue(mocks.controller),
+        connectionBookProvider.overrideWithValue(book),
       ],
     );
     globalState.container = container;
@@ -91,7 +91,7 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: TestApp(child: RequestsView(connectionsReader: read)),
+        child: const TestApp(child: RequestsView()),
       ),
     );
     await tester.pump();
@@ -111,7 +111,7 @@ void main() {
   testWidgets('shows the empty state when core reports no connections', (
     tester,
   ) async {
-    readConnections = () async => const <TrackerInfo>[];
+    readConnections = () => const <TrackerInfo>[];
 
     await pumpConnections(tester);
 
@@ -124,14 +124,11 @@ void main() {
   testWidgets('lists a connection the Core reports that no event told of', (
     tester,
   ) async {
-    final pending = Completer<List<TrackerInfo>>();
-    readConnections = () => pending.future;
-
     await pumpConnections(tester);
     expect(find.textContaining('alpha.test'), findsNothing);
 
-    pending.complete([_tracker(id: 1, host: 'alpha.test')]);
-    await tester.pump();
+    readConnections = () => [_tracker(id: 1, host: 'alpha.test')];
+    await tester.pump(const Duration(seconds: 1));
     await pumpSettled(tester);
 
     expect(find.byType(NullStatus), findsNothing);
@@ -144,7 +141,7 @@ void main() {
   testWidgets('shows the connections it holds while its page is pushed in', (
     tester,
   ) async {
-    readConnections = () async => [_tracker(id: 1, host: 'alpha.test')];
+    readConnections = () => [_tracker(id: 1, host: 'alpha.test')];
     container.read(requestsProvider.notifier).addRequests([
       _tracker(id: 1, host: 'alpha.test'),
     ]);
@@ -159,11 +156,9 @@ void main() {
         child: TestApp(
           child: Builder(
             builder: (context) => TextButton(
-              onPressed: () => Navigator.of(context).push(
-                HostPageRoute<void>(
-                  builder: (_) => RequestsView(connectionsReader: read),
-                ),
-              ),
+              onPressed: () => Navigator.of(
+                context,
+              ).push(HostPageRoute<void>(builder: (_) => const RequestsView())),
               child: const Text('open'),
             ),
           ),
@@ -183,7 +178,7 @@ void main() {
   });
 
   testWidgets('renders one row per reported connection', (tester) async {
-    readConnections = () async => [
+    readConnections = () => [
       _tracker(id: 1, host: 'alpha.test'),
       _tracker(id: 2, host: 'beta.test'),
     ];
@@ -202,7 +197,7 @@ void main() {
   testWidgets('lists the newest connection first, whatever its traffic', (
     tester,
   ) async {
-    readConnections = () async => [
+    readConnections = () => [
       _tracker(id: 1, host: 'alpha.test', download: 900),
       _tracker(
         id: 2,
@@ -246,7 +241,7 @@ void main() {
       _tracker(id: 1, host: 'alpha.test', chains: const ['Tokyo', 'Proxy']),
       _tracker(id: 2, host: 'beta.test'),
     ];
-    readConnections = () async => connections;
+    readConnections = () => connections;
     when(
       () => mocks.api.closeConnections(ids: any(named: 'ids')),
     ).thenAnswer((_) async {});
@@ -278,7 +273,7 @@ void main() {
   });
 
   testWidgets('a row marks a decrypted connection', (tester) async {
-    readConnections = () async => [
+    readConnections = () => [
       _tracker(id: 1, host: 'alpha.test', mitm: true),
       _tracker(id: 2, host: 'beta.test'),
     ];
@@ -306,7 +301,7 @@ void main() {
   testWidgets('the menu closes every open connection once that is confirmed', (
     tester,
   ) async {
-    readConnections = () async => [_tracker(id: 1, host: 'alpha.test')];
+    readConnections = () => [_tracker(id: 1, host: 'alpha.test')];
     when(() => mocks.api.closeConnections()).thenAnswer((_) async {});
 
     await pumpConnections(tester, width: 600);
@@ -328,37 +323,17 @@ void main() {
     await teardownView(tester);
   });
 
-  testWidgets('keeps the empty state when core throws', (tester) async {
-    readConnections = () async => throw StateError('core down');
-
-    await pumpConnections(tester);
-
-    expect(find.byType(NullStatus), findsOneWidget);
-    expect(tester.takeException(), null);
-
-    await teardownView(tester);
-  });
-
-  testWidgets('a late snapshot closes only the connections opened before it '
-      'was asked for', (tester) async {
-    final pending = Completer<List<TrackerInfo>>();
-    readConnections = () => pending.future;
-    final requests = container.read(requestsProvider.notifier);
-    requests.addRequests([
+  testWidgets('a poll without them closes only the connections opened over '
+      'a second before it', (tester) async {
+    container.read(requestsProvider.notifier).addRequests([
       _tracker(
         id: 1,
         start: DateTime.now().subtract(const Duration(seconds: 5)),
       ),
+      _tracker(id: 2, start: DateTime.now()),
     ]);
 
     await pumpConnections(tester);
-    requests.addRequests([_tracker(id: 2, start: DateTime.now())]);
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 1100)),
-    );
-    pending.complete(const []);
-    await tester.pump();
-    await tester.pump();
 
     final log = container.read(requestsProvider);
     expect(log[1]!.isActive, isFalse);
@@ -368,7 +343,7 @@ void main() {
   });
 
   testWidgets('stops polling once the view is disposed', (tester) async {
-    readConnections = () async => const <TrackerInfo>[];
+    readConnections = () => const <TrackerInfo>[];
 
     await pumpConnections(tester);
     await teardownView(tester);
