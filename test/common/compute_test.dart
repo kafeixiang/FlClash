@@ -274,26 +274,8 @@ void main() {
         defaultTestUrl: 'http://test.com',
       );
       final names = result[0].all.map((p) => p.name).toList();
-      expect(names.indexOf('proxy-b'), lessThan(names.indexOf('proxy-a')));
-      expect(result[0].all, isA<LazyProxyList>());
-    });
-
-    test('lazy: false materializes an EqualUnmodifiableListView', () {
-      final result = computeSort(
-        groups: groups,
-        sortType: ProxiesSortType.delay,
-        delayMap: delayMap,
-        selectedMap: {},
-        defaultTestUrl: 'http://test.com',
-        lazy: false,
-      );
+      expect(names, ['proxy-b', 'proxy-a', 'proxy-c']);
       expect(result[0].all, isA<EqualUnmodifiableListView<Proxy>>());
-      expect(result[0].all, isNot(isA<LazyProxyList>()));
-      expect(result[0].all.map((p) => p.name).toList(), [
-        'proxy-b',
-        'proxy-a',
-        'proxy-c',
-      ]);
     });
 
     test('preserves group count in result', () {

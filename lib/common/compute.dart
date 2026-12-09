@@ -10,80 +10,52 @@ List<Group> computeSort({
   required DelayMap delayMap,
   required Map<String, String> selectedMap,
   required String defaultTestUrl,
-  bool lazy = true,
 }) {
-  final delayRanksByUrl = sortType == ProxiesSortType.delay
-      ? <String, Map<String, int>>{}
-      : null;
-  return [
-    for (final group in groups)
-      _sortGroup(
-        group: group,
-        groups: groups,
-        sortType: sortType,
-        delayMap: delayMap,
-        selectedMap: selectedMap,
-        defaultTestUrl: defaultTestUrl,
-        delayRanksByUrl: delayRanksByUrl,
-        lazy: lazy,
-      ),
-  ];
-}
-
-Group _sortGroup({
-  required Group group,
-  required List<Group> groups,
-  required ProxiesSortType sortType,
-  required DelayMap delayMap,
-  required Map<String, String> selectedMap,
-  required String defaultTestUrl,
-  required Map<String, Map<String, int>>? delayRanksByUrl,
-  required bool lazy,
-}) {
-  final proxies = group.all;
-  final newProxies = switch (sortType) {
-    ProxiesSortType.none => proxies,
-    ProxiesSortType.delay => _sortGroupByDelay(
-      group: group,
+  return switch (sortType) {
+    ProxiesSortType.none => [
+      for (final group in groups) group.copyWith(all: group.all),
+    ],
+    ProxiesSortType.name => [
+      for (final group in groups)
+        group.copyWith(all: fastSortProxiesByName(group.all)),
+    ],
+    ProxiesSortType.delay => _sortGroupsByDelay(
       groups: groups,
-      proxies: proxies,
       delayMap: delayMap,
       selectedMap: selectedMap,
       defaultTestUrl: defaultTestUrl,
-      delayRanksByUrl: delayRanksByUrl,
-      lazy: lazy,
     ),
-    ProxiesSortType.name => fastSortProxiesByName(proxies, lazy: lazy),
   };
-  return group.copyWith(all: newProxies);
 }
 
-List<Proxy> _sortGroupByDelay({
-  required Group group,
+List<Group> _sortGroupsByDelay({
   required List<Group> groups,
-  required List<Proxy> proxies,
   required DelayMap delayMap,
   required Map<String, String> selectedMap,
   required String defaultTestUrl,
-  required Map<String, Map<String, int>>? delayRanksByUrl,
-  required bool lazy,
 }) {
-  final testUrl = group.testUrl.takeFirstValid([defaultTestUrl]);
-  final precomputed = delayRanksByUrl?[testUrl] ??= groupDelayRanks(
-    groups: groups,
-    testUrl: testUrl,
-    selectedMap: selectedMap,
-    delayMap: delayMap,
-  );
-  return fastSortProxiesByDelay(
-    groups: groups,
-    proxies: proxies,
-    delayMap: delayMap,
-    selectedMap: selectedMap,
-    testUrl: testUrl,
-    precomputedGroupRanks: precomputed,
-    lazy: lazy,
-  );
+  final ranksByUrl = <String, Map<String, int>>{};
+  final result = <Group>[];
+  for (final group in groups) {
+    final testUrl = group.testUrl.takeFirstValid([defaultTestUrl]);
+    final groupRanks = ranksByUrl[testUrl] ??= groupDelayRanks(
+      groups: groups,
+      testUrl: testUrl,
+      selectedMap: selectedMap,
+      delayMap: delayMap,
+    );
+    result.add(
+      group.copyWith(
+        all: fastSortProxiesByDelay(
+          proxies: group.all,
+          delayMap: delayMap,
+          testUrl: testUrl,
+          groupRanks: groupRanks,
+        ),
+      ),
+    );
+  }
+  return result;
 }
 
 /// Built-in adapters whose delay probe always fails, so a timeout says nothing.

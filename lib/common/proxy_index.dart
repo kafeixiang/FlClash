@@ -1,4 +1,3 @@
-import 'dart:collection';
 import 'dart:typed_data';
 
 import 'package:collection/collection.dart' show mergeSort;
@@ -7,77 +6,8 @@ import 'package:fl_clash/models/models.dart';
 import 'package:freezed_annotation/freezed_annotation.dart'
     show EqualUnmodifiableListView;
 
-final class _LazyProxyBacking extends ListBase<Proxy> {
-  _LazyProxyBacking(this.source, this.order);
-
-  final List<Proxy> source;
-  final Int32List order;
-
-  @override
-  int get length => order.length;
-
-  @override
-  set length(int value) {
-    throw UnsupportedError('Cannot resize a lazy proxy list');
-  }
-
-  @override
-  Proxy operator [](int index) => source[order[index]];
-
-  @override
-  void operator []=(int index, Proxy value) {
-    throw UnsupportedError('Cannot modify a lazy proxy list');
-  }
-}
-
-/// Extends [EqualUnmodifiableListView] so Freezed's [Group.all] returns it
-/// directly without re-wrapping or breaking identity equality.
-final class LazyProxyList extends EqualUnmodifiableListView<Proxy> {
-  LazyProxyList._(this._backing) : super(_backing);
-
-  factory LazyProxyList.sorted(List<Proxy> source, Int32List order) {
-    if (source is LazyProxyList) {
-      final base = source._order;
-      final flat = Int32List(order.length);
-      for (var i = 0; i < order.length; i++) {
-        flat[i] = base[order[i]];
-      }
-      return LazyProxyList._(_LazyProxyBacking(source._source, flat));
-    }
-    return LazyProxyList._(_LazyProxyBacking(source, order));
-  }
-
-  final _LazyProxyBacking _backing;
-  Int32List? _inverseOrder;
-
-  List<Proxy> get _source => _backing.source;
-
-  Int32List get _order => _backing.order;
-
-  int indexOfName(String name) {
-    final sourceIndex = _proxyIndexMap(_source)[name];
-    if (sourceIndex == null) {
-      return -1;
-    }
-    var inverse = _inverseOrder;
-    if (inverse == null) {
-      final order = _order;
-      inverse = Int32List(_source.length)..fillRange(0, _source.length, -1);
-      for (var i = 0; i < order.length; i++) {
-        inverse[order[i]] = i;
-      }
-      _inverseOrder = inverse;
-    }
-    return sourceIndex < inverse.length ? inverse[sourceIndex] : -1;
-  }
-
-  bool containsName(String name) {
-    if (_order.length == _source.length) {
-      return _proxyIndexMap(_source).containsKey(name);
-    }
-    return indexOfName(name) >= 0;
-  }
-}
+const _indexBits = 24;
+const _indexMask = (1 << _indexBits) - 1;
 
 final _proxyIndexes = Expando<Map<String, int>>();
 final _groupFallbackIndexes = Expando<Map<String, int>>();
@@ -95,9 +25,6 @@ Map<String, int> _proxyIndexMap(List<Proxy> proxies) {
 }
 
 int proxyIndexOf(List<Proxy> proxies, String name) {
-  if (proxies is LazyProxyList) {
-    return proxies.indexOfName(name);
-  }
   return _proxyIndexMap(proxies)[name] ?? -1;
 }
 
@@ -105,9 +32,6 @@ bool isGroupMember(Group group, String proxyName) {
   final proxies = group.all;
   if (proxies.isEmpty) {
     return false;
-  }
-  if (proxies is LazyProxyList) {
-    return proxies.containsName(proxyName);
   }
   if (identical(proxies, group.all)) {
     return _proxyIndexMap(proxies).containsKey(proxyName);
@@ -128,7 +52,7 @@ int _delaySortRank(int delay, {required bool isGroup}) {
     priority = 3;
   }
   final clamped = delay.clamp(-0x80000000, 0x7fffffff);
-  return (priority << 40) | ((clamped + 0x80000000) << 1) | (isGroup ? 0 : 1);
+  return (priority << 33) | ((clamped + 0x80000000) << 1) | (isGroup ? 0 : 1);
 }
 
 Map<String, int> groupDelayRanks({
@@ -152,28 +76,17 @@ Map<String, int> groupDelayRanks({
 }
 
 List<Proxy> fastSortProxiesByDelay({
-  required List<Group> groups,
   required List<Proxy> proxies,
   required DelayMap delayMap,
-  required Map<String, String> selectedMap,
   required String testUrl,
-  Map<String, int>? precomputedGroupRanks,
-  bool lazy = true,
+  required Map<String, int> groupRanks,
 }) {
   final n = proxies.length;
   if (n <= 1) {
     return proxies;
   }
   final currentDelayMap = delayMap[testUrl];
-  final groupRanks =
-      precomputedGroupRanks ??
-      groupDelayRanks(
-        groups: groups,
-        testUrl: testUrl,
-        selectedMap: selectedMap,
-        delayMap: delayMap,
-      );
-  final ranks = Int64List(n);
+  final keys = Int64List(n);
   var sorted = true;
   var prevRank = 0;
   for (var i = 0; i < n; i++) {
@@ -181,7 +94,7 @@ List<Proxy> fastSortProxiesByDelay({
     final rank =
         groupRanks[name] ??
         _delaySortRank(currentDelayMap?[name] ?? 0, isGroup: name.isNotEmpty);
-    ranks[i] = rank;
+    keys[i] = (rank << _indexBits) | i;
     if (i > 0 && rank < prevRank) {
       sorted = false;
     }
@@ -190,20 +103,17 @@ List<Proxy> fastSortProxiesByDelay({
   if (sorted) {
     return proxies;
   }
-  final order = Int32List(n);
-  for (var i = 0; i < n; i++) {
-    order[i] = i;
-  }
-  order.sort((a, b) => ranks[a].compareTo(ranks[b]));
-  if (lazy) {
-    return LazyProxyList.sorted(proxies, order);
-  }
+  keys.sort();
   return EqualUnmodifiableListView<Proxy>(
-    List<Proxy>.generate(n, (i) => proxies[order[i]], growable: false),
+    List<Proxy>.generate(
+      n,
+      (i) => proxies[keys[i] & _indexMask],
+      growable: false,
+    ),
   );
 }
 
-List<Proxy> fastSortProxiesByName(List<Proxy> proxies, {bool lazy = true}) {
+List<Proxy> fastSortProxiesByName(List<Proxy> proxies) {
   final n = proxies.length;
   if (n <= 1) {
     return proxies;
@@ -218,24 +128,9 @@ List<Proxy> fastSortProxiesByName(List<Proxy> proxies, {bool lazy = true}) {
   if (sorted) {
     return proxies;
   }
-  if (!lazy) {
-    final copy = List<Proxy>.of(proxies, growable: false)
-      ..sort((a, b) => a.name.compareTo(b.name));
-    return EqualUnmodifiableListView<Proxy>(copy);
-  }
-  final order = Int32List(n);
-  for (var i = 0; i < n; i++) {
-    order[i] = i;
-  }
-  mergeSort<int>(
-    order,
-    compare: (a, b) => proxies[a].name.compareTo(proxies[b].name),
-  );
-  return LazyProxyList.sorted(proxies, order);
-}
-
-final class _SearchHistory {
-  final List<({String normalized, List<Group> groups})> stack = [];
+  final copy = List<Proxy>.of(proxies, growable: false);
+  mergeSort<Proxy>(copy, compare: (a, b) => a.name.compareTo(b.name));
+  return EqualUnmodifiableListView<Proxy>(copy);
 }
 
 /// Caches proxy search results weakly per source group list so extending or
@@ -243,15 +138,14 @@ final class _SearchHistory {
 final class ProxySearchCache {
   static const _maxDepth = 16;
 
-  final _bySource = Expando<_SearchHistory>();
+  final _bySource = Expando<List<({String normalized, List<Group> groups})>>();
 
   List<Group> filter(List<Group> sourceGroups, SearchQuery query) {
     if (query.isEmpty) {
       return sourceGroups;
     }
     final normalized = query.terms.join(' ');
-    final history = _bySource[sourceGroups] ??= _SearchHistory();
-    final stack = history.stack;
+    final stack = _bySource[sourceGroups] ??= [];
     List<Group> baseGroups = sourceGroups;
     while (stack.isNotEmpty) {
       final top = stack.last;
@@ -282,32 +176,20 @@ List<Group> _filterGroups(List<Group> groups, SearchQuery query) {
   for (final group in groups) {
     final proxies = group.all;
     final matched = <Proxy>[];
-    if (terms.length == 1) {
-      final term = terms[0];
-      final isAsciiTerm = ascii[0];
-      for (var i = 0; i < proxies.length; i++) {
-        final proxy = proxies[i];
-        if (_containsTerm(proxy.name, term, isAsciiTerm) ||
-            _containsTerm(proxy.type, term, isAsciiTerm)) {
-          matched.add(proxy);
+    for (var i = 0; i < proxies.length; i++) {
+      final proxy = proxies[i];
+      var ok = true;
+      for (var t = 0; t < terms.length; t++) {
+        final term = terms[t];
+        final isAsciiTerm = ascii[t];
+        if (!_containsTerm(proxy.name, term, isAsciiTerm) &&
+            !_containsTerm(proxy.type, term, isAsciiTerm)) {
+          ok = false;
+          break;
         }
       }
-    } else {
-      for (var i = 0; i < proxies.length; i++) {
-        final proxy = proxies[i];
-        var ok = true;
-        for (var t = 0; t < terms.length; t++) {
-          final term = terms[t];
-          final isAsciiTerm = ascii[t];
-          if (!_containsTerm(proxy.name, term, isAsciiTerm) &&
-              !_containsTerm(proxy.type, term, isAsciiTerm)) {
-            ok = false;
-            break;
-          }
-        }
-        if (ok) {
-          matched.add(proxy);
-        }
+      if (ok) {
+        matched.add(proxy);
       }
     }
     if (matched.isNotEmpty) {
@@ -338,12 +220,6 @@ bool _containsTerm(String text, String needle, bool asciiNeedle) {
     return true;
   }
   if (tLen < nLen) {
-    // Non-ASCII characters (e.g. U+0130) can expand under toLowerCase().
-    for (var i = 0; i < tLen; i++) {
-      if (text.codeUnitAt(i) >= 0x80) {
-        return text.toLowerCase().contains(needle);
-      }
-    }
     return false;
   }
   final first = needle.codeUnitAt(0);

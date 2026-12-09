@@ -1,11 +1,10 @@
-import 'dart:typed_data';
-
-import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/views/proxies/common.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:freezed_annotation/freezed_annotation.dart'
+    show EqualUnmodifiableListView;
 
 Group _group(String name) => Group(type: GroupType.Selector, name: name);
 
@@ -31,23 +30,22 @@ void main() {
   });
 
   test('proxyIndexFinder and selectedRowOffset track reordered proxies', () {
-    const source = [
-      Proxy(name: 'n0', type: 'ss'),
-      Proxy(name: 'n1', type: 'ss'),
-      Proxy(name: 'n2', type: 'ss'),
+    final reordered = EqualUnmodifiableListView<Proxy>(const [
       Proxy(name: 'n3', type: 'ss'),
-    ];
-    final lazy = LazyProxyList.sorted(source, Int32List.fromList([3, 1, 0, 2]));
+      Proxy(name: 'n1', type: 'ss'),
+      Proxy(name: 'n0', type: 'ss'),
+      Proxy(name: 'n2', type: 'ss'),
+    ]);
 
-    final lazyFinder = proxyIndexFinder(lazy);
-    expect(lazyFinder(const ValueKey<String>('n3')), 0);
-    expect(lazyFinder(const ValueKey<String>('n2')), 3);
-    expect(lazyFinder(const ValueKey<String>('missing')), isNull);
-    expect(lazyFinder(const ValueKey<int>(1)), isNull);
+    final finder = proxyIndexFinder(reordered);
+    expect(finder(const ValueKey<String>('n3')), 0);
+    expect(finder(const ValueKey<String>('n2')), 3);
+    expect(finder(const ValueKey<String>('missing')), isNull);
+    expect(finder(const ValueKey<int>(1)), isNull);
 
     expect(
       selectedRowOffset(
-        proxies: lazy,
+        proxies: reordered,
         selectedProxyName: 'n2',
         columns: 2,
         rowExtent: 80,
@@ -56,7 +54,7 @@ void main() {
     );
     expect(
       selectedRowOffset(
-        proxies: source,
+        proxies: reordered,
         selectedProxyName: null,
         columns: 2,
         rowExtent: 80,

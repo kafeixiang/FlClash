@@ -55,7 +55,6 @@ Future<List<Group>> buildGroups(ComputeGroupsState state) async {
     delayMap: state.delayMap,
     selectedMap: state.selectedMap,
     defaultTestUrl: state.defaultTestUrl,
-    lazy: false,
   );
 }
 

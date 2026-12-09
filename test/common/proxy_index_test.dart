@@ -1,6 +1,3 @@
-import 'dart:collection';
-import 'dart:typed_data';
-
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
@@ -8,79 +5,7 @@ import 'package:freezed_annotation/freezed_annotation.dart'
     show EqualUnmodifiableListView;
 import 'package:test/test.dart';
 
-final class _CountingProxyList extends ListBase<Proxy> {
-  _CountingProxyList(this._items);
-
-  final List<Proxy> _items;
-  int reads = 0;
-
-  @override
-  int get length => _items.length;
-
-  @override
-  set length(int value) {
-    throw UnsupportedError('fixed');
-  }
-
-  @override
-  Proxy operator [](int index) {
-    reads++;
-    return _items[index];
-  }
-
-  @override
-  void operator []=(int index, Proxy value) {
-    throw UnsupportedError('fixed');
-  }
-}
-
 void main() {
-  group('LazyProxyList', () {
-    test(
-      'attaches to Group.all without re-wrapping or eager materialization',
-      () {
-        final counting = _CountingProxyList(const [
-          Proxy(name: 'c', type: 'ss'),
-          Proxy(name: 'a', type: 'ss'),
-          Proxy(name: 'b', type: 'ss'),
-        ]);
-        final lazy = LazyProxyList.sorted(
-          counting,
-          Int32List.fromList([1, 2, 0]),
-        );
-        final g1 = Group(name: 'G', type: GroupType.Selector, all: lazy);
-        final g2 = g1.copyWith(now: '');
-
-        expect(g1.all, isA<LazyProxyList>());
-        expect(identical(g1.all, lazy), isTrue);
-        expect(g1.all.length, 3);
-        expect(g1 == g2.copyWith(now: g1.now), isTrue);
-        expect(counting.reads, 0);
-
-        expect(g1.all[0].name, 'a');
-        expect(counting.reads, 1);
-      },
-    );
-
-    test('flattens nested resorts and resolves indexOfName accurately', () {
-      const source = [
-        Proxy(name: 'p0', type: 'ss'),
-        Proxy(name: 'p1', type: 'ss'),
-        Proxy(name: 'p2', type: 'ss'),
-      ];
-      final first = LazyProxyList.sorted(source, Int32List.fromList([2, 0, 1]));
-      final second = LazyProxyList.sorted(first, Int32List.fromList([1, 2, 0]));
-
-      expect(second.map((p) => p.name).toList(), ['p0', 'p1', 'p2']);
-      expect(second.indexOfName('p0'), 0);
-      expect(second.indexOfName('p1'), 1);
-      expect(second.indexOfName('p2'), 2);
-      expect(second.indexOfName('missing'), -1);
-      expect(second.containsName('p1'), isTrue);
-      expect(second.containsName('missing'), isFalse);
-    });
-  });
-
   group('fastSortProxiesByDelay', () {
     test(
       'matches DelayState.compareTo across all delay and group boundaries',
@@ -150,34 +75,57 @@ void main() {
                 referenceStates[a.name]!.compareTo(referenceStates[b.name]!),
           );
 
-        final lazyActual = fastSortProxiesByDelay(
-          groups: groups,
+        final actual = fastSortProxiesByDelay(
           proxies: proxies,
           delayMap: delayMap,
-          selectedMap: const {},
           testUrl: testUrl,
-          lazy: true,
-        );
-        final eagerActual = fastSortProxiesByDelay(
-          groups: groups,
-          proxies: proxies,
-          delayMap: delayMap,
-          selectedMap: const {},
-          testUrl: testUrl,
-          lazy: false,
+          groupRanks: groupDelayRanks(
+            groups: groups,
+            testUrl: testUrl,
+            selectedMap: const {},
+            delayMap: delayMap,
+          ),
         );
 
-        expect(lazyActual, isA<LazyProxyList>());
-        expect(eagerActual, isA<EqualUnmodifiableListView<Proxy>>());
-        expect(eagerActual, isNot(isA<LazyProxyList>()));
+        expect(actual, isA<EqualUnmodifiableListView<Proxy>>());
         expect(
-          lazyActual.map((p) => p.name).toList(),
+          actual.map((p) => p.name).toList(),
           expected.map((p) => p.name).toList(),
         );
-        expect(
-          eagerActual.map((p) => p.name).toList(),
-          expected.map((p) => p.name).toList(),
+      },
+    );
+
+    test(
+      'preserves relative order among tied delays past quicksort cutoff',
+      () {
+        const testUrl = 'https://default.test';
+        final delays = <String, int?>{};
+        final proxies = <Proxy>[];
+        for (var i = 0; i < 120; i++) {
+          final bucket = i % 4;
+          final name = 'p-${i.toString().padLeft(3, '0')}';
+          proxies.add(Proxy(name: name, type: 'ss'));
+          delays[name] = switch (bucket) {
+            0 => -2,
+            1 => -1,
+            2 => 0,
+            _ => 50,
+          };
+        }
+        final delayMap = <String, Map<String, int?>>{testUrl: delays};
+        final sorted = fastSortProxiesByDelay(
+          proxies: proxies,
+          delayMap: delayMap,
+          testUrl: testUrl,
+          groupRanks: const {},
         );
+
+        final expected = [
+          for (final bucket in const [3, 2, 1, 0])
+            for (var i = bucket; i < 120; i += 4)
+              'p-${i.toString().padLeft(3, '0')}',
+        ];
+        expect(sorted.map((p) => p.name).toList(), expected);
       },
     );
 
@@ -188,32 +136,34 @@ void main() {
         Proxy(name: 'b', type: 'ss'),
       ]);
       final result = fastSortProxiesByDelay(
-        groups: const [],
         proxies: proxies,
         delayMap: const {
           testUrl: {'a': 10, 'b': 50},
         },
-        selectedMap: const {},
         testUrl: testUrl,
+        groupRanks: const {},
       );
       expect(identical(result, proxies), isTrue);
     });
   });
 
   group('fastSortProxiesByName', () {
-    test('sorts lazily or eagerly and skips already-sorted input', () {
-      const unsorted = [
-        Proxy(name: 'b', type: 'ss'),
-        Proxy(name: 'a', type: 'ss'),
-      ];
-      final lazy = fastSortProxiesByName(unsorted, lazy: true);
-      final eager = fastSortProxiesByName(unsorted, lazy: false);
-      expect(lazy, isA<LazyProxyList>());
-      expect(eager, isNot(isA<LazyProxyList>()));
-      expect(lazy.map((p) => p.name).toList(), ['a', 'b']);
-      expect(eager.map((p) => p.name).toList(), ['a', 'b']);
-      expect(identical(fastSortProxiesByName(eager), eager), isTrue);
-    });
+    test(
+      'sorts stably past quicksort cutoff and skips already-sorted input',
+      () {
+        final unsorted = [
+          for (var i = 0; i < 80; i++)
+            Proxy(name: i.isEven ? 'b' : 'a', type: 't$i'),
+        ];
+        final sorted = fastSortProxiesByName(unsorted);
+        expect(sorted, isA<EqualUnmodifiableListView<Proxy>>());
+        expect(sorted.map((p) => p.type).toList(), [
+          for (var i = 1; i < 80; i += 2) 't$i',
+          for (var i = 0; i < 80; i += 2) 't$i',
+        ]);
+        expect(identical(fastSortProxiesByName(sorted), sorted), isTrue);
+      },
+    );
   });
 
   group('ProxySearchCache', () {
