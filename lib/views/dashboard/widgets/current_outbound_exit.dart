@@ -15,7 +15,6 @@ import 'package:prism_ui/shapes/shapes.dart';
 
 import 'card.dart';
 
-const _ipMask = '*****';
 const _ipChipGap = 4.0;
 
 double outboundExitHeight(
@@ -142,7 +141,7 @@ class _IpText extends ConsumerWidget {
     final hideIp = ref.watch(
       appSettingProvider.select((state) => state.hideIp),
     );
-    return DashboardFitText(hideIp ? _ipMask : ip, style: style);
+    return DashboardFitText(hideIp ? IpQualityText.mask : ip, style: style);
   }
 }
 
