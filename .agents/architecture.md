@@ -1077,7 +1077,8 @@ over it, as iOS's does, and lets go 0.2 s after the change, as LiquidGlassKit's 
 
 Two controls switch a page between a few views, and each has one place.
 
-- `SegmentedControl` (`prism_ui/lib/segmented_control.dart`) is iOS 27's UISegmentedControl and the default: a pill
+- `SegmentedControl` (`prism_ui/lib/segmented_control.dart`) is iOS 27's UISegmentedControl and the default, 44 tall
+  with 15 pt labels (iOS is 32 and 13; Segmented control in `.agents/ios-measurements.md`): a pill
   of equal segments with a sliding thumb that can be dragged. It switches the view of a page or sheet that is
   otherwise a plain list: the traffic statistics' day, week and month, the requests page's connections, HTTP and
   DNS, the status filter of the logs page on desktop, the tabs of a record's detail, and a settings choice of two or three, such as
