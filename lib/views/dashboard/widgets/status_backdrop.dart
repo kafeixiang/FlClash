@@ -5,7 +5,7 @@ import 'package:fl_clash/views/dashboard/style.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/shapes/shapes.dart'
-    show MaterialShapes, RoundedPolygonToPathExtension;
+    show MaterialShapes, Morph, MorphToPathExtension;
 
 import 'card.dart';
 import 'current_outbound_toggle.dart';
@@ -75,36 +75,9 @@ const _glowCurve = Cubic(0.2, 0.9, 0.3, 1);
 
 const _degree = math.pi / 180;
 
-/// One shape of the glow. [extent] and [shift], toward the card's content, are
-/// in card heights, so the outer shape runs just past the card's edges.
-typedef _GlowLayer = ({
-  Path outline,
-  double extent,
-  double shift,
-  double turn,
-  double alpha,
-});
+final _glowMorph = Morph(MaterialShapes.circle, MaterialShapes.cookie6Sided);
 
-final _glowLayers = <_GlowLayer>[
-  (
-    outline: MaterialShapes.cookie6Sided.toPath(),
-    extent: 1.17,
-    shift: -0.064,
-    turn: -28 * _degree,
-    alpha: 0.11,
-  ),
-  (
-    outline: MaterialShapes.cookie9Sided.toPath(),
-    extent: 0.87,
-    shift: -0.016,
-    turn: 20 * _degree,
-    alpha: 0.17,
-  ),
-];
-
-/// The bloom style's light around the start button: two cookie shapes, the outer
-/// one fainter. They rest small and pale, open and deepen once as the tunnel
-/// starts, and then hold still.
+/// The bloom style's light: a disc that turns into a six-lobed cookie on start.
 class GlowBackdrop extends StatefulWidget {
   const GlowBackdrop({
     super.key,
@@ -176,9 +149,15 @@ class _GlowPainter extends CustomPainter {
     required this.textDirection,
   }) : super(repaint: time);
 
-  static const _restSize = 0.8;
-  static const _restTurn = -22 * _degree;
-  static const _restStrength = 0.68;
+  static const _restInset = 6.0;
+  static const _openExtent = 1.4;
+  static const _openShift = -0.064;
+  static const _restTurn = -88 * _degree;
+  static const _openTurn = -28 * _degree;
+  static const _restCenter = 0.1;
+  static const _restEdge = 0.02;
+  static const _openCenter = 0.16;
+  static const _openEdge = 0.03;
 
   final Animation<double> time;
   final Color color;
@@ -195,6 +174,19 @@ class _GlowPainter extends CustomPainter {
     );
     final open = _glowCurve.transform(time.value);
     final rtl = textDirection == TextDirection.rtl;
+    final rest = math.min(2 * (centerFromEnd - _restInset), size.height);
+    final paint = Paint()
+      ..shader = RadialGradient(
+        radius: 0.5,
+        colors: [
+          color.withValues(
+            alpha: strength * lerpDouble(_restCenter, _openCenter, tint)!,
+          ),
+          color.withValues(
+            alpha: strength * lerpDouble(_restEdge, _openEdge, tint)!,
+          ),
+        ],
+      ).createShader(const Rect.fromLTWH(0, 0, 1, 1));
     canvas
       ..save()
       ..translate(
@@ -202,23 +194,12 @@ class _GlowPainter extends CustomPainter {
         size.height / 2,
       )
       ..scale(rtl ? -1 : 1, 1)
-      ..rotate(lerpDouble(_restTurn, 0, open)!)
-      ..scale(size.height * lerpDouble(_restSize, 1, open)!);
-    final depth = strength * lerpDouble(_restStrength, 1, tint)!;
-    for (final layer in _glowLayers) {
-      canvas
-        ..save()
-        ..translate(layer.shift, 0)
-        ..rotate(layer.turn)
-        ..scale(layer.extent)
-        ..translate(-0.5, -0.5)
-        ..drawPath(
-          layer.outline,
-          Paint()..color = color.withValues(alpha: layer.alpha * depth),
-        )
-        ..restore();
-    }
-    canvas.restore();
+      ..translate(_openShift * size.height * open, 0)
+      ..rotate(lerpDouble(_restTurn, _openTurn, open)!)
+      ..scale(lerpDouble(rest, _openExtent * size.height, open)!)
+      ..translate(-0.5, -0.5)
+      ..drawPath(_glowMorph.toPath(progress: open), paint)
+      ..restore();
   }
 
   @override
