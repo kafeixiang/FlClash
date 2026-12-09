@@ -1,4 +1,3 @@
-import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/views/config/tailscale.dart';
@@ -9,20 +8,10 @@ import 'package:prism_ui/prism_ui.dart';
 
 import '../helpers/test_app.dart';
 
-const _self = MeshPeer(
-  id: 'self',
-  name: 'mi-11',
-  dnsName: 'mi-11-1.tail1234.ts.net',
-  addrs: ['100.64.0.1'],
-);
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  Future<ProviderContainer> pumpView(
-    WidgetTester tester, {
-    MeshStatus? status,
-  }) async {
+  Future<ProviderContainer> pumpView(WidgetTester tester) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -31,7 +20,6 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         tailnetDefaultHostnameProvider.overrideWith((_) async => 'mi-11'),
-        tailnetStatusProvider.overrideWith((_) => Stream.value(status)),
       ],
     );
     addTearDown(container.dispose);
@@ -92,23 +80,5 @@ void main() {
     expect(find.text('••••••••'), findsOneWidget);
     expect(find.textContaining('Default:'), findsNothing);
     expect(find.text(authKey), findsNothing);
-  });
-
-  testWidgets('a joined device shows the name the tailnet gave it, but not '
-      'as the default of a name the user set', (tester) async {
-    final container = await pumpView(
-      tester,
-      status: const MeshStatus(state: MeshState.running, own: _self),
-    );
-    expect(find.text('Default: mi-11-1'), findsOneWidget);
-
-    container
-        .read(tailscaleSettingProvider.notifier)
-        .update((state) => state.copyWith(hostname: 'laptop'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Device name'));
-    await tester.pumpAndSettle();
-
-    expect(hintOfDialog(tester), 'Default: mi-11');
   });
 }

@@ -180,15 +180,7 @@ class TailscaleView extends ConsumerWidget {
     );
     final signedIn =
         phase == TailnetPhase.connected || phase == TailnetPhase.needsApproval;
-    final hostname = ref.watch(
-      tailscaleSettingProvider.select((state) => state.hostname),
-    );
-    final computedName = ref.watch(tailnetDefaultHostnameProvider).value ?? '';
-    // While a name is set, the tailnet knows the device by that one.
-    final joinedName = hostname.isEmpty
-        ? status?.own?.dnsName.split('.').first ?? ''
-        : '';
-    final defaultName = joinedName.isEmpty ? computedName : joinedName;
+    final defaultName = ref.watch(tailnetDefaultHostnameProvider).value ?? '';
     return Scaffold(
       title: appLocalizations.tailscale,
       body: ListView(
