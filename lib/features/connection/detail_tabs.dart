@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 
@@ -55,7 +53,6 @@ class _DetailTabsState extends State<DetailTabs> {
     final index = _index.clamp(0, tabs.length - 1);
     final margin = context.listInsets.margin;
     final compact = ViewScope.isMobileOf(context);
-    final lensReach = math.min(margin, segmentedControlOverhangX);
     final control = SegmentedControl<int>(
       stretches: compact,
       segments: [
@@ -88,7 +85,7 @@ class _DetailTabsState extends State<DetailTabs> {
                   ),
                 Padding(
                   padding: EdgeInsets.symmetric(
-                    horizontal: compact ? margin : margin - lensReach,
+                    horizontal: compact ? margin : 0,
                   ),
                   child: compact
                       ? control
@@ -97,7 +94,7 @@ class _DetailTabsState extends State<DetailTabs> {
                           child: SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
                             padding: EdgeInsets.symmetric(
-                              horizontal: lensReach,
+                              horizontal: margin,
                               vertical: segmentedControlOverhangY,
                             ),
                             child: control,
