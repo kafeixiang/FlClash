@@ -28,6 +28,13 @@ Group _group(String name, List<Proxy> all) =>
 
 const _proxy = Proxy(name: 'HK-01', type: 'ss');
 
+class _ThrowingGroupsDto extends ProxyGroupsDto {
+  const _ThrowingGroupsDto();
+
+  @override
+  List<GroupInfo> get groups => throw const FormatException('bad groups dto');
+}
+
 Profile _selectedProfile(String proxyName) => Profile(
   id: 1,
   autoUpdateDuration: Duration.zero,
@@ -337,6 +344,50 @@ void main() {
         'Stale',
       ]);
     });
+
+    test(
+      'an apply error does not hang updateGroups and recovers on the next reset',
+      () async {
+        final container = buildContainer();
+        final action = actionOf(container);
+        told(container, listingOf('Initial', ['a']));
+        await action.updateGroups();
+        expect(namesIn(container), ['Initial']);
+
+        told(container, const _ThrowingGroupsDto());
+        await action.updateGroups().timeout(const Duration(seconds: 2));
+        expect(namesIn(container), ['Initial']);
+
+        container
+            .read(proxyWorkerProvider)
+            .apply(
+              const ProxiesChanged(
+                ProxyDelta(
+                  order: ['Partial'],
+                  groups: [
+                    GroupInfo(
+                      name: 'Partial',
+                      type: 'Selector',
+                      now: 'p',
+                      all: ['p'],
+                      testUrl: '',
+                      hidden: false,
+                      icon: '',
+                      emptyFallback: '',
+                    ),
+                  ],
+                  nodes: [NodeInfo(name: 'p', type: 'ss')],
+                ),
+              ),
+            );
+        await action.updateGroups().timeout(const Duration(seconds: 2));
+        expect(namesIn(container), ['Initial']);
+
+        told(container, listingOf('Recovered', ['r']));
+        await action.updateGroups().timeout(const Duration(seconds: 2));
+        expect(namesIn(container), ['Recovered']);
+      },
+    );
   });
 
   group('changeProxy', () {

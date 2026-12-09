@@ -17,7 +17,7 @@ class ProxyWorker {
   ReceivePort? _receivePort;
   SendPort? _sendPort;
   var _starting = false;
-  var _hasUpdates = false;
+  var _needsReset = false;
   var _closed = false;
   var _nextId = 0;
 
@@ -29,7 +29,12 @@ class ProxyWorker {
     if (_closed) {
       return;
     }
-    _hasUpdates = true;
+    if (_needsReset) {
+      if (update is! ProxiesReset) {
+        return;
+      }
+      _needsReset = false;
+    }
     _enqueue(update);
   }
 
@@ -39,7 +44,7 @@ class ProxyWorker {
     required Map<String, String> selectedMap,
     required String defaultTestUrl,
   }) {
-    if (_closed || !_hasUpdates) {
+    if (_closed || _needsReset) {
       return Future.value(null);
     }
     final id = ++_nextId;
@@ -95,25 +100,37 @@ class ProxyWorker {
       final isolate = await Isolate.spawn(
         _workerMain,
         receivePort.sendPort,
+        onError: receivePort.sendPort,
+        onExit: receivePort.sendPort,
         debugName: 'ProxyWorker',
       );
-      if (_closed) {
+      if (_closed || _receivePort != receivePort) {
         isolate.kill(priority: Isolate.immediate);
         return;
       }
       _isolate = isolate;
     } catch (error, stackTrace) {
-      _starting = false;
-      receivePort.close();
-      if (_receivePort == receivePort) {
-        _receivePort = null;
+      if (_closed || _receivePort != receivePort) {
+        return;
       }
-      _queued.clear();
-      final pending = List<Completer<List<Group>?>>.of(_pending.values);
-      _pending.clear();
-      for (final completer in pending) {
-        completer.completeError(error, stackTrace);
-      }
+      _failWorker(error, stackTrace);
+    }
+  }
+
+  void _failWorker(Object error, StackTrace stackTrace) {
+    _starting = false;
+    _needsReset = true;
+    _queued.clear();
+    _published.clear();
+    _sendPort = null;
+    _receivePort?.close();
+    _receivePort = null;
+    _isolate?.kill(priority: Isolate.immediate);
+    _isolate = null;
+    final pending = List<Completer<List<Group>?>>.of(_pending.values);
+    _pending.clear();
+    for (final completer in pending) {
+      completer.completeError(error, stackTrace);
     }
   }
 
@@ -139,9 +156,29 @@ class ProxyWorker {
     if (message is _BuildError) {
       final completer = _pending.remove(message.id);
       completer?.completeError(message.error, message.stackTrace);
+      return;
+    }
+    if (message is _WorkerError) {
+      _failWorker(message.error, message.stackTrace);
+      return;
+    }
+    if (message is List && message.length == 2) {
+      final stack = message[1];
+      _failWorker(
+        StateError('${message[0]}'),
+        stack is String ? StackTrace.fromString(stack) : StackTrace.current,
+      );
+      return;
+    }
+    if (message == null) {
+      _failWorker(
+        StateError('ProxyWorker isolate exited unexpectedly'),
+        StackTrace.current,
+      );
     }
   }
 
+  // _published mirrors the worker's _sent 1:1 over the FIFO SendPort.
   List<Group>? _applyResponse(_BuildResponse response) {
     final order = response.order;
     if (order == null) {
@@ -207,6 +244,8 @@ typedef _BuildResponse = ({
 
 typedef _BuildError = ({int id, Object error, StackTrace stackTrace});
 
+typedef _WorkerError = ({Object error, StackTrace stackTrace});
+
 void _workerMain(SendPort replyPort) {
   final commands = ReceivePort();
   replyPort.send(commands.sendPort);
@@ -217,7 +256,15 @@ void _workerMain(SendPort replyPort) {
       return;
     }
     if (message is ProxyUpdate) {
-      state.apply(message);
+      try {
+        state.apply(message);
+      } catch (error, stackTrace) {
+        try {
+          replyPort.send((error: error, stackTrace: stackTrace));
+        } finally {
+          commands.close();
+        }
+      }
       return;
     }
     if (message is _BuildRequest) {
@@ -239,7 +286,6 @@ final class _ProxyWorkerState {
   final Set<String> _dirtyMeta = {};
   final Map<String, Group> _sent = {};
   ProxiesSortType? _lastSortType;
-  var _allDirty = true;
 
   void apply(ProxyUpdate update) {
     switch (update) {
@@ -251,12 +297,7 @@ final class _ProxyWorkerState {
         _dirtyMembers.clear();
         _dirtyMeta.clear();
         _sent.clear();
-        _allDirty = true;
       case ProxiesChanged(:final delta):
-        if (_allDirty) {
-          _book.apply(update);
-          return;
-        }
         _applyDelta(update, delta);
     }
   }
@@ -328,6 +369,8 @@ final class _ProxyWorkerState {
     final order = _book.order;
     if (order.isEmpty) {
       _sent.clear();
+      _dirtyMembers.clear();
+      _dirtyMeta.clear();
       _lastSortType = null;
       return (
         id: request.id,
@@ -383,6 +426,8 @@ final class _ProxyWorkerState {
       ..clear()
       ..addAll(nextSent);
     _lastSortType = request.sortType;
+    _dirtyMembers.clear();
+    _dirtyMeta.clear();
 
     return (
       id: request.id,
@@ -426,9 +471,7 @@ final class _ProxyWorkerState {
         _dropUnsorted(name);
         continue;
       }
-      if (_allDirty ||
-          !_unsorted.containsKey(name) ||
-          _dirtyMembers.contains(name)) {
+      if (!_unsorted.containsKey(name) || _dirtyMembers.contains(name)) {
         final built = groupOf(info, memberOf);
         if (built == null) {
           _dropUnsorted(name);
@@ -466,9 +509,6 @@ final class _ProxyWorkerState {
       _builtInfos.removeWhere((name, _) => !activeNames.contains(name));
       _memberSets.removeWhere((name, _) => !activeNames.contains(name));
     }
-    _allDirty = false;
-    _dirtyMembers.clear();
-    _dirtyMeta.clear();
   }
 
   Map<String, Group> _sortGroups(

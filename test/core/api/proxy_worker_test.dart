@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
@@ -26,6 +28,33 @@ GroupInfo _group(
 
 NodeInfo _node(String name, {String type = 'ss', String? provider}) =>
     NodeInfo(name: name, type: type, provider: provider);
+
+class _ThrowingGroupsDto extends ProxyGroupsDto {
+  const _ThrowingGroupsDto();
+
+  @override
+  List<GroupInfo> get groups => throw const FormatException('bad groups dto');
+}
+
+class _ThrowingDelayMap extends MapBase<String, Map<String, int?>> {
+  const _ThrowingDelayMap();
+
+  @override
+  Map<String, int?>? operator [](Object? key) =>
+      throw StateError('delay map lookup failed');
+
+  @override
+  void operator []=(String key, Map<String, int?> value) {}
+
+  @override
+  void clear() {}
+
+  @override
+  Iterable<String> get keys => const [];
+
+  @override
+  Map<String, int?>? remove(Object? key) => null;
+}
 
 Future<List<Group>?> _build(
   ProxyWorker worker, {
@@ -409,6 +438,103 @@ void main() {
       );
       expect(await _build(worker), isNull);
       worker.close();
+    },
+  );
+
+  test(
+    'apply error settles in-flight build, ignores deltas, and recovers on reset',
+    () async {
+      worker.apply(
+        ProxiesReset(
+          ProxyGroupsDto(
+            order: const ['Initial'],
+            groups: [
+              _group('Initial', all: const ['a']),
+            ],
+            nodes: [_node('a')],
+          ),
+        ),
+      );
+      expect((await _build(worker))!.map((g) => g.name), ['Initial']);
+
+      worker.apply(const ProxiesReset(_ThrowingGroupsDto()));
+      final inFlight = _build(worker);
+      await expectLater(
+        inFlight.timeout(const Duration(seconds: 2)),
+        throwsA(isA<FormatException>()),
+      );
+
+      worker.apply(
+        ProxiesChanged(
+          ProxyDelta(
+            order: const ['Partial'],
+            groups: [
+              _group('Partial', all: const ['p']),
+            ],
+            nodes: [_node('p')],
+          ),
+        ),
+      );
+      expect(await _build(worker), isNull);
+
+      worker.apply(
+        ProxiesReset(
+          ProxyGroupsDto(
+            order: const ['Recovered'],
+            groups: [
+              _group('Recovered', all: const ['r']),
+            ],
+            nodes: [_node('r')],
+          ),
+        ),
+      );
+      final recovered = await _build(worker);
+      expect(recovered!.map((g) => g.name), ['Recovered']);
+      expect(recovered.single.all.map((p) => p.name), ['r']);
+    },
+  );
+
+  test(
+    'build error after reconcile preserves dirty state for the next build',
+    () async {
+      worker.apply(
+        ProxiesReset(
+          ProxyGroupsDto(
+            order: const ['Members', 'Meta'],
+            groups: [
+              _group('Members', now: 'a', all: const ['a']),
+              _group('Meta', now: 'm0', all: const ['m0', 'm1']),
+            ],
+            nodes: [_node('a'), _node('b'), _node('m0'), _node('m1')],
+          ),
+        ),
+      );
+      final initial = await _build(worker, sortType: ProxiesSortType.name);
+      expect(initial!.getGroup('Members')!.all.map((p) => p.name), ['a']);
+      expect(initial.getGroup('Meta')!.now, 'm0');
+
+      worker.apply(
+        ProxiesChanged(
+          ProxyDelta(
+            groups: [
+              _group('Members', now: 'a', all: const ['b', 'a']),
+              _group('Meta', now: 'm1', all: const ['m0', 'm1']),
+            ],
+          ),
+        ),
+      );
+      await expectLater(
+        _build(
+          worker,
+          sortType: ProxiesSortType.delay,
+          delayMap: const _ThrowingDelayMap(),
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      final next = await _build(worker, sortType: ProxiesSortType.name);
+      expect(next!.getGroup('Members')!.all.map((p) => p.name), ['a', 'b']);
+      expect(next.getGroup('Meta')!.now, 'm1');
     },
   );
 }
