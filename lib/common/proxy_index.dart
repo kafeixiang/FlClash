@@ -10,7 +10,6 @@ const _indexBits = 24;
 const _indexMask = (1 << _indexBits) - 1;
 
 final _proxyIndexes = Expando<Map<String, int>>();
-final _groupFallbackIndexes = Expando<Map<String, int>>();
 
 Map<String, int> _buildProxyIndexMap(List<Proxy> proxies) {
   final map = <String, int>{};
@@ -28,18 +27,10 @@ int proxyIndexOf(List<Proxy> proxies, String name) {
   return _proxyIndexMap(proxies)[name] ?? -1;
 }
 
-bool isGroupMember(Group group, String proxyName) {
-  final proxies = group.all;
-  if (proxies.isEmpty) {
-    return false;
-  }
-  if (identical(proxies, group.all)) {
-    return _proxyIndexMap(proxies).containsKey(proxyName);
-  }
-  final index = _groupFallbackIndexes[group] ??= _buildProxyIndexMap(proxies);
-  return index.containsKey(proxyName);
-}
+bool isGroupMember(Group group, String proxyName) =>
+    proxyIndexOf(group.all, proxyName) >= 0;
 
+// 35-bit rank (priority:2 | biased int32 delay:32 | non-group:1), shifted << 24 for index.
 int _delaySortRank(int delay, {required bool isGroup}) {
   final int priority;
   if (delay > 0) {
@@ -85,12 +76,14 @@ List<Proxy> fastSortProxiesByDelay({
   if (n <= 1) {
     return proxies;
   }
+  assert(n <= _indexMask + 1);
   final currentDelayMap = delayMap[testUrl];
   final keys = Int64List(n);
   var sorted = true;
   var prevRank = 0;
   for (var i = 0; i < n; i++) {
     final name = proxies[i].name;
+    // Mirrors getRealSelectedProxyState: non-empty leaf names set group=true.
     final rank =
         groupRanks[name] ??
         _delaySortRank(currentDelayMap?[name] ?? 0, isGroup: name.isNotEmpty);

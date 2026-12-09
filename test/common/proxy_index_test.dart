@@ -8,7 +8,7 @@ import 'package:test/test.dart';
 void main() {
   group('fastSortProxiesByDelay', () {
     test(
-      'matches DelayState.compareTo across all delay and group boundaries',
+      'orders positive, untested, timed-out, failed, empty-name, and nested groups',
       () {
         const testUrl = 'https://default.test';
         const nestedUrl = 'https://nested.test';
@@ -59,22 +59,6 @@ void main() {
           nestedUrl: {'leaf-fast': 15},
         };
 
-        final referenceStates = {
-          for (final proxy in proxies)
-            proxy.name: computeProxyDelayState(
-              proxyName: proxy.name,
-              testUrl: testUrl,
-              groups: groups,
-              selectedMap: const {},
-              delayMap: delayMap,
-            ),
-        };
-        final expected = List.of(proxies)
-          ..sort(
-            (a, b) =>
-                referenceStates[a.name]!.compareTo(referenceStates[b.name]!),
-          );
-
         final actual = fastSortProxiesByDelay(
           proxies: proxies,
           delayMap: delayMap,
@@ -88,10 +72,20 @@ void main() {
         );
 
         expect(actual, isA<EqualUnmodifiableListView<Proxy>>());
-        expect(
-          actual.map((p) => p.name).toList(),
-          expected.map((p) => p.name).toList(),
-        );
+        expect(actual.map((p) => p.name).toList(), const [
+          'nested-fast',
+          'fast',
+          'mid-a',
+          'mid-b',
+          'slow',
+          'untested-a',
+          'nested-untested',
+          '',
+          'timeout-a',
+          'timeout-b',
+          'err-5',
+          'err-2',
+        ]);
       },
     );
 

@@ -1091,27 +1091,6 @@ abstract class DelayState with _$DelayState {
       _DelayState;
 }
 
-extension DelayStateExt on DelayState {
-  int get priority {
-    if (delay > 0) return 0;
-    if (delay == 0) return 1;
-    if (delay == delayTimedOutValue) return 2;
-    return 3;
-  }
-
-  int compareTo(DelayState other) {
-    if (priority != other.priority) {
-      return priority.compareTo(other.priority);
-    }
-    if (delay != other.delay) {
-      return delay.compareTo(other.delay);
-    }
-    if (group && !other.group) return -1;
-    if (!group && other.group) return 1;
-    return 0;
-  }
-}
-
 @freezed
 abstract class UpdatingMessage with _$UpdatingMessage {
   const factory UpdatingMessage({

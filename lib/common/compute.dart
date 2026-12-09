@@ -84,33 +84,32 @@ List<Group> computeHideTimeout({
   for (var g = 0; g < groups.length; g++) {
     final group = groups[g];
     final delays = delayMap[group.testUrl.takeFirstValid([defaultTestUrl])];
-    if (delays == null || !_hasNonPositiveDelay(delays)) {
+    if (delays == null || delays.isEmpty) {
       updated?.add(group);
       continue;
     }
-    groupNames ??= {for (final item in allGroups) item.name};
-    final groupWithNow = allGroups.getGroup(group.name) ?? group;
-    final selectedName = groupWithNow.getCurrentSelectedName(
-      selectedMap[group.name] ?? '',
-    );
     final proxies = group.all;
+    String? selectedName;
     List<Proxy>? visible;
     for (var i = 0; i < proxies.length; i++) {
       final proxy = proxies[i];
       final delay = delays[proxy.name];
+      if (delay == null || delay > 0) {
+        visible?.add(proxy);
+        continue;
+      }
+      groupNames ??= {for (final item in allGroups) item.name};
+      selectedName ??= (allGroups.getGroup(group.name) ?? group)
+          .getCurrentSelectedName(selectedMap[group.name] ?? '');
       // A group's delay is its pick's, and hiding it would take away the only
       // way to choose the group where the mode does not show it on its own.
-      final hidden =
-          delay != null &&
-          delay <= 0 &&
-          proxy.name != selectedName &&
-          !groupNames.contains(proxy.name) &&
-          !_unprobeableProxyTypes.contains(proxy.type);
-      if (hidden) {
-        visible ??= proxies.sublist(0, i);
-      } else if (visible != null) {
-        visible.add(proxy);
+      if (proxy.name == selectedName ||
+          groupNames.contains(proxy.name) ||
+          _unprobeableProxyTypes.contains(proxy.type)) {
+        visible?.add(proxy);
+        continue;
       }
+      visible ??= proxies.sublist(0, i);
     }
     if (visible == null || visible.isEmpty) {
       updated?.add(group);
@@ -120,15 +119,6 @@ List<Group> computeHideTimeout({
     updated.add(group.copyWith(all: EqualUnmodifiableListView<Proxy>(visible)));
   }
   return updated == null ? groups : EqualUnmodifiableListView<Group>(updated);
-}
-
-bool _hasNonPositiveDelay(Map<String, int?> delays) {
-  for (final value in delays.values) {
-    if (value != null && value <= 0) {
-      return true;
-    }
-  }
-  return false;
 }
 
 SelectedProxyState getRealSelectedProxyState(
