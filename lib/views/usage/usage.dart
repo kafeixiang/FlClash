@@ -146,7 +146,7 @@ class _UsageViewState extends ConsumerState<UsageView>
         (selected == null
             ? usageRangeTitle(context, range)
             : usageBarName(context, range, selected));
-    final periods = ConnectedButtonBar<UsagePeriod>(
+    final periods = SegmentedControl<UsagePeriod>(
       segments: [
         (UsagePeriod.day, l.usageDay),
         (UsagePeriod.week, l.usageWeek),

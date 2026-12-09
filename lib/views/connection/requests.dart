@@ -492,7 +492,7 @@ class _RequestsHeader extends StatelessWidget {
             padding: EdgeInsets.symmetric(
               horizontal: context.listInsets.margin,
             ),
-            child: ConnectedButtonBar<RequestsSegment>(
+            child: SegmentedControl<RequestsSegment>(
               segments: [
                 (
                   RequestsSegment.connections,

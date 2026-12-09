@@ -104,9 +104,10 @@ Color marks the one item that differs, never the structure around it.
   every group type, and a pin badge (`SelectionBadge.preferred`) marks the preferred proxy (mihomo's `fixed`): filled
   like the check while the group uses it, tonal while the group has fallen back to another proxy, which carries the
   check.
-- **Chosen segment** in a connected button group, a mode switch, or a run of compact choice chips
+- **Chosen segment** in a connected button group (the home page's) or a run of compact choice chips
   (`Card.fillsSelection`): solid `primary` with `onPrimary`, as the dashboard outbound mode does. Only one
-  segment per group.
+  segment per group. A `SegmentedControl` is not one: its chosen segment is a neutral thumb in the label color, as
+  iOS draws it (Tab Switchers in `.agents/architecture.md`).
 - **Error** on a row or card: `errorContainer` with `onErrorContainer`, no border.
 - **Status** values (delay, availability, success, warning): the color goes on text, a glyph, or a small chip, never
   on a whole card. `success` and `warning` come from fixed green and orange palettes that ignore the seed, like
@@ -236,7 +237,7 @@ the geometry of a Material 3 list tile without its ink, so nothing in a list nee
   The selected destination keeps its neutral fill and primary bar, which already marks it with color.
 - The mobile dock and the docked navigation bar are floats; their indicator is a neutral platter one level above
   them, and the selected destination's content takes primary, as iOS's tab bar marks its selection.
-- With Liquid Glass on (Theme settings), the dock, the buttons of a page's bar, a docked search, popup
+- With Liquid Glass on (Theme settings), the dock, the buttons of a page's bar, a docked search, a segmented control, popup
   menus, and alerts are glass from `prism_ui/lib/liquid_glass.dart` instead of a fill, and the dock's platter takes the
   secondary hue and chroma at tone 90, or at tone 4 in dark, which sinks it below the bar as iOS 27 does.
 - The proxies page's group tabs are compact choice chips, the current group in the chosen segment's solid `primary`.

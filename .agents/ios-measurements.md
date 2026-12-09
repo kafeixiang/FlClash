@@ -152,6 +152,39 @@ tuning.
   (0, 8), times 3 in dark. A resting tab bar on a white page has almost no shadow (1-3/255); FlClash's `dockShadows` is
   5-7%. That is a difference in the resting state and is kept.
 
+## Segmented control (UISegmentedControl)
+
+Measured on the iOS 27 simulator (24A5380i, iPhone 17 Pro, 402 pt) with a probe app that built `UISegmentedControl`s
+of three segments, dumped their view and layer trees and sampled the presentation layer of the selection each frame
+after `selectedSegmentIndex` changed. The lifted state was set through the lens view's own `setLifted:animated:`; a real
+finger was not synthesized, so the stretch and squash of a dragged lens, how far it magnifies what it covers and the
+point at which a drag chooses a segment were not measured.
+
+- Height 32, ends fully round (corner 16, continuous). The segments share the width equally; the selection is
+  inset 2 on every side, so 28 tall with corner 14. Fitted to its labels, a control of Day, Week and Month is 3 × 58
+  wide and one of Connections, HTTP and DNS 3 × 97: the widest label, 38.7 and 76.3 wide, plus about 20.
+- Labels are 13 pt, SF `.SFUI-RegularG3`; the chosen one `.SFUI-MediumG3`. Both are the primary label color, black in
+  light and white in dark: the selection is told by weight and by the lens, not by color.
+- The track over a white page reads 238, 238, 239 and over a black page 28, 28, 31: systemFill's rgb(118, 118, 128) at
+  12% in light and 24% in dark. The resting selection reads 255 in light and 90, 90, 95 in dark, with no shadow.
+- The selection is a `_UILiquidLensView`. At rest its background is a plain fill, the same white; lifted, it is a clear
+  glass lens (`ClearGlassView`: a displacement map under a gaussian blur, a glass foreground and background pane) with
+  a shadow of 0.06 black, blur 3 and offset (0, 7), and no change of size. The resting fill fades out as
+  1 − (1 + ωt)e^(−ωt) with ω about 21.8 s⁻¹ (a critically damped spring, stiffness about 475, damping about 43.6), after
+  about 15 ms, gone by 0.33 s.
+- Moving to another segment slides the lens with a spring that fits the sampled positions to 0.28 pt rms: stiffness
+  240.25, damping 26.35, mass 1 (ω 15.5 s⁻¹, damping ratio 0.85). It overshoots by 0.72 pt of a 116 pt travel
+  (0.6%) at about 0.4 s and is within 0.5 pt of rest at about 0.57 s. The label weight changes with it.
+- FlClash implementation: `SegmentedControl` (`prism_ui/lib/segmented_control.dart`) takes these sizes, colors
+  and both springs. The thumb is dragged by a horizontal recognizer that only a press on the thumb starts, from the
+  press and not after the touch slop, and a release chooses the nearest segment with the finger's velocity carried
+  into the slide. On glass the track is the dock's `pill` pane, and a held thumb fades its fill out into the
+  `lens` pane of the dock, with the shadow measured here.
+- Deliberate deviations: (1) the track and the resting thumb are the measured grays whatever the seed, as systemFill
+  ignores it; (2) on glass the track is a glass pane, where iOS 27's is a plain fill; (3) a pressed unselected segment
+  shows the app's ink, not iOS's, which shows nothing; (4) the lifted lens neither magnifies nor stretches; (5) the
+  shadow was measured in light mode only and is used as it is in dark.
+
 ## Tab bar layout
 
 - Measured on iPhone viewports 390, 402 and 440 pt wide with a UITabBarController, and on a standalone
@@ -443,8 +476,7 @@ footnote 15.51), so baselines are compared, not boxes.
   the head's well is 40 on a phone and 48 on desktop, with the line under its name at the list's subtitle size
   (`DetailHeader`); the head stands 16 above the tabs on a phone and 20 on desktop, and the tabs 20 above the first
   section (`_clearance` in `lib/features/connection/detail_tabs.dart`); a `FigureCard` figure is headline 17. The tabs
-  and the status segments over the request lists are `TonalButtonSize.section`, 36 tall with 15 labels padded 14 on
-  each side.
+  are `SegmentedControl`s, 32 tall with 13 labels (Segmented control above).
 - Deliberate deviation: desktop uses the same sizes, at the iPad rule (20/20), and no longer tightens rows with
   `VisualDensity.compact`.
 - Deliberate deviation: a leading icon stays a 24 dp line glyph with no plate. iOS's 29 pt settings icon is a filled

@@ -1073,6 +1073,31 @@ over it, as iOS's does, and lets go 0.2 s after the change, as LiquidGlassKit's 
   8%, as the dock marks its destination. A hover neither lights the glass nor flows a pane into its neighbors; only a
   press does, so `ElasticPress.liftOf` reads the press alone.
 
+## Tab Switchers
+
+Two controls switch a page between a few views, and each has one place.
+
+- `SegmentedControl` (`prism_ui/lib/segmented_control.dart`) is iOS 27's UISegmentedControl and the default: a pill
+  of equal segments with a sliding thumb that can be dragged. It switches the view of a page or sheet that is
+  otherwise a plain list: the traffic statistics' day, week and month, the requests page's connections, HTTP and
+  DNS, the log level filter on desktop, the tabs of a record's detail, and a settings choice of two or three, such as
+  the palette's three pickers. It is one component for all of them: `stretches` shares the width a phone gives it,
+  and unset it is as wide as its longest label takes. It takes no size, color or icon, so every page's switcher
+  looks alike. Its measured values and the springs are in Segmented control in `.agents/ios-measurements.md`.
+- `ConnectedButton` and `ConnectedButtonGroup` are M3 Expressive's connected buttons: the ends round off the group,
+  the inner corners stay tight, the chosen one turns into a pill in solid `primary` and each swells under a press.
+  They are for the pages that carry the app's character: the home page's dashboard cards (outbound mode, the live
+  connections feed), where the switch is the card's content and may carry a glyph or a count. Do not use them to
+  switch the view of an ordinary page, and do not add a third look.
+- The proxies page's group tabs are neither: a strip of chips that scrolls and offers a menu of every group once
+  they overflow is navigation among dozens of groups, not a switch between a few views, so it stays a run of choice
+  chips (Chosen segment in `.agents/surfaces.md`).
+
+With Liquid Glass on, the control's track is the dock's `pill` pane and a held thumb lifts into the dock's `lens`;
+off, they are the measured fills. Moving the thumb rebuilds the thumb and repaints its own boundary only, and a
+frame of a drag with glass on takes one snapshot for the track and the lens; `segmented_control_test.dart` in
+`prism_ui` pins both counts.
+
 ## Popup Motion
 
 `AnchoredPopupRoute` follows WWDC25's account of iOS 26 menus: one that grows out of a control keeps the two continuous,
