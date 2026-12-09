@@ -6,6 +6,7 @@ import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/views/dashboard/dashboard.dart';
 import 'package:fl_clash/views/navigation.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,15 +38,40 @@ void main() {
   });
 
   testWidgets(
-    'buildAppRoot seeds viewSize from the platform view for frame-1 HomePage',
+    'buildAppRoot seeds viewSize on mobile and leaves desktop to ThemeManager',
     (tester) async {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       navigationPort = navigation;
       addTearDown(() => navigationPort = null);
 
       tester.view.physicalSize = const Size(2400, 1600);
       tester.view.devicePixelRatio = 2;
+
+      for (final desktop in const [
+        TargetPlatform.windows,
+        TargetPlatform.macOS,
+        TargetPlatform.linux,
+      ]) {
+        debugDefaultTargetPlatformOverride = desktop;
+        final desktopContainer = ProviderContainer();
+        addTearDown(desktopContainer.dispose);
+        buildAppRoot(desktopContainer);
+        expect(
+          desktopContainer.read(viewSizeProvider),
+          Size.zero,
+          reason: desktop.name,
+        );
+      }
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final iosContainer = ProviderContainer();
+      addTearDown(iosContainer.dispose);
+      buildAppRoot(iosContainer);
+      expect(iosContainer.read(viewSizeProvider), const Size(1200, 800));
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
       final container = ProviderContainer(
         overrides: [
           coreHandlerProvider.overrideWithValue(coreMocks().controller),

@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/pages/error.dart';
 import 'package:fl_clash/providers/app.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rust_api/rust_api.dart';
@@ -56,11 +58,16 @@ void main() {
 
 @visibleForTesting
 Widget buildAppRoot(ProviderContainer container) {
-  final dispatcher = WidgetsBinding.instance.platformDispatcher;
-  final view = dispatcher.implicitView ?? dispatcher.views.firstOrNull;
-  if (view != null && view.devicePixelRatio > 0 && !view.physicalSize.isEmpty) {
-    container.read(viewSizeProvider.notifier).value =
-        view.physicalSize / view.devicePixelRatio;
+  if (defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS) {
+    final dispatcher = WidgetsBinding.instance.platformDispatcher;
+    final view = dispatcher.implicitView ?? dispatcher.views.firstOrNull;
+    if (view != null &&
+        view.devicePixelRatio > 0 &&
+        !view.physicalSize.isEmpty) {
+      container.read(viewSizeProvider.notifier).value =
+          view.physicalSize / view.devicePixelRatio;
+    }
   }
   return UncontrolledProviderScope(
     container: container,
