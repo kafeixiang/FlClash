@@ -1,6 +1,7 @@
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/plugins/app.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -25,6 +26,11 @@ List<String> meshOutbounds(Ref ref) {
 @riverpod
 List<String> ruleBaseTargets(Ref ref) {
   return [...RuleTarget.baseTargetNames, ...ref.watch(meshOutboundsProvider)];
+}
+
+@riverpod
+Future<String> tailnetDefaultHostname(Ref ref) {
+  return defaultTailscaleHostname(readDeviceNames);
 }
 
 @riverpod

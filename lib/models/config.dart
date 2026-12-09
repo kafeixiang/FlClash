@@ -586,18 +586,12 @@ const tailscaleOutbound = 'TAILSCALE';
 
 extension TailscaleExt on Tailscale {
   Future<Tailscale> withDefaultHostname(
-    Future<List<String>> Function()? deviceNames,
+    Future<List<String>> Function() deviceNames,
   ) async {
-    if (!enable || hostname.isNotEmpty || deviceNames == null) {
+    if (!enable || hostname.isNotEmpty) {
       return this;
     }
-    final labels = (await deviceNames()).map(_dnsLabel);
-    return copyWith(
-      hostname: labels.firstWhere(
-        (label) => label.contains(RegExp('[a-z]')),
-        orElse: () => '',
-      ),
-    );
+    return copyWith(hostname: await defaultTailscaleHostname(deviceNames));
   }
 
   Map<String, Object> coreJson() => {
@@ -611,6 +605,12 @@ extension TailscaleExt on Tailscale {
     if (exitNode.isNotEmpty) 'exit-node': exitNode,
   };
 }
+
+Future<String> defaultTailscaleHostname(
+  Future<List<String>> Function() deviceNames,
+) async => (await deviceNames())
+    .map(_dnsLabel)
+    .firstWhere((label) => label.contains(RegExp('[a-z]')), orElse: () => '');
 
 // `SanitizeLabel` of tailscale's util/dnsname/dnsname.go.
 String _dnsLabel(String name) => String.fromCharCodes(name.codeUnits.take(63))

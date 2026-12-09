@@ -4581,6 +4581,17 @@ class AppLocalizationsRu extends AppLocalizations {
   String get authKey => 'Ключ авторизации';
 
   @override
+  String defaultNamed(Object name) {
+    return 'По умолчанию: $name';
+  }
+
+  @override
+  String get defaultControlServer => 'По умолчанию: Tailscale';
+
+  @override
+  String get authKeyEmptyTip => 'Необязательно: вход через браузер';
+
+  @override
   String get advancedOptions => 'Дополнительно';
 
   @override

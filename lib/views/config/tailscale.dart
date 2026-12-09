@@ -36,6 +36,7 @@ ConfigTextItem _tailscaleText({
   required Tailscale Function(Tailscale state, String value) update,
   required ConfigValidator validator,
   TextInputType? keyboardType,
+  String? emptyText,
 }) {
   return ConfigTextItem(
     title: title,
@@ -46,6 +47,7 @@ ConfigTextItem _tailscaleText({
     normalize: (value) => value.trim(),
     keyboardType: keyboardType,
     validator: validator,
+    emptyText: emptyText,
   );
 }
 
@@ -178,6 +180,15 @@ class TailscaleView extends ConsumerWidget {
     );
     final signedIn =
         phase == TailnetPhase.connected || phase == TailnetPhase.needsApproval;
+    final hostname = ref.watch(
+      tailscaleSettingProvider.select((state) => state.hostname),
+    );
+    final computedName = ref.watch(tailnetDefaultHostnameProvider).value ?? '';
+    // While a name is set, the tailnet knows the device by that one.
+    final joinedName = hostname.isEmpty
+        ? status?.own?.dnsName.split('.').first ?? ''
+        : '';
+    final defaultName = joinedName.isEmpty ? computedName : joinedName;
     return Scaffold(
       title: appLocalizations.tailscale,
       body: ListView(
@@ -231,6 +242,9 @@ class TailscaleView extends ConsumerWidget {
                 select: (state) => state.hostname,
                 update: (state, value) => state.copyWith(hostname: value),
                 validator: validateHost,
+                emptyText: defaultName.isEmpty
+                    ? null
+                    : appLocalizations.defaultNamed(defaultName),
               ),
               _tailscaleText(
                 title: (l) => l.controlServer,
@@ -238,6 +252,7 @@ class TailscaleView extends ConsumerWidget {
                 update: (state, value) => state.copyWith(controlUrl: value),
                 validator: validateControlUrl,
                 keyboardType: TextInputType.url,
+                emptyText: appLocalizations.defaultControlServer,
               ),
               const _AuthKeyItem(),
               ListItem.open(
@@ -310,6 +325,7 @@ class _AuthKeyItem extends ConsumerWidget {
       child: InputDialog(
         title: context.appLocalizations.authKey,
         value: value,
+        hintText: context.appLocalizations.optional,
         obscureText: true,
       ),
     );
@@ -326,7 +342,9 @@ class _AuthKeyItem extends ConsumerWidget {
     );
     return ListItem(
       title: Text(context.appLocalizations.authKey),
-      subtitle: authKey.isEmpty ? null : const Text('••••••••'),
+      subtitle: Text(
+        authKey.isEmpty ? context.appLocalizations.authKeyEmptyTip : '••••••••',
+      ),
       onTap: () => unawaited(_edit(context, ref, authKey)),
     );
   }

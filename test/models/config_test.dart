@@ -741,11 +741,10 @@ void main() {
       expect(await sentFor(['Pixel 8'], named), 'My_Laptop');
     });
 
-    test('asks for no name while off or without a source', () async {
+    test('asks for no name while off', () async {
       Future<List<String>> unexpected() => throw StateError('asked');
       const off = Tailscale();
       expect(await off.withDefaultHostname(unexpected), off);
-      expect(await enabled.withDefaultHostname(null), enabled);
     });
   });
 

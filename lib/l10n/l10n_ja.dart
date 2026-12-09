@@ -4368,6 +4368,17 @@ class AppLocalizationsJa extends AppLocalizations {
   String get authKey => '認証キー';
 
   @override
+  String defaultNamed(Object name) {
+    return 'デフォルト：$name';
+  }
+
+  @override
+  String get defaultControlServer => 'デフォルト：Tailscale 公式';
+
+  @override
+  String get authKeyEmptyTip => '任意。空欄ならブラウザでログイン';
+
+  @override
   String get advancedOptions => '詳細';
 
   @override

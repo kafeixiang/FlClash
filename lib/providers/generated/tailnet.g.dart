@@ -136,6 +136,40 @@ final class RuleBaseTargetsProvider
 
 String _$ruleBaseTargetsHash() => r'7db071bb11a2d79ce95a48f428cc3da193d6364e';
 
+@ProviderFor(tailnetDefaultHostname)
+final tailnetDefaultHostnameProvider = TailnetDefaultHostnameProvider._();
+
+final class TailnetDefaultHostnameProvider
+    extends $FunctionalProvider<AsyncValue<String>, String, FutureOr<String>>
+    with $FutureModifier<String>, $FutureProvider<String> {
+  TailnetDefaultHostnameProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'tailnetDefaultHostnameProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$tailnetDefaultHostnameHash();
+
+  @$internal
+  @override
+  $FutureProviderElement<String> $createElement($ProviderPointer pointer) =>
+      $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<String> create(Ref ref) {
+    return tailnetDefaultHostname(ref);
+  }
+}
+
+String _$tailnetDefaultHostnameHash() =>
+    r'05c0b668f5d00382e62c12182c4f8f233f661e5b';
+
 @ProviderFor(tailnetStatus)
 final tailnetStatusProvider = TailnetStatusProvider._();
 

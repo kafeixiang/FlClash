@@ -15,6 +15,7 @@ import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/core.dart';
 import 'package:fl_clash/providers/database.dart';
 import 'package:fl_clash/providers/state.dart';
+import 'package:fl_clash/providers/tailnet.dart';
 import 'package:fl_clash/state.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -3409,6 +3410,46 @@ void main() {
       setHosts(originalHosts);
       expect(await setupAction.applyProfile(), isTrue);
       verify(() => _applied(mocks.api)).called(3);
+    });
+
+    test('an unnamed Tailscale node is sent the default name the settings '
+        'show', () async {
+      final profile = Profile.normal(label: 'p');
+      final mocks = coreMocks();
+      when(
+        () => mocks.api.inspectProfile(any()),
+      ).thenAnswer((_) async => _inspected());
+      Map<String, dynamic>? overlay;
+      when(() => _applied(mocks.api)).thenAnswer((invocation) async {
+        overlay = invocation.namedArguments[#overlay] as Map<String, dynamic>?;
+        return const [];
+      });
+      final scoped = ProviderContainer(
+        overrides: [
+          profilesProvider.overrideWith(() => TestProfiles([profile])),
+          currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+          setupStateProvider.overrideWith(
+            (_, profileId) =>
+                nullProfileSetupState.copyWith(profileId: profileId),
+          ),
+          tailscaleSettingProvider.overrideWithBuild(
+            (_, _) => const Tailscale(enable: true),
+          ),
+          coreHandlerProvider.overrideWithValue(mocks.controller),
+          setupActionProvider.overrideWith(SetupAction.new),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      addTearDown(() => globalState.appliedConfig = const AppliedUnknown());
+      final shown = scoped.listen(
+        tailnetDefaultHostnameProvider.future,
+        (_, _) {},
+      );
+
+      await scoped.read(setupActionProvider.notifier).applyProfile(force: true);
+
+      final mesh = overlay!['mesh'] as Map;
+      expect((mesh['tailscale'] as Map)['hostname'] ?? '', await shown.read());
     });
 
     test('a profile file leaves its bulk sections in the Core and records '

@@ -95,10 +95,9 @@ class _SetupProfileBuilder {
             : lastMatchTarget(profileBase.base.matchRules),
         safeMode: _ref.read(safeModeProvider),
         mitmModules: setupState.mitmModules,
-        // The Core's fallback, the node name of `uname`, is localhost on Android.
         tailscale: await _ref
             .read(tailscaleSettingProvider)
-            .withDefaultHostname(app?.getDeviceNames),
+            .withDefaultHostname(readDeviceNames),
         keepOverlay: profileBase != null,
       ),
     );

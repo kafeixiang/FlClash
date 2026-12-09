@@ -4584,6 +4584,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get authKey => 'Auth key';
 
   @override
+  String defaultNamed(Object name) {
+    return 'Default: $name';
+  }
+
+  @override
+  String get defaultControlServer => 'Default: official Tailscale';
+
+  @override
+  String get authKeyEmptyTip => 'Optional, empty signs in by browser';
+
+  @override
   String get advancedOptions => 'Advanced';
 
   @override

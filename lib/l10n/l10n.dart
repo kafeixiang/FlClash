@@ -8031,6 +8031,24 @@ abstract class AppLocalizations {
   /// **'Auth key'**
   String get authKey;
 
+  /// No description provided for @defaultNamed.
+  ///
+  /// In en, this message translates to:
+  /// **'Default: {name}'**
+  String defaultNamed(Object name);
+
+  /// No description provided for @defaultControlServer.
+  ///
+  /// In en, this message translates to:
+  /// **'Default: official Tailscale'**
+  String get defaultControlServer;
+
+  /// No description provided for @authKeyEmptyTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional, empty signs in by browser'**
+  String get authKeyEmptyTip;
+
   /// No description provided for @advancedOptions.
   ///
   /// In en, this message translates to:
