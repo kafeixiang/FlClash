@@ -199,6 +199,7 @@ class _GroupTabsState extends State<GroupTabs> {
                         _handleMetrics(notification.metrics),
                     child: CustomPaint(
                       foregroundPainter: _EdgeFadePainter(
+                        // Overlays tabs, so it must match the backdrop behind.
                         color: Theme.of(context).scaffoldBackgroundColor,
                         fade: _fade,
                         extent: _fadeExtent,
