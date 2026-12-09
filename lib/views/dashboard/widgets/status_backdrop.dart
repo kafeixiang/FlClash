@@ -154,8 +154,8 @@ class _GlowPainter extends CustomPainter {
   static const _openShift = -0.064;
   static const _restTurn = -88 * _degree;
   static const _openTurn = -28 * _degree;
-  static const _restCenter = 0.1;
-  static const _restEdge = 0.02;
+  static const _restCenter = 0.2;
+  static const _restEdge = 0.1;
   static const _openCenter = 0.16;
   static const _openEdge = 0.03;
 

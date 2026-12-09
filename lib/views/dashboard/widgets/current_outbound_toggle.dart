@@ -237,11 +237,10 @@ class _MorphPainter extends CustomPainter {
 const _bloomSpan = Duration(milliseconds: 500);
 const _discDelay = Duration(milliseconds: 40);
 const _haloDelay = Duration(milliseconds: 60);
-const _outerDelay = Duration(milliseconds: 100);
 const _closeDuration = Duration(milliseconds: 420);
 const _bloomCurve = Cubic(0.3, 1.25, 0.5, 1);
 
-final _bloomDuration = _bloomSpan + _outerDelay;
+final _bloomDuration = _bloomSpan + _haloDelay;
 final _cookiePath = _morphPath(1);
 
 // How far through its own opening a layer that waits [delay] is at [time].
@@ -260,7 +259,7 @@ class BloomStartToggle extends StatefulWidget {
     required this.suspended,
   });
 
-  static const overhang = (_BloomPainter.outerSize - 1) / 2;
+  static const overhang = (_BloomPainter.haloSize - 1) / 2;
 
   final double size;
   final bool running;
@@ -326,11 +325,9 @@ class _BloomStartToggleState extends State<BloomStartToggle>
             painter: _BloomPainter(
               cookie: _layerAt(time),
               halo: _layerAt(time, _haloDelay),
-              outer: _layerAt(time, _outerDelay),
               disc: disc,
               color: Color.alphaBlend(ink.withValues(alpha: overlay), primary),
               haloColor: primary.withValues(alpha: 0.28 * lift),
-              outerColor: primary.withValues(alpha: 0.12 * lift),
               discColor: card,
               ring: focused
                   ? focusRingSide(colorScheme, standsOff: true)
@@ -362,17 +359,14 @@ class _BloomPainter extends CustomPainter {
   const _BloomPainter({
     required this.cookie,
     required this.halo,
-    required this.outer,
     required this.disc,
     required this.color,
     required this.haloColor,
-    required this.outerColor,
     required this.discColor,
     required this.ring,
   });
 
   static const haloSize = 1.18;
-  static const outerSize = 1.34;
   static const _cookieSize = 1.1;
   static const _discSize = 0.66;
 
@@ -386,11 +380,9 @@ class _BloomPainter extends CustomPainter {
 
   final double cookie;
   final double halo;
-  final double outer;
   final double disc;
   final Color color;
   final Color haloColor;
-  final Color outerColor;
   final Color discColor;
   final BorderSide? ring;
 
@@ -417,12 +409,6 @@ class _BloomPainter extends CustomPainter {
       canvas.restore();
     }
 
-    shape(
-      _cookiePath,
-      extent: size.width * lerpDouble(_hiddenSize, outerSize, outer)!,
-      turn: _halfLobe * outer,
-      color: _fadedIn(outerColor, outer),
-    );
     shape(
       _cookiePath,
       extent: size.width * lerpDouble(_hiddenSize, haloSize, halo)!,
@@ -460,11 +446,9 @@ class _BloomPainter extends CustomPainter {
   bool shouldRepaint(_BloomPainter oldDelegate) =>
       oldDelegate.cookie != cookie ||
       oldDelegate.halo != halo ||
-      oldDelegate.outer != outer ||
       oldDelegate.disc != disc ||
       oldDelegate.color != color ||
       oldDelegate.haloColor != haloColor ||
-      oldDelegate.outerColor != outerColor ||
       oldDelegate.discColor != discColor ||
       oldDelegate.ring != ring;
 }

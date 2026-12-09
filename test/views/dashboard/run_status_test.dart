@@ -287,13 +287,8 @@ void main() {
 
       expect(find.byTooltip('Start'), findsOneWidget);
       expect(
-        (
-          bloom(tester).cookie,
-          bloom(tester).halo,
-          bloom(tester).outer,
-          bloom(tester).disc,
-        ),
-        (0.0, 0.0, 0.0, 0.0),
+        (bloom(tester).cookie, bloom(tester).halo, bloom(tester).disc),
+        (0.0, 0.0, 0.0),
       );
       expect(bloom(tester).color, colorScheme.primary);
       expect(glyphColor(tester, AppGlyphs.power), colorScheme.onPrimary);
@@ -308,13 +303,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('Stop'), findsOneWidget);
       expect(
-        (
-          bloom(tester).cookie,
-          bloom(tester).halo,
-          bloom(tester).outer,
-          bloom(tester).disc,
-        ),
-        (1.0, 1.0, 1.0, 1.0),
+        (bloom(tester).cookie, bloom(tester).halo, bloom(tester).disc),
+        (1.0, 1.0, 1.0),
       );
       expect(glyphColor(tester, AppGlyphs.power), colorScheme.primary);
 
@@ -332,7 +322,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect((bloom(tester).halo, bloom(tester).outer), (1.0, 1.0));
+      expect(bloom(tester).halo, 1);
       expect(tester.binding.hasScheduledFrame, isFalse);
     });
 
