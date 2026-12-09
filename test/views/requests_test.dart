@@ -1280,6 +1280,29 @@ void main() {
     await teardownView(tester);
   });
 
+  testWidgets('a desktop detail\'s tabs sit inside their scroll view with room '
+      'for a lifted lens, 12 across and 7 up and down', (tester) async {
+    seedRequests([_tracker(id: 1, host: 'alpha.test')]);
+
+    await pumpRequests(tester);
+    await tester.tap(find.text('alpha.test'));
+    await tester.pumpAndSettle();
+
+    final control = tester.getRect(find.byType(SegmentedControl<int>).last);
+    final scroll = tester.getRect(
+      find
+          .ancestor(
+            of: find.byType(SegmentedControl<int>).last,
+            matching: find.byType(SingleChildScrollView),
+          )
+          .first,
+    );
+    expect(control.left - scroll.left, greaterThanOrEqualTo(12));
+    expect(control.top - scroll.top, greaterThanOrEqualTo(7));
+    expect(scroll.bottom - control.bottom, greaterThanOrEqualTo(7));
+    await teardownView(tester);
+  });
+
   testWidgets('a phone\'s detail opens half way with its head and tabs in '
       'view, and its content swiped up opens it all the way', (tester) async {
     seedRequests([_tracker(id: 1, host: 'alpha.test')]);

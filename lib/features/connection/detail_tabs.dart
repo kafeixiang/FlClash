@@ -1,7 +1,14 @@
+import 'dart:math' as math;
+
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 
 const _clearance = 20.0;
+
+/// What a lifted lens reaches past the control, which the scroll view's
+/// clip would cut: across at rest, and up and down.
+const _reach = 12.0;
+const _lensOverhang = 7.0;
 const _phoneHeaderGap = _clearance - 4;
 
 /// Starts a tab's content [_clearance] under the tabs, for a first section
@@ -84,14 +91,19 @@ class _DetailTabsState extends State<DetailTabs> {
                     child: header,
                   ),
                 Padding(
-                  padding: EdgeInsets.symmetric(horizontal: margin),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? margin : math.max(margin - _reach, 0),
+                  ),
                   child: compact
                       ? control
                       : Align(
                           alignment: AlignmentDirectional.centerStart,
                           child: SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
-                            clipBehavior: Clip.none,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: _reach,
+                              vertical: _lensOverhang,
+                            ),
                             child: control,
                           ),
                         ),

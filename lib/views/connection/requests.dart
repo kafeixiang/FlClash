@@ -524,4 +524,4 @@ bool _showsHttp(PatchClashConfig state) => httpCapturing(state);
 
 bool _offersCapture(PatchClashConfig state) => state.mitm.enable;
 
-const _headerTop = 4.0;
+const _headerTop = 7.0;
