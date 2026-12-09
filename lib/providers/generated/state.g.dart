@@ -269,7 +269,7 @@ final class TrayDelaysProvider
   }
 }
 
-String _$trayDelaysHash() => r'6f3c11fdc52410d93d033070fcd32fbf21c2e614';
+String _$trayDelaysHash() => r'51716996c99c26188b7c3807ae25ef31c459d028';
 
 @ProviderFor(trayTitleState)
 final trayTitleStateProvider = TrayTitleStateProvider._();
@@ -1921,7 +1921,7 @@ final class CurrentGroupsStateProvider
 }
 
 String _$currentGroupsStateHash() =>
-    r'4dad19f00fc6d51c4f19102f9efda3caa15e937a';
+    r'9d61f4edcd963441f2377fa4882f1cf85c24d55c';
 
 @ProviderFor(proxyState)
 final proxyStateProvider = ProxyStateProvider._();
@@ -2124,7 +2124,7 @@ final class FilterGroupsStateProvider
   }
 }
 
-String _$filterGroupsStateHash() => r'58321dd889559d2b91bd110ab58fa053b413d714';
+String _$filterGroupsStateHash() => r'4d0ac420eafef761777765729c572f5510dd2dee';
 
 /// Searches before hiding, so a group whose matches all timed out keeps them,
 /// and with them its delay test, instead of dropping out of the results.
