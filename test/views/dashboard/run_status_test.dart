@@ -286,10 +286,7 @@ void main() {
       final colorScheme = context.colorScheme;
 
       expect(find.byTooltip('Start'), findsOneWidget);
-      expect(
-        (bloom(tester).cookie, bloom(tester).halo, bloom(tester).disc),
-        (0.0, 0.0, 0.0),
-      );
+      expect((bloom(tester).cookie, bloom(tester).disc), (0.0, 0.0));
       expect(bloom(tester).color, colorScheme.primary);
       expect(glyphColor(tester, AppGlyphs.power), colorScheme.onPrimary);
 
@@ -298,14 +295,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
       expect(bloom(tester).cookie, greaterThan(0));
-      expect(bloom(tester).halo, 0);
 
       await tester.pumpAndSettle();
       expect(find.byTooltip('Stop'), findsOneWidget);
-      expect(
-        (bloom(tester).cookie, bloom(tester).halo, bloom(tester).disc),
-        (1.0, 1.0, 1.0),
-      );
+      expect((bloom(tester).cookie, bloom(tester).disc), (1.0, 1.0));
       expect(glyphColor(tester, AppGlyphs.power), colorScheme.primary);
 
       await tester.tap(startButton());
@@ -322,7 +315,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(bloom(tester).halo, 1);
+      expect(bloom(tester).disc, 1);
       expect(tester.binding.hasScheduledFrame, isFalse);
     });
 
