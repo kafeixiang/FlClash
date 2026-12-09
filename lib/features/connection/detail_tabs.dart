@@ -4,11 +4,6 @@ import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 
 const _clearance = 20.0;
-
-/// What a lifted lens reaches past the control, which the scroll view's
-/// clip would cut: across at rest, and up and down.
-const _reach = 12.0;
-const _lensOverhang = 7.0;
 const _phoneHeaderGap = _clearance - 4;
 
 /// Starts a tab's content [_clearance] under the tabs, for a first section
@@ -60,6 +55,7 @@ class _DetailTabsState extends State<DetailTabs> {
     final index = _index.clamp(0, tabs.length - 1);
     final margin = context.listInsets.margin;
     final compact = ViewScope.isMobileOf(context);
+    final lensReach = math.min(margin, segmentedControlOverhangX);
     final control = SegmentedControl<int>(
       stretches: compact,
       segments: [
@@ -92,7 +88,7 @@ class _DetailTabsState extends State<DetailTabs> {
                   ),
                 Padding(
                   padding: EdgeInsets.symmetric(
-                    horizontal: compact ? margin : math.max(margin - _reach, 0),
+                    horizontal: compact ? margin : margin - lensReach,
                   ),
                   child: compact
                       ? control
@@ -100,9 +96,9 @@ class _DetailTabsState extends State<DetailTabs> {
                           alignment: AlignmentDirectional.centerStart,
                           child: SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: _reach,
-                              vertical: _lensOverhang,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: lensReach,
+                              vertical: segmentedControlOverhangY,
                             ),
                             child: control,
                           ),

@@ -1097,13 +1097,16 @@ Two controls switch a page between a few views, and each has one place.
 With Liquid Glass on, the control's track is the dock's `pill` pane and a held thumb lifts into the dock's `lens`;
 off, the track is the measured fill and the lens the resting thumb's fill with its shadow.
 
-A held or sliding lens reaches past the control, 6.3 above and below, 11.4 past its ends where it stands and up to
-23.4 past them, and more while it stretches, when dragged to an end; a clipping ancestor cuts it and a later sibling
-paints over it. Give a switcher 7 above and below and, where it is not the width of its page, room beside it: the
-requests page's header is 7 from the top, the desktop status tabs are 36 from the order button, and the desktop
-detail tabs sit in a scroll view padded 12 across and 7 up and down, which clips what is beyond. On a phone the page
-margin is 16, so a lens dragged to an end goes about 7 past the screen's edge. The control itself is sized by its
-constraints alone and is its own repaint boundary, so a lens's frames lay out and repaint nothing outside it:
+A held or sliding lens reaches past the control, 6.3 above and below and 11.4 past its ends where it stands, and
+more when dragged and flicked: up to 10 above and below when it squashes on stopping, and 36 past an end it is
+dragged to while it stretches (segments up to 120 wide; wider ones stretch further). `segmentedControlOverhangX` and
+`segmentedControlOverhangY` are those two, and a page leaves them where it can: a clipping ancestor cuts the lens and
+a later sibling paints over it. The requests and logs headers sit `segmentedControlOverhangY` from the top, the
+desktop detail tabs sit in a scroll view padded by it above and below and by the page margin across (the scroll
+view's clip is kept), and the theme page's text scale control is the same from the card under it. Across, a page
+margin is 16 to 20, so a lens dragged to an end goes up to 20 past the screen's edge on a phone.
+
+The control itself is sized by its constraints alone and is its own repaint boundary, so a lens's frames lay out and repaint nothing outside it:
 `segmented_control_test.dart` in `prism_ui` pins that with glass on and off, with the labels' boundary left
 unpainted and, on glass, one snapshot a frame for the track and the lens.
 

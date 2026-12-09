@@ -1281,7 +1281,7 @@ void main() {
   });
 
   testWidgets('a desktop detail\'s tabs sit inside their scroll view with room '
-      'for a lifted lens, 12 across and 7 up and down', (tester) async {
+      'for a lifted lens', (tester) async {
     seedRequests([_tracker(id: 1, host: 'alpha.test')]);
 
     await pumpRequests(tester);
@@ -1298,8 +1298,8 @@ void main() {
           .first,
     );
     expect(control.left - scroll.left, greaterThanOrEqualTo(12));
-    expect(control.top - scroll.top, greaterThanOrEqualTo(7));
-    expect(scroll.bottom - control.bottom, greaterThanOrEqualTo(7));
+    expect(control.top - scroll.top, segmentedControlOverhangY);
+    expect(scroll.bottom - control.bottom, segmentedControlOverhangY);
     await teardownView(tester);
   });
 

@@ -206,7 +206,8 @@ Touch, measured on a 362 × 32 control whose resting selection is 116 × 28:
 - FlClash implementation: `SegmentedControl` (`prism_ui/lib/segmented_control.dart`) at 44 tall (see deviation 1)
   carries every length measured under a finger over by the thumbs' ratio, 36 to 28 (1.286): the lens grows 15.4 each
   side across and 10.3 along the height (so it reaches 11.4 past the control's end where it stands, 23.4 dragged to the
-  end and more stretched, and 6.3 up and down), its shadow is blur 3.9 and offset (0, 9), a slide long enough to lift it is
+  end, and 6.3 up and down; flicked and stopped with segments up to 120 wide it reaches up to 36 across and 10 up
+  and down, the overhang the control exports), its shadow is blur 3.9 and offset (0, 9), a slide long enough to lift it is
   32, and the center may go 12 past the end segments' centers. The springs are not scaled. One ticker moves the lens
   center, its lift and its stretch together; a press on the thumb lifts at once (stiffness 600, damping 48), the
   center follows the finger (500, 39) and goes to the chosen segment after a release or a tap (the slide spring, 240.25

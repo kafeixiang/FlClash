@@ -10,10 +10,6 @@ import 'connection_filters.dart';
 
 final _grouped = NumberFormat.decimalPattern('en');
 
-/// What a status tab's lens reaches past its end when dragged there, and a
-/// button beside it paints over.
-const _lensClearance = 36.0;
-
 /// A list's status and add button, over the conditions set.
 class ConditionFilterRow<T extends Object, S extends Enum>
     extends StatelessWidget {
@@ -54,7 +50,7 @@ class ConditionFilterRow<T extends Object, S extends Enum>
                   Flexible(
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
-                      spacing: statusTabs ? _lensClearance : 8,
+                      spacing: 8,
                       children: [
                         Flexible(
                           child: statusTabs

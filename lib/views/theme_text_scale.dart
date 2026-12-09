@@ -164,7 +164,7 @@ class _ThemeTextScaleItemState extends ConsumerState<ThemeTextScaleItem> {
         Padding(
           padding: context.listInsets.page(top: infoSectionContentGap),
           child: Column(
-            spacing: 8,
+            spacing: segmentedControlOverhangY,
             children: [
               SegmentedControl<bool>(
                 segments: [
