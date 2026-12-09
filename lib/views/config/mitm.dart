@@ -484,7 +484,7 @@ class _MitmOptionsViewState extends ConsumerState<MitmOptionsView>
         isLoading: certificate.isLoading && !certificate.hasValue,
         child: ListView(
           padding: context.listInsets.page().copyWith(
-            top: context.contentTopPadding,
+            top: context.sectionsTopPadding,
             bottom: 16 + context.bottomInset,
           ),
           children: [
