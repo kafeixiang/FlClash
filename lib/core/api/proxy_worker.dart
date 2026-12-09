@@ -16,7 +16,6 @@ class ProxyWorker {
   Isolate? _isolate;
   ReceivePort? _receivePort;
   SendPort? _sendPort;
-  var _starting = false;
   var _needsReset = false;
   var _closed = false;
   var _nextId = 0;
@@ -67,8 +66,6 @@ class ProxyWorker {
       return;
     }
     _closed = true;
-    onFailed = null;
-    _starting = false;
     _queued.clear();
     _published.clear();
     for (final completer in _pending.values) {
@@ -90,8 +87,7 @@ class ProxyWorker {
       return;
     }
     _queued.add(message);
-    if (!_starting) {
-      _starting = true;
+    if (_receivePort == null) {
       unawaited(_start());
     }
   }
@@ -122,7 +118,6 @@ class ProxyWorker {
   }
 
   void _failWorker(Object error, StackTrace stackTrace) {
-    _starting = false;
     _needsReset = true;
     _queued.clear();
     _published.clear();
@@ -136,9 +131,7 @@ class ProxyWorker {
     for (final completer in pending) {
       completer.completeError(error, stackTrace);
     }
-    if (!_closed) {
-      onFailed?.call(error);
-    }
+    onFailed?.call(error);
   }
 
   void _onMessage(Object? message) {
@@ -146,7 +139,6 @@ class ProxyWorker {
       return;
     }
     if (message is SendPort) {
-      _starting = false;
       _sendPort = message;
       for (final item in _queued) {
         message.send(item);
@@ -155,15 +147,13 @@ class ProxyWorker {
       return;
     }
     if (message is _BuildResponse) {
-      final completer = _pending.remove(message.id);
-      if (completer != null) {
-        completer.complete(_applyResponse(message));
-      }
+      _pending.remove(message.id)!.complete(_applyResponse(message));
       return;
     }
     if (message is _BuildError) {
-      final completer = _pending.remove(message.id);
-      completer?.completeError(message.error, message.stackTrace);
+      _pending
+          .remove(message.id)!
+          .completeError(message.error, message.stackTrace);
       return;
     }
     if (message is _WorkerError) {

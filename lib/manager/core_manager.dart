@@ -30,7 +30,6 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
   late final CounterDemand _demand = ref.read(connectionBookProvider).demand;
 
   final _feeds = <String, StreamSubscription<Object?>>{};
-  ProxyWorker? _proxyWorker;
   StreamSubscription<String>? _crashes;
   bool _away = false;
   var _shownSince = 0;
@@ -190,10 +189,13 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
     _syncLogFeed();
   }
 
-  void _openProxies({bool recoverOnFailure = true}) {
+  void _openProxies() {
     final worker = ref.read(proxyWorkerProvider);
-    _proxyWorker = worker;
-    worker.onFailed = recoverOnFailure ? _recoverProxies : null;
+    worker.onFailed = _recoverProxies;
+    _watchProxies(worker);
+  }
+
+  void _watchProxies(ProxyWorker worker) {
     _feed('proxies', _core.api.watchProxies(), (update) {
       worker.apply(update);
       unawaited(ref.read(proxiesActionProvider.notifier).updateGroups());
@@ -208,8 +210,10 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
       'proxy worker failed, reopening proxies feed: ${compactError(error)}',
       logLevel: coreFailureLogLevel(error),
     );
+    final worker = ref.read(proxyWorkerProvider);
+    worker.onFailed = null;
     try {
-      _openProxies(recoverOnFailure: false);
+      _watchProxies(worker);
     } catch (reopenError) {
       commonPrint.log(
         'proxies feed reopen failed: ${compactError(reopenError)}',
@@ -262,7 +266,6 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
   }
 
   void _closeFeeds() {
-    _proxyWorker?.onFailed = null;
     for (final feed in _feeds.values) {
       unawaited(feed.cancel());
     }

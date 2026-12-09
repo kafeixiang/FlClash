@@ -1414,6 +1414,7 @@ void main() {
       firstFeed.add(const ProxiesReset(_ThrowingProxyGroupsDto()));
       await waitUntil(() => watchCalls == 2);
       expect(watchCalls, 2);
+      expect(firstFeed.hasListener, isFalse);
       expect(container.read(coreStatusProvider), CoreStatus.connected);
 
       secondFeed.add(ProxiesReset(listing('Recovered')));
@@ -1448,7 +1449,7 @@ void main() {
   );
 
   testWidgets(
-    'a failing proxies feed reopen logs and does not retry in a loop',
+    'a second proxy worker failure after reopen does not reopen again',
     (tester) async {
       final harness = _harness();
       var watchCalls = 0;
@@ -1497,6 +1498,56 @@ void main() {
       await tester.pump();
       expect(settled, isTrue);
       expect(watchCalls, 2);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'a synchronous error when reopening proxy.watch is logged without retrying',
+    (tester) async {
+      final harness = _harness();
+      var watchCalls = 0;
+      final firstFeed = StreamController<ProxyUpdate>.broadcast();
+      addTearDown(firstFeed.close);
+      when(() => harness.mocks.api.watchProxies()).thenAnswer((_) {
+        watchCalls++;
+        if (watchCalls == 1) {
+          return firstFeed.stream;
+        }
+        throw StateError('reopen threw');
+      });
+
+      await _pumpConnected(
+        tester,
+        harness,
+        overrides: [profilesProvider.overrideWith(TestProfiles.new)],
+      );
+
+      final logs = <String>[];
+      final previousPrint = debugPrint;
+      debugPrint = (message, {wrapWidth}) => logs.add(message ?? '');
+      addTearDown(() => debugPrint = previousPrint);
+
+      firstFeed.add(const ProxiesReset(_ThrowingProxyGroupsDto()));
+      await tester.runAsync(() async {
+        final deadline = DateTime.now().add(const Duration(seconds: 3));
+        while (watchCalls < 2 && DateTime.now().isBefore(deadline)) {
+          await tester.pump();
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        await tester.pump();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(watchCalls, 2);
+      expect(tester.takeException(), isNull);
+      expect(
+        logs,
+        contains(
+          contains('proxies feed reopen failed: Bad state: reopen threw'),
+        ),
+      );
 
       await tester.pumpWidget(const SizedBox.shrink());
     },
