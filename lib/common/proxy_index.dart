@@ -1,6 +1,7 @@
 import 'dart:collection';
 import 'dart:typed_data';
 
+import 'package:collection/collection.dart' show mergeSort;
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:freezed_annotation/freezed_annotation.dart'
@@ -84,7 +85,7 @@ final _groupFallbackIndexes = Expando<Map<String, int>>();
 Map<String, int> _buildProxyIndexMap(List<Proxy> proxies) {
   final map = <String, int>{};
   for (var i = 0; i < proxies.length; i++) {
-    map.putIfAbsent(proxies[i].name, () => i);
+    map[proxies[i].name] ??= i;
   }
   return map;
 }
@@ -193,10 +194,7 @@ List<Proxy> fastSortProxiesByDelay({
   for (var i = 0; i < n; i++) {
     order[i] = i;
   }
-  order.sort((a, b) {
-    final cmp = ranks[a].compareTo(ranks[b]);
-    return cmp != 0 ? cmp : a.compareTo(b);
-  });
+  order.sort((a, b) => ranks[a].compareTo(ranks[b]));
   if (lazy) {
     return LazyProxyList.sorted(proxies, order);
   }
@@ -229,10 +227,10 @@ List<Proxy> fastSortProxiesByName(List<Proxy> proxies, {bool lazy = true}) {
   for (var i = 0; i < n; i++) {
     order[i] = i;
   }
-  order.sort((a, b) {
-    final cmp = proxies[a].name.compareTo(proxies[b].name);
-    return cmp != 0 ? cmp : a.compareTo(b);
-  });
+  mergeSort<int>(
+    order,
+    compare: (a, b) => proxies[a].name.compareTo(proxies[b].name),
+  );
   return LazyProxyList.sorted(proxies, order);
 }
 
