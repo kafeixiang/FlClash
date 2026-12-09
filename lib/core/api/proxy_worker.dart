@@ -25,6 +25,8 @@ class ProxyWorker {
   final Map<int, Completer<List<Group>?>> _pending = {};
   final Map<String, Group> _published = {};
 
+  void Function(Object error)? onFailed;
+
   void apply(ProxyUpdate update) {
     if (_closed) {
       return;
@@ -65,6 +67,8 @@ class ProxyWorker {
       return;
     }
     _closed = true;
+    onFailed = null;
+    _starting = false;
     _queued.clear();
     _published.clear();
     for (final completer in _pending.values) {
@@ -132,6 +136,9 @@ class ProxyWorker {
     for (final completer in pending) {
       completer.completeError(error, stackTrace);
     }
+    if (!_closed) {
+      onFailed?.call(error);
+    }
   }
 
   void _onMessage(Object? message) {
@@ -139,6 +146,7 @@ class ProxyWorker {
       return;
     }
     if (message is SendPort) {
+      _starting = false;
       _sendPort = message;
       for (final item in _queued) {
         message.send(item);
@@ -369,8 +377,6 @@ final class _ProxyWorkerState {
     final order = _book.order;
     if (order.isEmpty) {
       _sent.clear();
-      _dirtyMembers.clear();
-      _dirtyMeta.clear();
       _lastSortType = null;
       return (
         id: request.id,

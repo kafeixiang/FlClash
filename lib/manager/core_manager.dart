@@ -30,6 +30,7 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
   late final CounterDemand _demand = ref.read(connectionBookProvider).demand;
 
   final _feeds = <String, StreamSubscription<Object?>>{};
+  ProxyWorker? _proxyWorker;
   StreamSubscription<String>? _crashes;
   bool _away = false;
   var _shownSince = 0;
@@ -185,11 +186,36 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
     unawaited(_resyncState());
     _feed('engine', api.watchEngineStatus(), _onEngineStatus);
     _openConnections();
-    _feed('proxies', api.watchProxies(), (update) {
-      ref.read(proxyWorkerProvider).apply(update);
+    _openProxies();
+    _syncLogFeed();
+  }
+
+  void _openProxies({bool recoverOnFailure = true}) {
+    final worker = ref.read(proxyWorkerProvider);
+    _proxyWorker = worker;
+    worker.onFailed = recoverOnFailure ? _recoverProxies : null;
+    _feed('proxies', _core.api.watchProxies(), (update) {
+      worker.apply(update);
       unawaited(ref.read(proxiesActionProvider.notifier).updateGroups());
     });
-    _syncLogFeed();
+  }
+
+  void _recoverProxies(Object error) {
+    if (!mounted || !_feeds.containsKey('proxies')) {
+      return;
+    }
+    commonPrint.log(
+      'proxy worker failed, reopening proxies feed: ${compactError(error)}',
+      logLevel: coreFailureLogLevel(error),
+    );
+    try {
+      _openProxies(recoverOnFailure: false);
+    } catch (reopenError) {
+      commonPrint.log(
+        'proxies feed reopen failed: ${compactError(reopenError)}',
+        logLevel: coreFailureLogLevel(reopenError),
+      );
+    }
   }
 
   /// Kept for the session: a new watch's snapshot misses what closed meanwhile.
@@ -236,6 +262,7 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
   }
 
   void _closeFeeds() {
+    _proxyWorker?.onFailed = null;
     for (final feed in _feeds.values) {
       unawaited(feed.cancel());
     }

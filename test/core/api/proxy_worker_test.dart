@@ -537,4 +537,39 @@ void main() {
       expect(next.getGroup('Meta')!.now, 'm1');
     },
   );
+
+  test(
+    'an empty order delta keeps dirty marks for a later order restoration',
+    () async {
+      worker.apply(
+        ProxiesReset(
+          ProxyGroupsDto(
+            order: const ['A'],
+            groups: [
+              _group('A', now: 'n0', all: const ['n0']),
+            ],
+            nodes: [_node('n0'), _node('n1')],
+          ),
+        ),
+      );
+      expect((await _build(worker))!.single.all.map((p) => p.name), ['n0']);
+
+      worker.apply(
+        ProxiesChanged(
+          ProxyDelta(
+            order: const [],
+            groups: [
+              _group('A', now: 'n1', all: const ['n0', 'n1']),
+            ],
+          ),
+        ),
+      );
+      expect(await _build(worker), isNull);
+
+      worker.apply(const ProxiesChanged(ProxyDelta(order: ['A'])));
+      final restored = await _build(worker);
+      expect(restored!.single.now, 'n1');
+      expect(restored.single.all.map((p) => p.name), ['n0', 'n1']);
+    },
+  );
 }
