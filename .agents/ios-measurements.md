@@ -222,8 +222,7 @@ Touch, measured on a 362 × 32 control whose resting selection is 116 × 28:
   shadow.
 - Deliberate deviations: (1) the control is 44 tall with a 4 inset and 15 pt labels (the thumb 36 tall), where iOS is
   32, 2 and 13: the size the theme page's switchers had before they became iOS's, kept at the user's word on 12-09;
-  the segment width fitted to its labels is the widest label plus 28, and the lengths measured under a finger are
-  scaled by 1.286 as above; (2) the track is the raised surface and the thumb `primary` with `onPrimary` labels, as
+  the lengths measured under a finger are scaled by 1.286 as above; (2) the track is the raised surface and the thumb `primary` with `onPrimary` labels, as
   the app's own switcher was before, not iOS's measured grays, and no Liquid Glass lens or shadow (see above);
   (3) the stretch is one spring on the center's speed, which reproduces the peaks (+17% and −19% at 1200 pt/s, and the
   squash on stopping) to about 5 pt of width, not iOS's two edges with different springs, so a tap's slide does not
