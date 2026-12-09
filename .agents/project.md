@@ -5,8 +5,9 @@ Clash configuration. It supports Android, Windows, macOS, and Linux, drawing its
 
 ## Branches
 
-`rs` is the release line, built around the Concord core: every branch starts from it and lands on it. `dev`, the old
-line built around the Go core, is frozen and takes nothing new.
+`dev` is the development line, built around the Concord core: every branch starts from it and lands on it. `main` is
+the release line: once `dev` passes the full gate, its tree is squashed onto `main` as one commit per module, so `main`
+carries the same tree with a short history. The full history stays on `dev`; the release commit lands on both.
 
 ## Version Notes
 
