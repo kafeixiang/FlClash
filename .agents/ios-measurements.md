@@ -651,7 +651,8 @@ the drag service draws in its own process, and the drop were not measured at all
   0.36 s) and leaves on the same one; the Edit and Done buttons scale from 0.01 and fade in 0.2 s, ease in and out.
 - FlClash (`lib/views/dashboard/flow.dart`, `edit.dart`): a card jiggles at the strength of a medium widget, the size
   it comes closest to, with the three cycles rounded to 20, 19 and 18 a loop of 5.12 s so the loop repeats without a
-  jump; a touch lifts after 0.1 s; the others make way 0.15 s after the held card hangs over a place, on the measured
+  jump; every edit badge grows from 0.01 on the remove badge's spring;
+  a touch lifts after 0.1 s; the others make way 0.15 s after the held card hangs over a place, on the measured
   spring.
 - Deliberate deviations: the lift grows a card by 1.1 but by no more than 16 pt a side, about what a medium widget
   gains, since a card can be a whole row wide; a card a row wide in two columns jiggles at half strength again, a size

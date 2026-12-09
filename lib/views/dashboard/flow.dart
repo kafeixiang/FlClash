@@ -462,8 +462,7 @@ class _DashboardFlowState extends ConsumerState<DashboardFlow>
               glyph: AppGlyphs.remove,
               tooltip:
                   '${context.appLocalizations.remove} ${card.label(context)}',
-              background: colorScheme.errorFill,
-              foreground: colorScheme.onErrorFill,
+              color: colorScheme.destructive,
               onPressed: () => _remove(card),
             ),
           )

@@ -22,12 +22,9 @@ class StatusSettingsBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = context.colorScheme;
     return DashboardEditBadge(
       glyph: AppGlyphs.settings,
       tooltip: context.appLocalizations.statusCardSettings,
-      background: colorScheme.primary,
-      foreground: colorScheme.onPrimary,
       onPressed: () => showStatusSettingsSheet(context),
     );
   }

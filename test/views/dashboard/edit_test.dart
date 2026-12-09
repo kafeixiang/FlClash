@@ -84,6 +84,10 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   }
 
+  Finder addRow(String label) => find.byWidgetPredicate(
+    (widget) => widget is Semantics && widget.properties.label == 'Add $label',
+  );
+
   double top(WidgetTester tester, Finder finder) =>
       tester.getTopLeft(finder).dy;
 
@@ -113,10 +117,43 @@ void main() {
     expect(current, lessThan(groups));
     expect(groups, lessThan(speed));
     expect(speed, lessThan(top(tester, find.text('Available to add'))));
-    expect(find.byTooltip('Add Memory info'), findsOneWidget);
+    expect(addRow('Memory info'), findsOneWidget);
     expect(find.byType(SortHandle), findsNothing);
     // The desktop-only card has no row on a phone.
-    expect(find.byTooltip('Add Traffic takeover'), findsNothing);
+    expect(addRow('Traffic takeover'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await teardown(tester);
+  });
+
+  testWidgets('a badge keeps a 44 dp target and a row adds from its label', (
+    tester,
+  ) async {
+    seed(const [DashboardWidget.currentOutbound, DashboardWidget.networkSpeed]);
+    await pumpEditor(tester);
+
+    expect(
+      tester.getSize(
+        find
+            .ancestor(
+              of: find.byTooltip('Remove Network speed'),
+              matching: find.byType(SizedBox),
+            )
+            .first,
+      ),
+      const Size.square(DashboardEditBadge.size),
+    );
+
+    await tester.tap(
+      find.descendant(
+        of: addRow('Memory info'),
+        matching: find.text('Memory info'),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(addRow('Memory info'), findsNothing);
     expect(tester.takeException(), isNull);
 
     await teardown(tester);
@@ -171,11 +208,11 @@ void main() {
 
     await settle(tester);
     expect(
-      top(tester, find.byTooltip('Add Network speed')),
+      top(tester, addRow('Network speed')),
       greaterThan(top(tester, find.text('Available to add'))),
     );
 
-    await tester.tap(find.byTooltip('Add Network speed'));
+    await tester.tap(addRow('Network speed'));
     await settle(tester);
 
     expect(saved(), const [
@@ -187,7 +224,7 @@ void main() {
       top(tester, find.byType(NetworkSpeedCard)),
       greaterThan(top(tester, find.byType(ProfilesCard))),
     );
-    expect(find.byTooltip('Add Network speed'), findsNothing);
+    expect(addRow('Network speed'), findsNothing);
 
     await teardown(tester);
   });
@@ -232,7 +269,7 @@ void main() {
     final before = position.pixels;
     final speed = find.byType(NetworkSpeedCard);
 
-    await tester.tap(find.byTooltip('Add Network speed'));
+    await tester.tap(addRow('Network speed'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
@@ -431,7 +468,7 @@ void main() {
     );
 
     expect(find.byType(DashboardEditSway), findsWidgets);
-    expect(find.byTooltip('Add VPN'), findsNothing);
+    expect(addRow('VPN'), findsNothing);
     final current = find.byType(StatusCard);
     expect(tester.getSize(current).width, 560);
     expect(tester.getCenter(current).dx, closeTo(310, 0.2));
@@ -461,7 +498,7 @@ void main() {
     await settle(tester);
 
     expect(saved(), isNot(contains(DashboardWidget.networkTakeover)));
-    expect(find.byTooltip('Add Traffic takeover'), findsOneWidget);
+    expect(addRow('Traffic takeover'), findsOneWidget);
 
     await teardown(tester);
   });
@@ -598,7 +635,7 @@ void main() {
     expect(tester.state(find.byType(ProfilesCard)), same(card));
     expect(sizeOf(ProfilesCard), before);
     expect(find.byTooltip('Remove Status'), findsNothing);
-    expect(find.byTooltip('Add Traffic takeover'), findsOneWidget);
+    expect(addRow('Traffic takeover'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Remove Profile'));
     await settle(tester);
@@ -611,7 +648,7 @@ void main() {
     expect(find.byType(ProfilesCard), findsNothing);
     expect(sizeOf(IntranetIpCard), before);
 
-    await tester.tap(find.byTooltip('Add Profile'));
+    await tester.tap(addRow('Profile'));
     await settle(tester);
 
     expect(saved().last, DashboardWidget.profiles);

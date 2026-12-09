@@ -4,6 +4,7 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
 
 import 'style.dart';
@@ -19,6 +20,12 @@ const _swayTurn = 0.0075;
 const _swayShift = 0.1;
 const _liftGrowth = 0.1;
 const _liftReach = 16.0;
+const _badgeSpring = SpringDescription(
+  mass: 1,
+  stiffness: 619.6,
+  damping: 44.8,
+);
+const _badgeSettle = Duration(milliseconds: 360);
 
 /// [shown] with the cards [platform] cannot show where they were among the
 /// rest of [saved].
@@ -147,103 +154,164 @@ class DashboardEditRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     final colors = DashboardColors.of(context);
-    final appLocalizations = context.appLocalizations;
     final label = item.label(context);
     final description = item.description(context);
-    return Container(
-      height: height,
-      padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 8, 0),
-      decoration: ShapeDecoration(
-        color: colors.card.withValues(alpha: 0.55),
+    return Semantics(
+      button: true,
+      label: '${context.appLocalizations.add} $label',
+      excludeSemantics: true,
+      child: PressSurface(
+        fill: colors.card,
         shape: AppShape.all(DashboardCorner.mobileBlock),
-      ),
-      child: Row(
-        spacing: 12,
-        children: [
-          DashboardEditBadge(
-            glyph: AppGlyphs.add,
-            tooltip: '${appLocalizations.add} $label',
-            background: colorScheme.primary,
-            foreground: colorScheme.onPrimary,
-            onPressed: onAdd,
-          ),
-          Container(
-            width: 40,
-            height: 40,
-            decoration: ShapeDecoration(
-              color: colors.card,
-              shape: AppShape.all(DashboardCorner.badge),
-            ),
-            child: Center(
-              child: GlyphIcon(
-                item.glyph,
-                size: 20,
-                color: colorScheme.onSurfaceVariant,
+        minimum: const BoxConstraints(minHeight: height),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        onPressed: onAdd,
+        child: Row(
+          spacing: 12,
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: ShapeDecoration(
+                color: colors.tone,
+                shape: AppShape.all(DashboardCorner.badge),
+              ),
+              child: Center(
+                child: GlyphIcon(
+                  item.glyph,
+                  size: 20,
+                  color: colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
-          ),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyle.subheadline.of(context, emphasized: true),
-                ),
-                if (description != null)
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    description,
+                    label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: DashboardText.label(context),
+                    style: AppTextStyle.subheadline.of(
+                      context,
+                      emphasized: true,
+                    ),
                   ),
-              ],
+                  if (description != null)
+                    Text(
+                      description,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: DashboardText.label(context),
+                    ),
+                ],
+              ),
             ),
-          ),
-        ],
+            Container(
+              width: 32,
+              height: 32,
+              decoration: ShapeDecoration(
+                color: colors.tone,
+                shape: AppShape.circle,
+              ),
+              child: Center(
+                child: GlyphIcon(
+                  AppGlyphs.add,
+                  size: 16,
+                  color: colorScheme.primary,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
+/// A float over the card's corner, whose [size] square is its tap target;
+/// the disc the eye sees is smaller.
 class DashboardEditBadge extends StatelessWidget {
   const DashboardEditBadge({
     super.key,
     required this.glyph,
     required this.tooltip,
-    required this.background,
-    required this.foreground,
+    this.color,
     required this.onPressed,
   });
 
-  static const size = 28.0;
+  static const size = 44.0;
+  static const _disc = 26.0;
 
   final Glyph glyph;
   final String tooltip;
-  final Color background;
-  final Color foreground;
+  final Color? color;
   final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox.square(
-      dimension: size,
-      child: IconButton(
-        tooltip: tooltip,
-        padding: EdgeInsets.zero,
-        style: ButtonStyle.from(
-          backgroundColor: background,
-          foregroundColor: foreground,
-          minimumSize: const Size.square(size),
-          fixedSize: const Size.square(size),
-          tapTargetSize: TapTargetSize.shrinkWrap,
+    final colorScheme = context.colorScheme;
+    final fill = SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.01, end: 1),
+      duration: context.motionDuration(_badgeSettle),
+      curve: const _BadgeCurve(),
+      builder: (_, scale, child) => Transform.scale(scale: scale, child: child),
+      child: SizedBox.square(
+        dimension: size,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            SizedBox.square(
+              dimension: _disc,
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: fill,
+                  shape: AppShape.circle,
+                  shadows: DashboardShadows.e1(context),
+                ),
+              ),
+            ),
+            Tooltip(
+              message: tooltip,
+              child: Semantics(
+                button: true,
+                label: tooltip,
+                excludeSemantics: true,
+                child: PressSurface(
+                  fill: fill,
+                  shape: AppShape.circle,
+                  minimum: const BoxConstraints.tightFor(
+                    width: _disc,
+                    height: _disc,
+                  ),
+                  tapTarget: const Size.square(size),
+                  onPressed: onPressed,
+                  child: Center(
+                    child: GlyphIcon(
+                      glyph,
+                      size: 15,
+                      color: color ?? colorScheme.onSurface,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
-        onPressed: onPressed,
-        icon: GlyphIcon(glyph, size: 16, color: foreground),
       ),
     );
   }
+}
+
+class _BadgeCurve extends Curve {
+  const _BadgeCurve();
+
+  static final _spring = SpringSimulation(_badgeSpring, 0, 1, 0);
+
+  @override
+  double transformInternal(double t) => _spring.x(
+    t * _badgeSettle.inMicroseconds / Duration.microsecondsPerSecond,
+  );
 }

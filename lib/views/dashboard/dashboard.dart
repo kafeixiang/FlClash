@@ -22,7 +22,6 @@ import 'widgets/widgets.dart';
 
 const _maxColumnWidth = 440.0;
 const _gridColumns = 4;
-const _badgeOverhang = 6.0;
 const _dimAlpha = 0.55;
 const _dimDuration = Duration(milliseconds: 200);
 
@@ -248,7 +247,6 @@ class _DesktopDashboard extends ConsumerWidget {
     required double start,
     required double column,
   }) {
-    final colorScheme = context.colorScheme;
     return [
       // A back press leaves the edit, and the cards keep their places in the
       // tree whether or not one is under way.
@@ -258,27 +256,20 @@ class _DesktopDashboard extends ConsumerWidget {
         child: BackLayerScope(onBack: onDone, child: const SizedBox.shrink()),
       ),
       PositionedDirectional(
-        top: statusTop - _badgeOverhang,
-        start:
-            start + column * 2 + gap - DashboardEditBadge.size + _badgeOverhang,
+        top: statusTop,
+        start: start + column * 2 + gap - DashboardEditBadge.size,
         child: const StatusSettingsBadge(),
       ),
       for (final (index, slot) in slots.indexed)
         PositionedDirectional(
-          top: top - _badgeOverhang,
+          top: top,
           start:
-              start +
-              (column + gap) * index +
-              column -
-              DashboardEditBadge.size +
-              _badgeOverhang,
+              start + (column + gap) * index + column - DashboardEditBadge.size,
           child: DashboardEditBadge(
             glyph: AppGlyphs.swap,
             tooltip: context.appLocalizations.dashboardReplaceCard(
               slot.label(context),
             ),
-            background: colorScheme.primary,
-            foreground: colorScheme.onPrimary,
             onPressed: () => showDashboardSlotSheet(context, slot: index),
           ),
         ),
