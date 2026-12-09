@@ -183,7 +183,12 @@ point at which a drag chooses a segment were not measured.
 - Deliberate deviations: (1) the track and the resting thumb are the measured grays whatever the seed, as systemFill
   ignores it; (2) on glass the track is a glass pane, where iOS 27's is a plain fill; (3) a pressed unselected segment
   shows the app's ink, not iOS's, which shows nothing; (4) the lifted lens neither magnifies nor stretches; (5) the
-  shadow was measured in light mode only and is used as it is in dark.
+  shadow was measured in light mode only and is used as it is in dark; (6) the thumb stays inside the track at the
+  ends, where the measured slide's 0.6% overshoot would show, so a flick from an end segment never leaves it;
+  (7) not measured and FlClash's own: the 200 ms for the labels to change weight, the lift spring's use for the
+  lens's strength and the shadow (it was fitted to the fade of the resting fill only), a release choosing the
+  segment nearest the thumb's center with the finger's velocity carried into the slide, and a drag starting at the
+  press rather than after the touch slop.
 
 ## Tab bar layout
 

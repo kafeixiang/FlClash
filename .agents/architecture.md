@@ -1080,7 +1080,7 @@ Two controls switch a page between a few views, and each has one place.
 - `SegmentedControl` (`prism_ui/lib/segmented_control.dart`) is iOS 27's UISegmentedControl and the default: a pill
   of equal segments with a sliding thumb that can be dragged. It switches the view of a page or sheet that is
   otherwise a plain list: the traffic statistics' day, week and month, the requests page's connections, HTTP and
-  DNS, the log level filter on desktop, the tabs of a record's detail, and a settings choice of two or three, such as
+  DNS, the status filter of the logs page on desktop, the tabs of a record's detail, and a settings choice of two or three, such as
   the palette's three pickers. It is one component for all of them: `stretches` shares the width a phone gives it,
   and unset it is as wide as its longest label takes. It takes no size, color or icon, so every page's switcher
   looks alike. Its measured values and the springs are in Segmented control in `.agents/ios-measurements.md`.
