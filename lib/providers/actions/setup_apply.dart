@@ -261,6 +261,16 @@ class _SetupConfigApplier {
     }
   }
 
+  Future<void> _markUnknown() async {
+    // Go runs its proxyless default for a rejected config: nothing is known until the push succeeds.
+    globalState.appliedConfig = const AppliedUnknown();
+    await preferences.saveAppliedConfigMark(const AppliedConfigMark.none());
+    if (system.isAndroid) {
+      await _ref.read(vpnOptionsProvider.future);
+      await preferences.saveShareState(_ref.read(sharedStateProvider));
+    }
+  }
+
   Future<void> _recordApplied(
     AppliedConfig applied, {
     required FutureOr Function()? onUpdated,
@@ -296,43 +306,42 @@ class _SetupConfigApplier {
       session,
     );
     final networkSetting = _ref.read(networkSettingProvider);
-    SetupState? setupState;
-    final realProfile = await globalState.safeRun(() async {
-      final state = await _ref.read(setupStateProvider(profile?.id).future);
-      setupState = state;
-      return _buildProfile(setupState: state, patchConfig: realPatchConfig);
-    }, title: 'build profile');
-    final profileFailed = realProfile == null;
-    final setupParams = _setupParams.copyWith(base: realProfile?.base);
-    final AppliedConfig onceApplied = switch ((setupState, realProfile)) {
-      (final state?, final built?) => AppliedRunning(built.md5, (
-        counts: built.counts,
-        inputs: (state, realPatchConfig, networkSetting, _appliedParams),
-      )),
-      _ => const AppliedFallback(),
-    };
-    if (onceApplied case AppliedRunning(
-      :final md5,
-    ) when md5 == globalState.lastConfigMd5 && !force) {
-      globalState.appliedConfig = onceApplied;
-      await preloadInvoke?.call();
-      await _loadConfigWarnings();
-      await _patchHostSettings(realPatchConfig, session);
-      return SetupResult.applied;
-    }
-    // Go answers a config it rejects by running its built-in default, which
-    // has no proxies, so until this push succeeds no applied config is known.
-    globalState.appliedConfig = const AppliedUnknown();
-    await preferences.saveAppliedConfigMark(const AppliedConfigMark.none());
-    if (system.isAndroid) {
-      await _ref.read(vpnOptionsProvider.future);
-      await preferences.saveShareState(_ref.read(sharedStateProvider));
-    }
     // Recaptured so _start's catch can roll back after safeRun swallows it.
     (Object, StackTrace)? handoffFailure;
+    // Rethrown once the progress ends, so it reaches the caller and not safeRun's banner.
+    (Object, StackTrace)? prepareFailure;
     var setupFailed = false;
+    var profileFailed = false;
+    AppliedConfig? unchanged;
     await globalState.loadingRun(
       () async {
+        SetupState? setupState;
+        final realProfile = await globalState.safeRun(() async {
+          final state = await _ref.read(setupStateProvider(profile?.id).future);
+          setupState = state;
+          return _buildProfile(setupState: state, patchConfig: realPatchConfig);
+        }, title: 'build profile');
+        profileFailed = realProfile == null;
+        final setupParams = _setupParams.copyWith(base: realProfile?.base);
+        final AppliedConfig onceApplied = switch ((setupState, realProfile)) {
+          (final state?, final built?) => AppliedRunning(built.md5, (
+            counts: built.counts,
+            inputs: (state, realPatchConfig, networkSetting, _appliedParams),
+          )),
+          _ => const AppliedFallback(),
+        };
+        if (onceApplied case AppliedRunning(
+          :final md5,
+        ) when md5 == globalState.lastConfigMd5 && !force) {
+          unchanged = onceApplied;
+          return;
+        }
+        try {
+          await _markUnknown();
+        } catch (e, s) {
+          prepareFailure = (e, s);
+          return;
+        }
         try {
           await _pushToCore(
             profile: profile,
@@ -354,6 +363,16 @@ class _SetupConfigApplier {
       silence: true,
       tag: !silence ? LoadingTag.proxies : null,
     );
+    if (prepareFailure != null) {
+      Error.throwWithStackTrace(prepareFailure!.$1, prepareFailure!.$2);
+    }
+    if (unchanged != null) {
+      globalState.appliedConfig = unchanged!;
+      await preloadInvoke?.call();
+      await _loadConfigWarnings();
+      await _patchHostSettings(realPatchConfig, session);
+      return SetupResult.applied;
+    }
     lastPushDuration = pushWatch.elapsed;
     if (handoffFailure != null) {
       Error.throwWithStackTrace(handoffFailure!.$1, handoffFailure!.$2);

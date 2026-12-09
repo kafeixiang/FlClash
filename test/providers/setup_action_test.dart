@@ -3532,6 +3532,98 @@ void main() {
       expect(globalState.lastConfigCounts, (groups: 0, proxies: 0, rules: 0));
     });
 
+    group('the progress bar', () {
+      const settled = Duration(milliseconds: 1100);
+
+      Future<
+        ({
+          ProviderContainer container,
+          SetupAction action,
+          List<bool> atInspect,
+          List<bool> atApply,
+        })
+      >
+      scene(CoreMocks mocks, Profile profile) async {
+        final api = mocks.api;
+        final atInspect = <bool>[];
+        final atApply = <bool>[];
+        late ProviderContainer scoped;
+        bool loading() => scoped.read(loadingProvider(LoadingTag.proxies));
+        when(() => api.inspectProfile(any())).thenAnswer((_) async {
+          atInspect.add(loading());
+          return _inspected(config: const {'mixed-port': 1});
+        });
+        when(() => _applied(api)).thenAnswer((_) async {
+          atApply.add(loading());
+          return const [];
+        });
+        when(() => api.profileOutbounds(any())).thenAnswer(
+          (_) async => const ProfileOutbounds(proxies: [], proxyGroups: []),
+        );
+        when(() => api.providers()).thenAnswer((_) async => const []);
+        scoped = ProviderContainer(
+          overrides: [
+            profilesProvider.overrideWith(() => TestProfiles([profile])),
+            currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+            setupStateProvider.overrideWith(
+              (_, profileId) =>
+                  nullProfileSetupState.copyWith(profileId: profileId),
+            ),
+            coreHandlerProvider.overrideWithValue(mocks.controller),
+            setupActionProvider.overrideWith(SetupAction.new),
+          ],
+        );
+        addTearDown(scoped.dispose);
+        globalState.container = scoped;
+        addTearDown(() => globalState.appliedConfig = const AppliedUnknown());
+        return (
+          container: scoped,
+          action: scoped.read(setupActionProvider.notifier),
+          atInspect: atInspect,
+          atApply: atApply,
+        );
+      }
+
+      test('runs from the first Core read to the end of the push', () async {
+        final mocks = coreMocks();
+        final run = await scene(mocks, Profile.normal(label: 'p'));
+
+        expect(await run.action.applyProfile(force: true), isTrue);
+
+        expect(run.atInspect, [true]);
+        expect(run.atApply, [true]);
+        await Future<void>.delayed(settled);
+        expect(run.container.read(loadingProvider(LoadingTag.proxies)), false);
+      });
+
+      test('covers a profile the Core finds unchanged, then ends', () async {
+        final mocks = coreMocks();
+        final run = await scene(mocks, Profile.normal(label: 'p'));
+        await run.action.applyProfile(force: true);
+        await Future<void>.delayed(settled);
+
+        await run.action.applyProfile();
+
+        expect(run.atInspect, [true, true]);
+        expect(run.atApply, hasLength(1));
+        await Future<void>.delayed(settled);
+        expect(run.container.read(loadingProvider(LoadingTag.proxies)), false);
+      });
+
+      test('ends when the push fails', () async {
+        final mocks = coreMocks();
+        final run = await scene(mocks, Profile.normal(label: 'p'));
+        when(
+          () => _applied(mocks.api),
+        ).thenAnswer((_) async => throw StateError('refused'));
+
+        expect(await run.action.applyProfile(force: true), isFalse);
+
+        await Future<void>.delayed(settled);
+        expect(run.container.read(loadingProvider(LoadingTag.proxies)), false);
+      });
+    });
+
     test('the preview shows the config the Core merges', () async {
       final profile = Profile.normal(label: 'p');
       final mocks = coreMocks();
