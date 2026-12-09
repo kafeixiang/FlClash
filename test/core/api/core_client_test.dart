@@ -16,6 +16,9 @@ Future<void> settle() => Future<void>.delayed(Duration.zero);
 
 JsonMap _object(Object? value) => value as JsonMap;
 
+(int, String?) _eventWithIsolate(JsonMap event) =>
+    (event['n'] as int, Isolate.current.debugName);
+
 Map<String, Object?> _limits(int maxMessage) => {
   'limits': {'maxMessage': maxMessage, 'maxBatchBytes': 65536},
 };
@@ -779,6 +782,153 @@ void main() {
       await old.cancel();
       await subscription.cancel();
     });
+
+    test('runs decodeEvent off the UI isolate for a large event', () async {
+      await connect();
+      final frames = <WatchFrame<JsonMap, (int, String?)>>[];
+      final subscription = client
+          .watch<JsonMap, (int, String?)>(
+            'traffic.watch',
+            decodeSnapshot: _object,
+            decodeEvent: _eventWithIsolate,
+          )
+          .listen(frames.add);
+      await settle();
+      channel.answerHello();
+      await settle();
+      channel.answer(channel.lastCall('traffic.watch')['id'], {'sub': 7});
+      await settle();
+
+      channel.push({
+        'jsonrpc': '2.0',
+        'method': r'$/event',
+        'params': {
+          'sub': 7,
+          'dropped': 3,
+          'data': [
+            {'n': 42, 'padding': padding},
+          ],
+        },
+      });
+      await until(() => frames.any((frame) => frame.events.isNotEmpty));
+
+      final batch = frames.last;
+      expect(batch.dropped, 3);
+      expect(batch.events, hasLength(1));
+      expect(batch.events.single.$1, 42);
+      expect(batch.events.single.$2, isNot(Isolate.current.debugName));
+      await subscription.cancel();
+    });
+
+    test(
+      'falls back when a large event decoder cannot cross isolates',
+      () async {
+        await connect();
+        final unsendable = ReceivePort();
+        addTearDown(unsendable.close);
+        final frames = <WatchFrame<JsonMap, int>>[];
+        final subscription = client
+            .watch<JsonMap, int>(
+              'traffic.watch',
+              decodeSnapshot: _object,
+              decodeEvent: (event) {
+                unsendable.sendPort;
+                return event['n'] as int;
+              },
+            )
+            .listen(frames.add);
+        await settle();
+        channel.answerHello();
+        await settle();
+        channel.answer(channel.lastCall('traffic.watch')['id'], {'sub': 7});
+        await settle();
+
+        channel.event(7, [
+          {'n': 9, 'padding': padding},
+        ]);
+        channel.event(7, [
+          {'n': 10},
+        ]);
+        await until(() => eventsOf(frames).any((batch) => batch.contains(10)));
+
+        expect(eventsOf(frames), [
+          [9],
+          [10],
+        ]);
+        await subscription.cancel();
+      },
+    );
+
+    test(
+      'keeps valid items when one item in a large event fails to decode',
+      () async {
+        final (stream, _) = await open();
+        final frames = <WatchFrame<JsonMap, int>>[];
+        final subscription = stream.listen(frames.add);
+        await answerOpen();
+
+        channel.event(7, [
+          {'n': 1, 'padding': padding},
+          {'n': 'bad'},
+          {'n': 3},
+        ]);
+        await until(() => eventsOf(frames).isNotEmpty);
+
+        expect(eventsOf(frames), [
+          [1, 3],
+        ]);
+        await subscription.cancel();
+      },
+    );
+
+    test('handles a large resync event decoded off the UI isolate', () async {
+      final (stream, _) = await open();
+      final frames = <WatchFrame<JsonMap, int>>[];
+      final subscription = stream.listen(frames.add);
+      await answerOpen();
+
+      channel.push({
+        'jsonrpc': '2.0',
+        'method': r'$/event',
+        'params': {'sub': 7, 'resync': true, 'padding': padding},
+      });
+      await until(() => channel.calls('traffic.watch').length == 2);
+      channel.answer(channel.calls('traffic.watch').last['id'], {
+        'sub': 8,
+        'snapshot': {'total': 5},
+      });
+      await settle();
+
+      expect(frames.last.snapshot, {'total': 5});
+      expect(frames.last.resynced, isTrue);
+      await subscription.cancel();
+    });
+
+    test(
+      'drops an in-flight large event when the watch is cancelled',
+      () async {
+        final (stream, _) = await open();
+        final frames = <WatchFrame<JsonMap, int>>[];
+        final subscription = stream.listen(frames.add);
+        await answerOpen();
+        final creditsBefore = channel.calls(r'$/credit').length;
+
+        channel.event(7, [
+          {'n': 1, 'padding': padding},
+        ]);
+        await subscription.cancel();
+        final call = client.call<Object?>(
+          'engine.state',
+          decode: (result) => result,
+        );
+        await settle();
+        channel.answer(channel.lastCall('engine.state')['id'], null);
+        await call;
+
+        expect(eventsOf(frames), isEmpty);
+        expect(channel.calls(r'$/credit').length, creditsBefore);
+      },
+    );
 
     test('opens again after a resync and says so', () async {
       final (stream, _) = await open();

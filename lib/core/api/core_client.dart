@@ -458,9 +458,13 @@ final class CoreClient {
   void _onFrame(Uint8List frame) {
     final id = _responseId(frame);
     if (id == null && frame.length >= coreEventOffloadBytes) {
+      final sub = _eventSub(frame);
+      final watch = sub == null ? null : _watchesBySub[sub];
       // Paused, the subscription keeps what follows in the order received.
       _frameSubscription.pause(
-        _decodeOffIsolate(frame).then(_dispatch, onError: _unreadable),
+        watch != null
+            ? _decodeEventAway(frame, sub!, watch)
+            : _decodeOffIsolate(frame).then(_dispatch, onError: _unreadable),
       );
       return;
     }
@@ -502,6 +506,43 @@ final class CoreClient {
       return;
     }
     _onResponse(message);
+  }
+
+  Future<void> _decodeEventAway(
+    Uint8List frame,
+    int sub,
+    _Watch<Object?, Object?> watch,
+  ) async {
+    final transferable = TransferableTypedData.fromList([frame]);
+    final Object? outcome;
+    try {
+      outcome = await watch._decodeEventOffIsolate(transferable, sub);
+    } catch (_) {
+      try {
+        final decoded = await _decodeOffIsolate(frame);
+        if (!_closed && identical(_watchesBySub[sub], watch)) {
+          _dispatch(decoded);
+        }
+      } catch (error) {
+        _unreadable(error);
+      }
+      return;
+    }
+    if (_closed) {
+      return;
+    }
+    if (outcome is _Failed) {
+      _unreadable(outcome.error);
+      return;
+    }
+    if (outcome is _RawDecoded) {
+      _dispatch(outcome.value);
+      return;
+    }
+    if (!identical(_watchesBySub[sub], watch)) {
+      return;
+    }
+    watch.receiveDecoded(outcome as _DecodedEvent);
   }
 
   Future<void> _decodeAway(int id, Uint8List frame, _Pending pending) async {

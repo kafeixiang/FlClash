@@ -87,39 +87,77 @@ final class _Watch<S, E> {
     _controller.add(WatchFrame(snapshot: opened.snapshot, resynced: resynced));
   }
 
+  Future<Object> _decodeEventOffIsolate(
+    TransferableTypedData data,
+    int expectedSub,
+  ) => _runDecodeEvent<E>(data, expectedSub, _decodeEvent);
+
+  /// Static so the isolate closure never captures this watch or its controller.
+  static Future<Object> _runDecodeEvent<T>(
+    TransferableTypedData data,
+    int expectedSub,
+    T Function(JsonMap event) decode,
+  ) => Isolate.run(() => _settleEvent<T>(data, expectedSub, decode));
+
   void receive(JsonMap params) {
     if (!_active) {
       return;
     }
     if (params['resync'] == true) {
-      _detach();
-      _resyncing = true;
-      _reopen = Timer(_resyncPause, () {
-        if (_active) {
-          unawaited(_open());
-        }
-      });
+      _onResync();
       return;
     }
     final events = <E>[];
-    var last = false;
     for (final item in params['data'] as List? ?? const []) {
-      final E event;
       try {
-        event = _decodeEvent(item as JsonMap);
+        events.add(_decodeEvent(item as JsonMap));
       } catch (error) {
-        commonPrint.log(
-          'Unable to read a $_method event: $error',
-          logLevel: LogLevel.error,
-        );
-        continue;
+        _logEventError(error);
       }
-      events.add(event);
-      last = last || (_isLast?.call(event) ?? false);
     }
-    _controller.add(
-      WatchFrame(events: events, dropped: params['dropped'] as int? ?? 0),
+    _deliver(events, params['dropped'] as int? ?? 0);
+  }
+
+  void receiveDecoded(_DecodedEvent<Object?> decoded) {
+    if (decoded.resync) {
+      _onResync();
+      return;
+    }
+    for (final error in decoded.errors) {
+      _logEventError(error);
+    }
+    _deliver(decoded.events as List<E>, decoded.dropped);
+  }
+
+  void _onResync() {
+    _detach();
+    _resyncing = true;
+    _reopen = Timer(_resyncPause, () {
+      if (_active) {
+        unawaited(_open());
+      }
+    });
+  }
+
+  void _logEventError(Object error) {
+    commonPrint.log(
+      'Unable to read a $_method event: $error',
+      logLevel: LogLevel.error,
     );
+  }
+
+  void _deliver(List<E> events, int dropped) {
+    var last = false;
+    final isLast = _isLast;
+    if (isLast != null) {
+      for (final event in events) {
+        if (isLast(event)) {
+          last = true;
+          break;
+        }
+      }
+    }
+    _controller.add(WatchFrame(events: events, dropped: dropped));
     if (last) {
       unawaited(_finish());
       return;
@@ -186,4 +224,127 @@ final class _Watch<S, E> {
       unawaited(_controller.close());
     }
   }
+}
+
+final _eventMethodBytes = utf8.encode(r'"$/event"');
+final _subKeyBytes = utf8.encode('"sub"');
+final _dataKeyBytes = utf8.encode('"data"');
+
+bool _isJsonSpace(int byte) =>
+    byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D;
+
+int _indexOfBytes(Uint8List haystack, List<int> needle, int start, int end) {
+  final limit = end - needle.length;
+  for (var i = start; i <= limit; i++) {
+    var matched = true;
+    for (var j = 0; j < needle.length; j++) {
+      if (haystack[i + j] != needle[j]) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+int? _eventSub(Uint8List frame) {
+  final limit = frame.length < 256 ? frame.length : 256;
+  final methodPos = _indexOfBytes(frame, _eventMethodBytes, 0, limit);
+  if (methodPos < 0) {
+    return null;
+  }
+  final dataPos = _indexOfBytes(frame, _dataKeyBytes, methodPos, limit);
+  final searchEnd = dataPos >= 0 ? dataPos : limit;
+  final subKeyPos = _indexOfBytes(frame, _subKeyBytes, 0, searchEnd);
+  if (subKeyPos < 0) {
+    return null;
+  }
+  var cursor = subKeyPos + _subKeyBytes.length;
+  while (cursor < searchEnd && _isJsonSpace(frame[cursor])) {
+    cursor++;
+  }
+  if (cursor >= searchEnd || frame[cursor] != 0x3A) {
+    return null;
+  }
+  cursor++;
+  while (cursor < searchEnd && _isJsonSpace(frame[cursor])) {
+    cursor++;
+  }
+  final start = cursor;
+  var sub = 0;
+  for (; cursor < searchEnd; cursor++) {
+    final digit = frame[cursor] - 0x30;
+    if (digit < 0 || digit > 9) {
+      break;
+    }
+    sub = sub * 10 + digit;
+  }
+  return cursor == start ? null : sub;
+}
+
+final class _RawDecoded {
+  final Object? value;
+
+  const _RawDecoded(this.value);
+}
+
+final class _DecodedEvent<E> {
+  final List<E> events;
+  final List<String> errors;
+  final int dropped;
+  final bool resync;
+
+  const _DecodedEvent({
+    required this.events,
+    required this.errors,
+    required this.dropped,
+    this.resync = false,
+  });
+
+  const _DecodedEvent.resync()
+    : events = const [],
+      errors = const [],
+      dropped = 0,
+      resync = true;
+}
+
+Object _settleEvent<E>(
+  TransferableTypedData data,
+  int expectedSub,
+  E Function(JsonMap event) decode,
+) {
+  final Object? decoded;
+  try {
+    decoded = _decoder.convert(data.materialize().asUint8List());
+  } catch (error) {
+    return _Failed(error);
+  }
+  if (decoded is! Map) {
+    return _RawDecoded(decoded);
+  }
+  final method = decoded['method'];
+  final params = decoded['params'];
+  if (method != r'$/event' || params is! Map || params['sub'] != expectedSub) {
+    return _RawDecoded(decoded);
+  }
+  if (params['resync'] == true) {
+    return _DecodedEvent<E>.resync();
+  }
+  final events = <E>[];
+  final errors = <String>[];
+  for (final item in params['data'] as List? ?? const []) {
+    try {
+      events.add(decode(item as JsonMap));
+    } catch (error) {
+      errors.add(error.toString());
+    }
+  }
+  return _DecodedEvent<E>(
+    events: events,
+    errors: errors,
+    dropped: params['dropped'] as int? ?? 0,
+  );
 }
