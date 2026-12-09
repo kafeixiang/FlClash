@@ -204,7 +204,7 @@ extension RecordFacetKindL10n on RecordFacetKind {
 extension ServiceFaultL10n on ServiceFault {
   String get serviceLabel {
     final appLocalizations = currentAppLocalizations;
-    final name = switch (service) {
+    final kind = switch (service) {
       FaultService.mixed => appLocalizations.mixedPort,
       FaultService.http => appLocalizations.httpPort,
       FaultService.socks => appLocalizations.socksPort,
@@ -213,9 +213,10 @@ extension ServiceFaultL10n on ServiceFault {
       FaultService.tun => appLocalizations.tun,
       FaultService.dns => appLocalizations.dnsServer,
       FaultService.mesh => appLocalizations.tailscale,
+      FaultService.listener => appLocalizations.inbound,
       FaultService.unknown => appLocalizations.other,
     };
-    return address.isEmpty ? name : '$name $address';
+    return [kind, name, address].where((part) => part.isNotEmpty).join(' ');
   }
 
   String get reasonLabel {

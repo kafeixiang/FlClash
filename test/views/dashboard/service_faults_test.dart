@@ -103,11 +103,34 @@ void main() {
         FaultService.tun: 'TUN',
         FaultService.dns: 'DNS server',
         FaultService.mesh: 'Tailscale',
+        FaultService.listener: 'Inbound',
         FaultService.unknown: 'Other',
       },
     );
     expect(label(FaultService.dns, '0.0.0.0:53'), 'DNS server 0.0.0.0:53');
     expect(label(FaultService.parse('mesh')), 'Tailscale');
+  });
+
+  test("names a profile's inbound the core could not start", () {
+    loadAppLocalizations(const Locale('en'));
+    String label(Map<String, Object?> wire) => ServiceFault.fromJson({
+      ...wire,
+      'reason': 'address_in_use',
+      'message': '',
+    }).serviceLabel;
+
+    expect(
+      label({
+        'service': 'listener',
+        'name': 'lan-socks',
+        'address': '127.0.0.1:1080',
+      }),
+      'Inbound lan-socks 127.0.0.1:1080',
+    );
+    expect(
+      label({'service': 'listener', 'address': '127.0.0.1:53'}),
+      'Inbound 127.0.0.1:53',
+    );
   });
 
   test('Tailscale is the one network a mesh fault can mean', () {

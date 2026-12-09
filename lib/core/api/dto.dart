@@ -50,6 +50,7 @@ enum FaultService {
   tun,
   dns,
   mesh,
+  listener,
   unknown;
 
   static FaultService parse(Object? name) =>
@@ -75,12 +76,14 @@ enum FaultReason {
 @immutable
 class ServiceFault {
   final FaultService service;
+  final String name;
   final String address;
   final FaultReason reason;
   final String message;
 
   const ServiceFault({
     required this.service,
+    this.name = '',
     this.address = '',
     required this.reason,
     required this.message,
@@ -88,6 +91,7 @@ class ServiceFault {
 
   factory ServiceFault.fromJson(JsonMap json) => ServiceFault(
     service: FaultService.parse(json['service']),
+    name: json['name'] as String? ?? '',
     address: json['address'] as String? ?? '',
     reason: FaultReason.parse(json['reason']),
     message: json['message'] as String,
@@ -97,12 +101,13 @@ class ServiceFault {
   bool operator ==(Object other) =>
       other is ServiceFault &&
       other.service == service &&
+      other.name == name &&
       other.address == address &&
       other.reason == reason &&
       other.message == message;
 
   @override
-  int get hashCode => Object.hash(service, address, reason, message);
+  int get hashCode => Object.hash(service, name, address, reason, message);
 }
 
 @immutable
