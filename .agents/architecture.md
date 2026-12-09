@@ -1395,6 +1395,12 @@ stored height would have to be patched after each change. Below the shortest det
 animation, so the barrier, a sheet stepped back behind this one, and the page bar under it follow the finger, and the
 close continues from the release on the presentation spring (`createSimulation`).
 
+The page under a sheet is drawn from a snapshot (`snapshotsUnderSheet`, with glass off) while the sheet presents or
+leaves and while a drag or a settle moves it between detents, which `_SheetModel._activity` tells it through
+`SheetCoverRouteMixin`: the presentation animation is complete during a detent change, and the dashboard behind a
+sheet, with about 80 more layers and several `saveLayer`s than an empty page, was drawn live and in full on every frame
+of it. It is live again once the sheet rests.
+
 ## Page Arrival
 
 A pushed page is built, laid out and painted through every frame of its transition. Impeller has no raster cache, and
