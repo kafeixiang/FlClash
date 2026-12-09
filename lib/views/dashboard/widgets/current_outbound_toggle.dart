@@ -377,33 +377,19 @@ class _BloomPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
-    void shape(
-      Path path, {
-      required double extent,
-      required double turn,
-      required Color color,
-      BorderSide? ring,
-    }) {
-      canvas
-        ..save()
-        ..translate(center.dx, center.dy)
-        ..rotate(turn)
-        ..scale(extent)
-        ..translate(-0.5, -0.5)
-        ..drawPath(path, Paint()..color = color);
-      if (ring != null) {
-        strokeUnitShape(canvas, path, extent, ring);
-      }
-      canvas.restore();
+    final path = _morphPath(cookie);
+    final extent = size.width * lerpDouble(_closedSize, cookieSize, cookie)!;
+    canvas
+      ..save()
+      ..translate(center.dx, center.dy)
+      ..rotate(_morphTurn(cookie))
+      ..scale(extent)
+      ..translate(-0.5, -0.5)
+      ..drawPath(path, Paint()..color = color);
+    if (ring != null) {
+      strokeUnitShape(canvas, path, extent, ring!);
     }
-
-    shape(
-      _morphPath(cookie),
-      extent: size.width * lerpDouble(_closedSize, cookieSize, cookie)!,
-      turn: _morphTurn(cookie),
-      color: color,
-      ring: ring,
-    );
+    canvas.restore();
     if (disc > 0) {
       final radius = size.width * _discSize / 2 * disc;
       canvas
