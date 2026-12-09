@@ -7,7 +7,9 @@ GroupsState currentGroupsState(Ref ref) {
   );
   final groups = ref.watch(groupsProvider);
   return GroupsState(
-    value: _shownGroups(mode, groups).map(_withoutSelection).toList(),
+    value: EqualUnmodifiableListView<Group>([
+      for (final group in _shownGroups(mode, groups)) _withoutSelection(group),
+    ]),
   );
 }
 
@@ -18,12 +20,23 @@ Iterable<Group> _shownGroups(Mode mode, List<Group> groups) => switch (mode) {
 };
 
 Group _withoutSelection(Group group) {
-  final all = group.all.any(_hasSelection)
-      ? [
-          for (final proxy in group.all)
-            _hasSelection(proxy) ? proxy.copyWith(now: '') : proxy,
-        ]
-      : group.all;
+  final source = group.all;
+  List<Proxy>? stripped;
+  for (var i = 0; i < source.length; i++) {
+    final proxy = source[i];
+    if (_hasSelection(proxy)) {
+      stripped ??= source.sublist(0, i);
+      stripped.add(proxy.copyWith(now: ''));
+    } else if (stripped != null) {
+      stripped.add(proxy);
+    }
+  }
+  final all = stripped == null
+      ? source
+      : EqualUnmodifiableListView<Proxy>(stripped);
+  if (group.now == '' && identical(all, source)) {
+    return group;
+  }
   return group.copyWith(now: '', all: all);
 }
 
@@ -98,8 +111,7 @@ GroupsState _hideTimeoutProxies(Ref ref, GroupsState groups) {
   );
 }
 
-@visibleForTesting
-final proxySearchTexts = Expando<String>();
+final _proxySearchCache = ProxySearchCache();
 
 /// Searches before hiding, so a group whose matches all timed out keeps them,
 /// and with them its delay test, instead of dropping out of the results.
@@ -110,20 +122,7 @@ GroupsState filterGroupsState(Ref ref, String query) {
     return ref.watch(visibleGroupsStateProvider);
   }
   final currentGroups = ref.watch(currentGroupsStateProvider);
-  final groups = currentGroups.value
-      .map((group) {
-        return group.copyWith(
-          all: group.all
-              .whereMatches(
-                searchQuery,
-                (proxy) => proxy.searchFields,
-                texts: proxySearchTexts,
-              )
-              .toList(),
-        );
-      })
-      .where((group) => group.all.isNotEmpty)
-      .toList();
+  final groups = _proxySearchCache.filter(currentGroups.value, searchQuery);
   return _hideTimeoutProxies(ref, currentGroups.copyWith(value: groups));
 }
 

@@ -631,7 +631,7 @@ extension GroupExt on Group {
 
   /// A saved pick outlives a subscription update that renames or drops it.
   bool _isMember(String proxyName) =>
-      all.isEmpty || all.any((proxy) => proxy.name == proxyName);
+      all.isEmpty || isGroupMember(this, proxyName);
 }
 
 @freezed

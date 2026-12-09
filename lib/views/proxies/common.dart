@@ -1,3 +1,4 @@
+import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/state.dart';
@@ -60,7 +61,10 @@ double? selectedRowOffset({
   required int columns,
   required double rowExtent,
 }) {
-  final index = proxies.indexWhere((proxy) => proxy.name == selectedProxyName);
+  if (selectedProxyName == null) {
+    return null;
+  }
+  final index = proxyIndexOf(proxies, selectedProxyName);
   if (index < 0) {
     return null;
   }
@@ -70,13 +74,10 @@ double? selectedRowOffset({
 /// Finds a card keyed `ValueKey(proxy.name)` in [proxies] once a refresh
 /// moved it, so its element is kept rather than built again.
 ChildIndexGetter proxyIndexFinder(List<Proxy> proxies) {
-  Map<String, int>? indexes;
   return (key) {
     if (key case ValueKey<String>(:final value)) {
-      indexes ??= {
-        for (final (index, proxy) in proxies.indexed) proxy.name: index,
-      };
-      return indexes![value];
+      final index = proxyIndexOf(proxies, value);
+      return index >= 0 ? index : null;
     }
     return null;
   };

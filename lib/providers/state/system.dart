@@ -135,8 +135,7 @@ Map<HotAction, HotKeyAction> _trayHotKeys(Ref ref) {
 
 @riverpod
 TrayDelays trayDelays(Ref ref) {
-  // Walks every listed proxy and rebuilds the native menu, so the results of a
-  // running delay test reach it together.
+  // Batches running delay results so the native menu does not rebuild per node.
   Timer? refresh;
   ref.listen(delayDataSourceProvider, (_, _) {
     refresh ??= Timer(renderThrottleDuration, ref.invalidateSelf);
@@ -153,27 +152,45 @@ TrayDelays trayDelays(Ref ref) {
     patchClashConfigProvider.select((state) => state.testUrl),
   );
   final urlOf = <String, String>{};
-  final byUrl = <String, Map<String, int>>{};
-  final resolved = <String, Set<String>>{};
+  final groupsByUrl = <String, List<Group>>{};
   for (final group in groups) {
     final testUrl = urlOf[group.name] = group.testUrl.takeFirstValid([
       defaultTestUrl,
     ]);
-    final names = resolved[testUrl] ??= {};
-    final delays = byUrl[testUrl] ??= {};
-    for (final proxy in group.all) {
-      if (!names.add(proxy.name)) {
-        continue;
+    (groupsByUrl[testUrl] ??= []).add(group);
+  }
+  final byUrl = <String, Map<String, int>>{};
+  for (final entry in groupsByUrl.entries) {
+    final testUrl = entry.key;
+    final urlGroups = entry.value;
+    final delays = byUrl[testUrl] = <String, int>{};
+    final raw = delayMap[testUrl];
+    if (raw != null && raw.isNotEmpty) {
+      for (final item in raw.entries) {
+        final value = item.value;
+        if (value == null || value == 0) {
+          continue;
+        }
+        final name = item.key;
+        if (allGroups.getGroup(name) != null) {
+          continue;
+        }
+        if (urlGroups.any((group) => isGroupMember(group, name))) {
+          delays[name] = value;
+        }
       }
+    }
+    for (final nested in allGroups) {
       final delay = computeProxyDelayState(
-        proxyName: proxy.name,
+        proxyName: nested.name,
         testUrl: testUrl,
         groups: allGroups,
         selectedMap: selectedMap,
         delayMap: delayMap,
       ).delay;
-      if (delay != 0) {
-        delays[proxy.name] = delay;
+      if (delay != 0 &&
+          urlGroups.any((group) => isGroupMember(group, nested.name))) {
+        delays[nested.name] = delay;
       }
     }
   }

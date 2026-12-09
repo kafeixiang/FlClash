@@ -15,6 +15,8 @@ import 'package:fl_clash/ui/ui.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:freezed_annotation/freezed_annotation.dart'
+    show EqualUnmodifiableListView;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'app.dart';

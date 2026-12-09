@@ -1,6 +1,10 @@
+import 'dart:typed_data';
+
+import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/views/proxies/common.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Group _group(String name) => Group(type: GroupType.Selector, name: name);
@@ -24,5 +28,40 @@ void main() {
     final offsets = GroupOffsets([_group('b')], const [0]);
 
     expect(offsets.offsetOf('a'), 0);
+  });
+
+  test('proxyIndexFinder and selectedRowOffset track reordered proxies', () {
+    const source = [
+      Proxy(name: 'n0', type: 'ss'),
+      Proxy(name: 'n1', type: 'ss'),
+      Proxy(name: 'n2', type: 'ss'),
+      Proxy(name: 'n3', type: 'ss'),
+    ];
+    final lazy = LazyProxyList.sorted(source, Int32List.fromList([3, 1, 0, 2]));
+
+    final lazyFinder = proxyIndexFinder(lazy);
+    expect(lazyFinder(const ValueKey<String>('n3')), 0);
+    expect(lazyFinder(const ValueKey<String>('n2')), 3);
+    expect(lazyFinder(const ValueKey<String>('missing')), isNull);
+    expect(lazyFinder(const ValueKey<int>(1)), isNull);
+
+    expect(
+      selectedRowOffset(
+        proxies: lazy,
+        selectedProxyName: 'n2',
+        columns: 2,
+        rowExtent: 80,
+      ),
+      80,
+    );
+    expect(
+      selectedRowOffset(
+        proxies: source,
+        selectedProxyName: null,
+        columns: 2,
+        rowExtent: 80,
+      ),
+      isNull,
+    );
   });
 }
