@@ -207,7 +207,7 @@ Touch, measured on a 362 × 32 control whose resting selection is 116 × 28:
   carries every length measured under a finger over by the thumbs' ratio, 36 to 28 (1.286): the lens grows 15.4 each
   side across and 10.3 along the height (so it reaches 11.4 past the control's end where it stands, 23.4 dragged to the
   end, and 6.3 up and down; flicked and stopped with segments up to 120 wide it reaches up to 36 across and 10 up
-  and down, the overhang the control exports), its shadow is blur 3.9 and offset (0, 9), a slide long enough to lift it is
+  and down, the overhang the control exports), a slide long enough to lift it is
   32, and the center may go 12 past the end segments' centers. The springs are not scaled. One ticker moves the lens
   center, its lift and its stretch together; a press on the thumb lifts at once (stiffness 600, damping 48), the
   center follows the finger (500, 39) and goes to the chosen segment after a release or a tap (the slide spring, 240.25
@@ -216,22 +216,20 @@ Touch, measured on a 362 × 32 control whose resting selection is 116 × 28:
   1.07th power. A release chooses the segment the finger is over. A press on another segment fades that label to 0.2 and
   back with a critically damped spring of ω 13 s⁻¹. The labels are drawn twice, in the regular weight under the
   control with the lens's shape cut out and in the chosen weight inside the lens (a painter, so a screen reader and a
-  test find each label once). On glass the track is the dock's `pill` pane and the lifted lens the dock's `lens` pane,
-  the resting fill fading out as it lifts; off, the lens stays the resting fill, white in light and (90, 90, 95) in
-  dark, with the shadow, and nothing else is drawn on its edge.
+  test find each label once). The track is the raised surface and the lens the `primary` thumb with `onPrimary` labels,
+  with or without Liquid Glass and with no shadow: the glass lens (the dock's `lens` pane over a `pill` track) was dark
+  and heavily shadowed on a phone, so it was taken out; a glass version should start from the lens's brightness and
+  shadow.
 - Deliberate deviations: (1) the control is 44 tall with a 4 inset and 15 pt labels (the thumb 36 tall), where iOS is
   32, 2 and 13: the size the theme page's switchers had before they became iOS's, kept at the user's word on 12-09;
   the segment width fitted to its labels is the widest label plus 28, and the lengths measured under a finger are
-  scaled by 1.286 as above; (2) the track and the resting thumb are the measured grays whatever the seed, as
-  systemFill ignores it; (3) on glass the track is a glass pane, where iOS 27's is a plain fill; (4) with Liquid Glass
-  off the lifted lens is the opaque resting fill with its shadow, where iOS's is clear glass with a rim, so a lens
-  over two labels hides the track under it; (5) the shadow is used in dark as measured in light, where it cannot be
-  seen on black; (6) the stretch is one spring on the center's speed, which reproduces the peaks (+17% and −19% at
-  1200 pt/s, and the squash on stopping) to about 5 pt of width, not iOS's two edges with different springs, so a
-  tap's slide does not run 8 pt past its target and its trailing edge does not lag; (7) not measured and FlClash's
-  own: the distance beyond which a slide lifts the lens (fitted on three traces), the shadow's strength following the
-  lift spring (it was fitted to the fade of the resting fill only), and a drag starting at the press rather than
-  after the touch slop.
+  scaled by 1.286 as above; (2) the track is the raised surface and the thumb `primary` with `onPrimary` labels, as
+  the app's own switcher was before, not iOS's measured grays, and no Liquid Glass lens or shadow (see above);
+  (3) the stretch is one spring on the center's speed, which reproduces the peaks (+17% and −19% at 1200 pt/s, and the
+  squash on stopping) to about 5 pt of width, not iOS's two edges with different springs, so a tap's slide does not
+  run 8 pt past its target and its trailing edge does not lag; (4) not measured and FlClash's own: the distance beyond
+  which a slide lifts the lens (fitted on three traces), and a drag starting at the press rather than after the touch
+  slop.
 
 ## Tab bar layout
 

@@ -1075,40 +1075,38 @@ over it, as iOS's does, and lets go 0.2 s after the change, as LiquidGlassKit's 
 
 ## Tab Switchers
 
-Two controls switch a page between a few views, and each has one place.
+Three controls switch a page between a few views, and each has one place.
 
-- `SegmentedControl` (`prism_ui/lib/segmented_control.dart`) is iOS 27's UISegmentedControl and the default, 44 tall
-  with 15 pt labels (iOS is 32 and 13; Segmented control in `.agents/ios-measurements.md`): a pill
-  of equal segments with a sliding thumb that can be dragged. It switches the view of a page or sheet that is
-  otherwise a plain list: the traffic statistics' day, week and month, the requests page's connections, HTTP and
-  DNS, the status filter of the logs page on desktop, the tabs of a record's detail, and a settings choice of two or three, such as
-  the palette's three pickers. It is one component for all of them: `stretches` shares the width a phone gives it,
-  and unset it is as wide as its longest label takes. It takes no size, color or icon, so every page's switcher
-  looks alike. Its measured values and the springs are in Segmented control in `.agents/ios-measurements.md`.
-- `ConnectedButton` and `ConnectedButtonGroup` are M3 Expressive's connected buttons: the ends round off the group,
-  the inner corners stay tight, the chosen one turns into a pill in solid `primary` and each swells under a press.
-  They are for the pages that carry the app's character: the home page's dashboard cards (outbound mode, the live
-  connections feed), where the switch is the card's content and may carry a glyph or a count. Do not use them to
-  switch the view of an ordinary page, and do not add a third look.
-- The proxies page's group tabs are neither: a strip of chips that scrolls and offers a menu of every group once
+- `ConnectedButtonBar` (`prism_ui/lib/connected_button.dart`) is M3 Expressive's connected buttons with a label each,
+  sharing the width: the traffic statistics' day, week and month, the requests page's connections, HTTP and DNS, and
+  the log level filter on desktop.
+- `SizedSegmentedControl` (`prism_ui/lib/sized_segmented_control.dart`) is a pill as tall as a button of a
+  `TonalButtonSize`, each segment as wide as its label, with a sliding thumb in `primary`: the tabs of a record's
+  detail. It is the control the app had before the iOS 27 one, kept under another name.
+- `SegmentedControl` (`prism_ui/lib/segmented_control.dart`) is iOS 27's UISegmentedControl as measured, at 44 tall
+  with 15 pt labels (iOS is 32 and 13; Segmented control in `.agents/ios-measurements.md`), and the theme page's
+  switcher: the text scale choice and the palette's pickers. It is solid whether Liquid Glass is on or not, a raised
+  track under a `primary` thumb with `onPrimary` labels and no shadow: the glass lens came out dark and heavily
+  shadowed on a phone, so before a glass version comes back, check the lens's brightness and its shadow first. A
+  press on the thumb lifts it to a droplet that follows the finger and stretches with its speed; letting go chooses
+  the segment under the finger.
+- `ConnectedButton` and `ConnectedButtonGroup` also carry the home page's dashboard cards (outbound mode, the live
+  connections feed), where the switch is the card's content and may carry a glyph or a count. Do not add a fourth
+  look.
+- The proxies page's group tabs are none of these: a strip of chips that scrolls and offers a menu of every group once
   they overflow is navigation among dozens of groups, not a switch between a few views, so it stays a run of choice
   chips (Chosen segment in `.agents/surfaces.md`).
 
-With Liquid Glass on, the control's track is the dock's `pill` pane and a held thumb lifts into the dock's `lens`;
-off, the track is the measured fill and the lens the resting thumb's fill with its shadow.
+A held or sliding `SegmentedControl` lens reaches past the control, 6.3 above and below and 11.4 past its ends where
+it stands, and more when dragged and flicked: up to 10 above and below when it squashes on stopping, and up to 36
+past an end it is dragged to while it stretches (segments up to 120 wide; wider ones stretch further).
+`segmentedControlOverhangY` is the first of those, and the theme page's text scale control leaves it between itself
+and the card under it: a clipping ancestor cuts the lens and a later sibling paints over it. Across, a page margin is
+16 to 20, so a lens dragged to an end goes up to 20 past the screen's edge on a phone.
 
-A held or sliding lens reaches past the control, 6.3 above and below and 11.4 past its ends where it stands, and
-more when dragged and flicked: up to 10 above and below when it squashes on stopping, and up to 36 past an end it
-is dragged to while it stretches (segments up to 120 wide; wider ones stretch further). `segmentedControlOverhangY`
-is the first of those, and a page leaves it where it can: a clipping ancestor cuts the lens and a later sibling
-paints over it. The requests and logs headers sit that far from the top, the desktop detail tabs sit in a scroll
-view padded by it above and below and by the page margin across (the scroll view's clip is kept), and the theme
-page's text scale control is the same from the card under it. Across, a page margin is 16 to 20, so a lens dragged to
-an end goes up to 20 past the screen's edge on a phone.
-
-The control itself is sized by its constraints alone and is its own repaint boundary, so a lens's frames lay out and repaint nothing outside it:
-`segmented_control_test.dart` in `prism_ui` pins that with glass on and off, with the labels' boundary left
-unpainted and, on glass, one snapshot a frame for the track and the lens.
+The control itself is sized by its constraints alone and is its own repaint boundary, so a lens's frames lay out and
+repaint nothing outside it: `segmented_control_test.dart` in `prism_ui` pins that, with the labels' boundary left
+unpainted.
 
 ## Popup Motion
 

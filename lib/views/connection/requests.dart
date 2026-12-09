@@ -492,7 +492,7 @@ class _RequestsHeader extends StatelessWidget {
             padding: EdgeInsets.symmetric(
               horizontal: context.listInsets.margin,
             ),
-            child: SegmentedControl<RequestsSegment>(
+            child: ConnectedButtonBar<RequestsSegment>(
               segments: [
                 (
                   RequestsSegment.connections,
@@ -524,4 +524,4 @@ bool _showsHttp(PatchClashConfig state) => httpCapturing(state);
 
 bool _offersCapture(PatchClashConfig state) => state.mitm.enable;
 
-const _headerTop = segmentedControlOverhangY;
+const _headerTop = 4.0;

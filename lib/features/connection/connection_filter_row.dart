@@ -214,7 +214,7 @@ class _PickerButton extends StatelessWidget {
 }
 
 class _StatusTabs<T extends Object, S extends Enum> extends StatelessWidget {
-  static const _tabWidth = 120.0;
+  static const _tabWidth = 104.0;
 
   final ConditionFilterController<T, S> controller;
 
@@ -228,7 +228,7 @@ class _StatusTabs<T extends Object, S extends Enum> extends StatelessWidget {
       ),
       child: ListenableBuilder(
         listenable: controller.counted,
-        builder: (context, _) => SegmentedControl<S>(
+        builder: (context, _) => ConnectedButtonBar<S>(
           segments: [
             for (final status in controller.statuses)
               (

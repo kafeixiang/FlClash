@@ -266,10 +266,7 @@ class _LogsViewState extends ConsumerState<LogsView>
               searchState: AppBarSearchState(onSearch: _listController.search),
               title: context.appLocalizations.logs,
               header: Padding(
-                padding: const EdgeInsets.only(
-                  top: segmentedControlOverhangY,
-                  bottom: 12,
-                ),
+                padding: const EdgeInsets.only(top: 4, bottom: 12),
                 child: ConditionFilterRow(
                   controller: _filters,
                   statusTabs: !mobile,

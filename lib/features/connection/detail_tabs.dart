@@ -53,7 +53,8 @@ class _DetailTabsState extends State<DetailTabs> {
     final index = _index.clamp(0, tabs.length - 1);
     final margin = context.listInsets.margin;
     final compact = ViewScope.isMobileOf(context);
-    final control = SegmentedControl<int>(
+    final control = SizedSegmentedControl<int>(
+      size: TonalButtonSize.section,
       stretches: compact,
       segments: [
         for (final (index, (label, _)) in tabs.indexed) (index, label),
@@ -84,19 +85,13 @@ class _DetailTabsState extends State<DetailTabs> {
                     child: header,
                   ),
                 Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: compact ? margin : 0,
-                  ),
+                  padding: EdgeInsets.symmetric(horizontal: margin),
                   child: compact
                       ? control
                       : Align(
                           alignment: AlignmentDirectional.centerStart,
                           child: SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
-                            padding: EdgeInsets.symmetric(
-                              horizontal: margin,
-                              vertical: segmentedControlOverhangY,
-                            ),
                             child: control,
                           ),
                         ),

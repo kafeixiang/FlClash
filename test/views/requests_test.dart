@@ -535,7 +535,7 @@ void main() {
     );
     final list = tester.getRect(find.byType(ScrollToEndBox));
     final segment = tester.getRect(
-      find.byType(SegmentedControl<RequestsSegment>),
+      find.byType(ConnectedButtonBar<RequestsSegment>),
     );
     expect(
       tester.getRect(find.byTooltip('Search')).left,
@@ -1280,29 +1280,6 @@ void main() {
     await teardownView(tester);
   });
 
-  testWidgets('a desktop detail\'s tabs sit inside their scroll view with room '
-      'for a lifted lens', (tester) async {
-    seedRequests([_tracker(id: 1, host: 'alpha.test')]);
-
-    await pumpRequests(tester);
-    await tester.tap(find.text('alpha.test'));
-    await tester.pumpAndSettle();
-
-    final control = tester.getRect(find.byType(SegmentedControl<int>).last);
-    final scroll = tester.getRect(
-      find
-          .ancestor(
-            of: find.byType(SegmentedControl<int>).last,
-            matching: find.byType(SingleChildScrollView),
-          )
-          .first,
-    );
-    expect(control.left - scroll.left, greaterThanOrEqualTo(12));
-    expect(control.top - scroll.top, segmentedControlOverhangY);
-    expect(scroll.bottom - control.bottom, segmentedControlOverhangY);
-    await teardownView(tester);
-  });
-
   testWidgets('a phone\'s detail opens half way with its head and tabs in '
       'view, and its content swiped up opens it all the way', (tester) async {
     seedRequests([_tracker(id: 1, host: 'alpha.test')]);
@@ -1317,7 +1294,7 @@ void main() {
       closeTo(_listSize.height * (1 - snapSheetDetents.first), 1),
     );
     expect(
-      tester.getBottomLeft(find.byType(SegmentedControl<int>)).dy,
+      tester.getBottomLeft(find.byType(SizedSegmentedControl<int>)).dy,
       lessThan(_listSize.height),
     );
 
