@@ -805,6 +805,7 @@
   "torch": "손전등",
   "pickFromAlbum": "앨범에서 선택",
   "scrollToSelected": "선택 항목으로 스크롤",
+  "viewAllInApp": "앱에서 모두 보기 (총 {count}개)",
   "showMore": "펼치기",
   "showLess": "접기",
   "previousMatch": "이전 결과",

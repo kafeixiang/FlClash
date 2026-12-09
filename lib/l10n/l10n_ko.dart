@@ -2655,6 +2655,11 @@ class AppLocalizationsKo extends AppLocalizations {
   String get scrollToSelected => '선택 항목으로 스크롤';
 
   @override
+  String viewAllInApp(Object count) {
+    return '앱에서 모두 보기 (총 $count개)';
+  }
+
+  @override
   String get showMore => '펼치기';
 
   @override

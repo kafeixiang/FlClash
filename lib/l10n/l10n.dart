@@ -4941,6 +4941,12 @@ abstract class AppLocalizations {
   /// **'Scroll to selected'**
   String get scrollToSelected;
 
+  /// No description provided for @viewAllInApp.
+  ///
+  /// In en, this message translates to:
+  /// **'View all in app ({count} total)'**
+  String viewAllInApp(Object count);
+
   /// No description provided for @showMore.
   ///
   /// In en, this message translates to:

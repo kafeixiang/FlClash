@@ -805,6 +805,7 @@
   "torch": "手电筒",
   "pickFromAlbum": "从相册选择",
   "scrollToSelected": "滚动到已选",
+  "viewAllInApp": "在应用中查看全部（共 {count} 个）",
   "showMore": "展开",
   "showLess": "收起",
   "previousMatch": "上一个匹配",

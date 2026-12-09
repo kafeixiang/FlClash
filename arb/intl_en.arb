@@ -897,6 +897,7 @@
   "torch": "Flashlight",
   "pickFromAlbum": "Choose from album",
   "scrollToSelected": "Scroll to selected",
+  "viewAllInApp": "View all in app ({count} total)",
   "showMore": "Expand",
   "showLess": "Collapse",
   "previousMatch": "Previous match",

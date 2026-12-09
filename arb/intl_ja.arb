@@ -805,6 +805,7 @@
   "torch": "ライト",
   "pickFromAlbum": "アルバムから選択",
   "scrollToSelected": "選択項目へスクロール",
+  "viewAllInApp": "アプリですべて表示（全 {count} 件）",
   "showMore": "展開",
   "showLess": "折りたたむ",
   "previousMatch": "前の一致",

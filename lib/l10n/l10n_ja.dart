@@ -2606,6 +2606,11 @@ class AppLocalizationsJa extends AppLocalizations {
   String get scrollToSelected => '選択項目へスクロール';
 
   @override
+  String viewAllInApp(Object count) {
+    return 'アプリですべて表示（全 $count 件）';
+  }
+
+  @override
   String get showMore => '展開';
 
   @override

@@ -2729,6 +2729,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get scrollToSelected => 'Scroll to selected';
 
   @override
+  String viewAllInApp(Object count) {
+    return 'View all in app ($count total)';
+  }
+
+  @override
   String get showMore => 'Expand';
 
   @override

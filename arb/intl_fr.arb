@@ -805,6 +805,7 @@
   "torch": "Lampe torche",
   "pickFromAlbum": "Choisir dans l’album",
   "scrollToSelected": "Défiler jusqu’à la sélection",
+  "viewAllInApp": "Tout voir dans l’app ({count} au total)",
   "showMore": "Développer",
   "showLess": "Réduire",
   "previousMatch": "Résultat précédent",

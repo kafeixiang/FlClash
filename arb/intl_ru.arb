@@ -805,6 +805,7 @@
   "torch": "Фонарик",
   "pickFromAlbum": "Выбрать из галереи",
   "scrollToSelected": "Прокрутить к выбранному",
+  "viewAllInApp": "Показать все в приложении (всего {count})",
   "showMore": "Развернуть",
   "showLess": "Свернуть",
   "previousMatch": "Предыдущее совпадение",

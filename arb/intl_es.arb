@@ -805,6 +805,7 @@
   "torch": "Linterna",
   "pickFromAlbum": "Elegir del álbum",
   "scrollToSelected": "Ir a la selección",
+  "viewAllInApp": "Ver todo en la app ({count} en total)",
   "showMore": "Expandir",
   "showLess": "Contraer",
   "previousMatch": "Coincidencia anterior",
