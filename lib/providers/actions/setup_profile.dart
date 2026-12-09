@@ -97,7 +97,9 @@ class _SetupProfileBuilder {
         mitmModules: setupState.mitmModules,
         tailscale: await _ref
             .read(tailscaleSettingProvider)
-            .withDefaultHostname(readDeviceNames),
+            .withDefaultHostname(
+              () => _ref.read(tailnetDefaultHostnameProvider.future),
+            ),
         keepOverlay: profileBase != null,
       ),
     );

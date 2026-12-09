@@ -3435,21 +3435,17 @@ void main() {
           tailscaleSettingProvider.overrideWithBuild(
             (_, _) => const Tailscale(enable: true),
           ),
+          tailnetDefaultHostnameProvider.overrideWith((_) async => 'desk'),
           coreHandlerProvider.overrideWithValue(mocks.controller),
           setupActionProvider.overrideWith(SetupAction.new),
         ],
       );
       addTearDown(scoped.dispose);
       addTearDown(() => globalState.appliedConfig = const AppliedUnknown());
-      final shown = scoped.listen(
-        tailnetDefaultHostnameProvider.future,
-        (_, _) {},
-      );
-
       await scoped.read(setupActionProvider.notifier).applyProfile(force: true);
 
       final mesh = overlay!['mesh'] as Map;
-      expect((mesh['tailscale'] as Map)['hostname'] ?? '', await shown.read());
+      expect((mesh['tailscale'] as Map)['hostname'], 'desk');
     });
 
     test('a profile file leaves its bulk sections in the Core and records '

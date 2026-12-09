@@ -328,4 +328,6 @@ final app = system.isAndroid ? App() : null;
 
 // Android's host name is "localhost".
 Future<List<String>> readDeviceNames() async =>
-    await app?.getDeviceNames() ?? [Platform.localHostname.split('.').first];
+    await app?.getDeviceNames() ?? hostDeviceNames(Platform.localHostname);
+
+List<String> hostDeviceNames(String hostName) => [hostName.split('.').first];

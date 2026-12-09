@@ -28,9 +28,9 @@ List<String> ruleBaseTargets(Ref ref) {
   return [...RuleTarget.baseTargetNames, ...ref.watch(meshOutboundsProvider)];
 }
 
-@riverpod
-Future<String> tailnetDefaultHostname(Ref ref) {
-  return defaultTailscaleHostname(readDeviceNames);
+@Riverpod(keepAlive: true)
+Future<String> tailnetDefaultHostname(Ref ref) async {
+  return defaultTailscaleHostname(await readDeviceNames());
 }
 
 @riverpod

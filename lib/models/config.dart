@@ -586,12 +586,12 @@ const tailscaleOutbound = 'TAILSCALE';
 
 extension TailscaleExt on Tailscale {
   Future<Tailscale> withDefaultHostname(
-    Future<List<String>> Function() deviceNames,
+    Future<String> Function() defaultHostname,
   ) async {
     if (!enable || hostname.isNotEmpty) {
       return this;
     }
-    return copyWith(hostname: await defaultTailscaleHostname(deviceNames));
+    return copyWith(hostname: await defaultHostname());
   }
 
   Map<String, Object> coreJson() => {
@@ -606,9 +606,7 @@ extension TailscaleExt on Tailscale {
   };
 }
 
-Future<String> defaultTailscaleHostname(
-  Future<List<String>> Function() deviceNames,
-) async => (await deviceNames())
+String defaultTailscaleHostname(List<String> deviceNames) => deviceNames
     .map(_dnsLabel)
     .firstWhere((label) => label.contains(RegExp('[a-z]')), orElse: () => '');
 

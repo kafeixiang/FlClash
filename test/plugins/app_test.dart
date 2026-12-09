@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:fl_clash/common/boot_record.dart';
 import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/common/exception.dart';
+import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/app.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -155,6 +156,13 @@ void main() {
 
     expect(await App().getDeviceNames(), ['My phone', 'Pixel 8']);
     expect(method, 'getDeviceNames');
+  });
+
+  test('names a desktop after the first label of its host name', () {
+    expect(
+      defaultTailscaleHostname(hostDeviceNames('Johns-MacBook-Pro.fritz.box')),
+      'johns-macbook-pro',
+    );
   });
 
   test('answers no device name when Android cannot read one', () async {

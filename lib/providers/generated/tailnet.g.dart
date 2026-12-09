@@ -148,7 +148,7 @@ final class TailnetDefaultHostnameProvider
         argument: null,
         retry: null,
         name: r'tailnetDefaultHostnameProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -168,7 +168,7 @@ final class TailnetDefaultHostnameProvider
 }
 
 String _$tailnetDefaultHostnameHash() =>
-    r'05c0b668f5d00382e62c12182c4f8f233f661e5b';
+    r'f40ee5238b95e9bfe3168ec16d2465c9dcc6f0f1';
 
 @ProviderFor(tailnetStatus)
 final tailnetStatusProvider = TailnetStatusProvider._();

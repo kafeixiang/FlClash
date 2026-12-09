@@ -713,7 +713,9 @@ void main() {
       List<String> names, [
       Tailscale base = enabled,
     ]) async {
-      final tailscale = await base.withDefaultHostname(() async => names);
+      final tailscale = await base.withDefaultHostname(
+        () async => defaultTailscaleHostname(names),
+      );
       return tailscale.coreJson()['hostname'];
     }
 
@@ -742,7 +744,7 @@ void main() {
     });
 
     test('asks for no name while off', () async {
-      Future<List<String>> unexpected() => throw StateError('asked');
+      Future<String> unexpected() => throw StateError('asked');
       const off = Tailscale();
       expect(await off.withDefaultHostname(unexpected), off);
     });
