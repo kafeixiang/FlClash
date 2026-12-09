@@ -235,8 +235,8 @@ class TailscaleView extends ConsumerWidget {
                 update: (state, value) => state.copyWith(hostname: value),
                 validator: validateHost,
                 emptyText: defaultName.isEmpty
-                    ? null
-                    : appLocalizations.defaultNamed(defaultName),
+                    ? appLocalizations.optional
+                    : appLocalizations.optionalUsesNamed(defaultName),
               ),
               _tailscaleText(
                 title: (l) => l.controlServer,
@@ -244,7 +244,7 @@ class TailscaleView extends ConsumerWidget {
                 update: (state, value) => state.copyWith(controlUrl: value),
                 validator: validateControlUrl,
                 keyboardType: TextInputType.url,
-                emptyText: appLocalizations.defaultControlServer,
+                emptyText: appLocalizations.optionalUsesOfficialControl,
               ),
               const _AuthKeyItem(),
               ListItem.open(

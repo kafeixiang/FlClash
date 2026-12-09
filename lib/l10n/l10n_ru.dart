@@ -4581,12 +4581,12 @@ class AppLocalizationsRu extends AppLocalizations {
   String get authKey => 'Ключ авторизации';
 
   @override
-  String defaultNamed(Object name) {
-    return 'По умолчанию: $name';
+  String optionalUsesNamed(Object name) {
+    return 'Необязательно: иначе $name';
   }
 
   @override
-  String get defaultControlServer => 'По умолчанию: Tailscale';
+  String get optionalUsesOfficialControl => 'Необязательно: иначе Tailscale';
 
   @override
   String get authKeyEmptyTip => 'Необязательно: вход через браузер';

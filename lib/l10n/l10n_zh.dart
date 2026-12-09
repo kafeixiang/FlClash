@@ -4322,12 +4322,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get authKey => '认证密钥';
 
   @override
-  String defaultNamed(Object name) {
-    return '默认：$name';
+  String optionalUsesNamed(Object name) {
+    return '可选，留空用 $name';
   }
 
   @override
-  String get defaultControlServer => '默认：Tailscale 官方';
+  String get optionalUsesOfficialControl => '可选，留空用 Tailscale 官方服务器';
 
   @override
   String get authKeyEmptyTip => '可选，留空用浏览器登录';

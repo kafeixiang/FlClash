@@ -8031,17 +8031,17 @@ abstract class AppLocalizations {
   /// **'Auth key'**
   String get authKey;
 
-  /// No description provided for @defaultNamed.
+  /// No description provided for @optionalUsesNamed.
   ///
   /// In en, this message translates to:
-  /// **'Default: {name}'**
-  String defaultNamed(Object name);
+  /// **'Optional, empty uses {name}'**
+  String optionalUsesNamed(Object name);
 
-  /// No description provided for @defaultControlServer.
+  /// No description provided for @optionalUsesOfficialControl.
   ///
   /// In en, this message translates to:
-  /// **'Default: official Tailscale'**
-  String get defaultControlServer;
+  /// **'Optional, empty uses official Tailscale'**
+  String get optionalUsesOfficialControl;
 
   /// No description provided for @authKeyEmptyTip.
   ///

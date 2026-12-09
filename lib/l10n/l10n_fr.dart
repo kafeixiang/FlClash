@@ -4635,12 +4635,13 @@ class AppLocalizationsFr extends AppLocalizations {
   String get authKey => 'Clé d’authentification';
 
   @override
-  String defaultNamed(Object name) {
-    return 'Par défaut : $name';
+  String optionalUsesNamed(Object name) {
+    return 'Facultatif, sinon $name';
   }
 
   @override
-  String get defaultControlServer => 'Par défaut : serveur Tailscale';
+  String get optionalUsesOfficialControl =>
+      'Facultatif, sinon serveur Tailscale';
 
   @override
   String get authKeyEmptyTip => 'Facultatif, sinon par navigateur';

@@ -48,11 +48,15 @@ void main() {
     tester,
   ) async {
     final container = await pumpView(tester);
-    const controlServer = 'Default: official Tailscale';
+    const controlServer = 'Optional, empty uses official Tailscale';
     const authKey = 'Optional, empty signs in by browser';
 
     for (final (title, text, hint) in [
-      ('Device name', 'Default: mi-11', 'Default: mi-11'),
+      (
+        'Device name',
+        'Optional, empty uses mi-11',
+        'Optional, empty uses mi-11',
+      ),
       ('Control server', controlServer, controlServer),
       ('Auth key', authKey, 'Optional'),
     ]) {
@@ -78,7 +82,7 @@ void main() {
     expect(find.text('laptop'), findsOneWidget);
     expect(find.text('https://hs.example.com'), findsOneWidget);
     expect(find.text('••••••••'), findsOneWidget);
-    expect(find.textContaining('Default:'), findsNothing);
+    expect(find.textContaining('empty uses'), findsNothing);
     expect(find.text(authKey), findsNothing);
   });
 }

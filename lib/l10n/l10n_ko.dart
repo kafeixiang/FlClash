@@ -4446,12 +4446,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get authKey => '인증 키';
 
   @override
-  String defaultNamed(Object name) {
-    return '기본값: $name';
+  String optionalUsesNamed(Object name) {
+    return '선택 사항, 비우면 $name';
   }
 
   @override
-  String get defaultControlServer => '기본값: Tailscale 공식';
+  String get optionalUsesOfficialControl => '선택 사항, 비우면 Tailscale 공식';
 
   @override
   String get authKeyEmptyTip => '선택 사항, 비우면 브라우저 로그인';
