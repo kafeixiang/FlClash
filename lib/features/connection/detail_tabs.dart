@@ -91,6 +91,7 @@ class _DetailTabsState extends State<DetailTabs> {
                           alignment: AlignmentDirectional.centerStart,
                           child: SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
+                            clipBehavior: Clip.none,
                             child: control,
                           ),
                         ),

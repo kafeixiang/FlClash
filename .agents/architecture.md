@@ -1095,9 +1095,15 @@ Two controls switch a page between a few views, and each has one place.
   chips (Chosen segment in `.agents/surfaces.md`).
 
 With Liquid Glass on, the control's track is the dock's `pill` pane and a held thumb lifts into the dock's `lens`;
-off, they are the measured fills. Moving the thumb rebuilds the thumb and repaints its own boundary only, and a
-frame of a drag with glass on takes one snapshot for the track and the lens; `segmented_control_test.dart` in
-`prism_ui` pins both counts.
+off, the track is the measured fill and the lens the resting thumb's fill with its shadow. A held or sliding lens grows
+past the control, 6 above and below and 11 past its ends, and a later sibling or a clipping ancestor cuts it: leave 7
+above and below and 12 beside the control (the pages' switchers sit 8 or more from the neighbors above and below and 16 from
+the edge; the desktop status tabs sit 8 from the order button beside them, which paints over the last 3 of a lens
+dragged to the end), and do not put it in a scroll view that clips (the desktop detail tabs' horizontal scroll view
+has `Clip.none`).
+Moving the lens rebuilds the lens and repaints its own boundary, the clip over the labels and the lens's labels only,
+and a frame of a drag or a slide with glass on takes one snapshot for the track and the lens; `segmented_control_test.dart`
+in `prism_ui` pins both counts.
 
 ## Popup Motion
 

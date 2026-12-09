@@ -203,22 +203,33 @@ Touch, measured on a 362 × 32 control whose resting selection is 116 × 28:
   damped (about 78 and 12.5, rms 6.4), which is the stretch.
 - Light over a white page: the lifted lens's inside reads 226 over the track's 238, with a bright iridescent rim. Dark
   over black: the inside reads 27 over the track's 28, so only the thin rim shows, and the shadow is invisible.
-- FlClash implementation: `SegmentedControl` (`prism_ui/lib/segmented_control.dart`) takes the resting sizes and
-  colors and the slide spring. The thumb is dragged by a horizontal recognizer that only a press on the thumb starts,
-  from the press and not after the touch slop. On glass the track is the dock's `pill` pane, and a held thumb fades its
-  fill out into the `lens` pane of the dock, with the shadow measured here.
+- FlClash implementation: `SegmentedControl` (`prism_ui/lib/segmented_control.dart`) at 44 tall (see deviation 1)
+  carries every length measured under a finger over by the thumbs' ratio, 36 to 28 (1.286): the lens grows 15.4 each
+  side across and 10.3 along the height, its shadow is blur 3.9 and offset (0, 9), a slide long enough to lift it is
+  32, and the center may go 12 past the end segments' centers. The springs are not scaled. One ticker moves the lens
+  center, its lift and its stretch together; a press on the thumb lifts at once (stiffness 600, damping 48), the
+  center follows the finger (500, 39) and goes to the chosen segment after a release or a tap (the slide spring, 240.25
+  and 26.35), and a lift also happens while a slide of more than 32 lasts. The stretch is a spring (162, 7.6) fed by
+  the center's speed in iOS points (gain 1.2e-4 per pt/s), the width multiplied by it and the height divided by its
+  1.07th power. A release chooses the segment the finger is over. A press on another segment fades that label to 0.2 and
+  back with a critically damped spring of ω 13 s⁻¹. The labels are drawn twice, in the regular weight under the
+  control with the lens's shape cut out and in the chosen weight inside the lens (a painter, so a screen reader and a
+  test find each label once). On glass the track is the dock's `pill` pane and the lifted lens the dock's `lens` pane,
+  the resting fill fading out as it lifts; off, the lens stays the resting fill, white in light and (90, 90, 95) in
+  dark, with the shadow, and nothing else is drawn on its edge.
 - Deliberate deviations: (1) the control is 44 tall with a 4 inset and 15 pt labels (the thumb 36 tall), where iOS is
   32, 2 and 13: the size the theme page's switchers had before they became iOS's, kept at the user's word on 12-09;
-  the segment width fitted to its labels is the widest label plus 28; (2) the track and the resting thumb are the
-  measured grays whatever the seed, as systemFill ignores it; (3) on glass the track is a glass pane, where iOS 27's is
-  a plain fill; (4) a pressed unselected segment shows the app's ink, where iOS dims its label to 0.2; (5) the lifted
-  lens neither grows, takes the chosen weight over the labels it covers, nor stretches; (6) the shadow is used in dark
-  as measured in light, where it cannot be seen on black; (7) the thumb stays inside the track at the ends, where the
-  measured slide's 0.6% overshoot would show, so a flick from an end segment never leaves it; (8) not measured and
-  FlClash's own: the 200 ms for the labels to change weight, the lift spring's use for the lens's strength and the
-  shadow (it was fitted to the fade of the resting fill only), a release choosing the segment nearest the thumb's
-  center with the finger's velocity carried into the slide, and a drag starting at the press rather than after the
-  touch slop.
+  the segment width fitted to its labels is the widest label plus 28, and the lengths measured under a finger are
+  scaled by 1.286 as above; (2) the track and the resting thumb are the measured grays whatever the seed, as
+  systemFill ignores it; (3) on glass the track is a glass pane, where iOS 27's is a plain fill; (4) with Liquid Glass
+  off the lifted lens is the opaque resting fill with its shadow, where iOS's is clear glass with a rim, so a lens
+  over two labels hides the track under it; (5) the shadow is used in dark as measured in light, where it cannot be
+  seen on black; (6) the stretch is one spring on the center's speed, which reproduces the peaks (+17% and −19% at
+  1200 pt/s, and the squash on stopping) to about 5 pt of width, not iOS's two edges with different springs, so a
+  tap's slide does not run 8 pt past its target and its trailing edge does not lag; (7) not measured and FlClash's
+  own: the distance beyond which a slide lifts the lens (fitted on three traces), the shadow's strength following the
+  lift spring (it was fitted to the fade of the resting fill only), and a drag starting at the press rather than
+  after the touch slop.
 
 ## Tab bar layout
 
