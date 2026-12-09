@@ -3291,7 +3291,8 @@ void main() {
       );
       var rejecting = false;
       var coreProxies = profileProxies;
-      final book = ProxyBook();
+      final worker = ProxyWorker();
+      addTearDown(worker.close);
       when(
         () => mocks.api.inspectProfile(any()),
       ).thenAnswer((_) async => _inspected());
@@ -3321,7 +3322,7 @@ void main() {
             (_, profileId) =>
                 nullProfileSetupState.copyWith(profileId: profileId),
           ),
-          proxyBookProvider.overrideWithValue(book),
+          proxyWorkerProvider.overrideWithValue(worker),
           coreHandlerProvider.overrideWithValue(mocks.controller),
           setupActionProvider.overrideWith(SetupAction.new),
         ],
@@ -3340,7 +3341,7 @@ void main() {
 
       // The Core's change reaches the app after the apply has returned.
       Future<void> watchReports() {
-        book.apply(ProxiesReset(coreProxies));
+        worker.apply(ProxiesReset(coreProxies));
         return scoped.read(proxiesActionProvider.notifier).updateGroups();
       }
 

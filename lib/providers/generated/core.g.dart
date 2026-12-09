@@ -185,43 +185,43 @@ final class CoreStateSyncProvider
 
 String _$coreStateSyncHash() => r'30a64c8adb4793928b90822af2fdde0bf69b631d';
 
-@ProviderFor(proxyBook)
-final proxyBookProvider = ProxyBookProvider._();
+@ProviderFor(proxyWorker)
+final proxyWorkerProvider = ProxyWorkerProvider._();
 
-final class ProxyBookProvider
-    extends $FunctionalProvider<ProxyBook, ProxyBook, ProxyBook>
-    with $Provider<ProxyBook> {
-  ProxyBookProvider._()
+final class ProxyWorkerProvider
+    extends $FunctionalProvider<ProxyWorker, ProxyWorker, ProxyWorker>
+    with $Provider<ProxyWorker> {
+  ProxyWorkerProvider._()
     : super(
         from: null,
         argument: null,
         retry: null,
-        name: r'proxyBookProvider',
+        name: r'proxyWorkerProvider',
         isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
 
   @override
-  String debugGetCreateSourceHash() => _$proxyBookHash();
+  String debugGetCreateSourceHash() => _$proxyWorkerHash();
 
   @$internal
   @override
-  $ProviderElement<ProxyBook> $createElement($ProviderPointer pointer) =>
+  $ProviderElement<ProxyWorker> $createElement($ProviderPointer pointer) =>
       $ProviderElement(pointer);
 
   @override
-  ProxyBook create(Ref ref) {
-    return proxyBook(ref);
+  ProxyWorker create(Ref ref) {
+    return proxyWorker(ref);
   }
 
   /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(ProxyBook value) {
+  Override overrideWithValue(ProxyWorker value) {
     return $ProviderOverride(
       origin: this,
-      providerOverride: $SyncValueProvider<ProxyBook>(value),
+      providerOverride: $SyncValueProvider<ProxyWorker>(value),
     );
   }
 }
 
-String _$proxyBookHash() => r'266ba96dad940a620cd180509228c65148e969f6';
+String _$proxyWorkerHash() => r'd791c475eb390d704b962f5f58638a5a9a412015';

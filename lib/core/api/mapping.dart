@@ -20,6 +20,8 @@ import 'package:fl_clash/models/models.dart'
         SubscriptionInfo,
         TrackerInfo,
         Traffic;
+import 'package:freezed_annotation/freezed_annotation.dart'
+    show EqualUnmodifiableListView;
 
 import 'core_api.dart';
 import 'dto.dart';
@@ -344,50 +346,22 @@ ConfigPatch configPatchOf(
   );
 }
 
-/// The groups of a proxy listing in display order, each with its members.
-List<Group> groupsOf(ProxyGroupsDto data) {
-  final nodes = {
-    for (final node in data.nodes)
-      node.name: Proxy(
-        name: node.name,
-        type: node.type,
-        providerName: node.provider,
-      ),
-  };
-  final infos = {for (final group in data.groups) group.name: group};
-  Proxy? member(String name) {
-    if (nodes[name] case final node?) {
-      return node;
-    }
-    return switch (infos[name]) {
-      final group? => Proxy(name: group.name, type: group.type, now: group.now),
-      null => null,
-    };
+Group? groupOf(GroupInfo info, Proxy? Function(String name) memberOf) {
+  final GroupType type;
+  try {
+    type = GroupType.parse(info.type);
+  } on UnimplementedError {
+    return null;
   }
-
-  final groups = <Group>[];
-  for (final name in data.order) {
-    final info = infos[name];
-    if (info == null) {
-      continue;
-    }
-    final GroupType type;
-    try {
-      type = GroupType.parse(info.type);
-    } on UnimplementedError {
-      continue;
-    }
-    groups.add(
-      Group(
-        type: type,
-        all: [for (final name in info.all ?? const <String>[]) ?member(name)],
-        now: info.now,
-        hidden: info.hidden,
-        testUrl: info.testUrl.isEmpty ? null : info.testUrl,
-        icon: info.icon,
-        name: info.name,
-      ),
-    );
-  }
-  return groups;
+  return Group(
+    type: type,
+    all: EqualUnmodifiableListView<Proxy>([
+      for (final name in info.all ?? const <String>[]) ?memberOf(name),
+    ]),
+    now: info.now,
+    hidden: info.hidden,
+    testUrl: info.testUrl.isEmpty ? null : info.testUrl,
+    icon: info.icon,
+    name: info.name,
+  );
 }

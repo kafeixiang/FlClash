@@ -1294,11 +1294,53 @@ void main() {
       ),
     ]);
     harness.feeds.proxies
-      ..add(const ProxiesReset(ProxyGroupsDto(order: ['Old'])))
-      ..add(const ProxiesChanged(ProxyDelta(order: ['New'])));
+      ..add(
+        const ProxiesReset(
+          ProxyGroupsDto(
+            order: ['Old'],
+            groups: [
+              GroupInfo(
+                name: 'Old',
+                type: 'Selector',
+                testUrl: '',
+                hidden: false,
+                icon: '',
+                emptyFallback: '',
+              ),
+            ],
+          ),
+        ),
+      )
+      ..add(
+        const ProxiesChanged(
+          ProxyDelta(
+            order: ['New'],
+            groups: [
+              GroupInfo(
+                name: 'New',
+                type: 'Selector',
+                testUrl: '',
+                hidden: false,
+                icon: '',
+                emptyFallback: '',
+              ),
+            ],
+          ),
+        ),
+      );
     await tester.pump();
 
-    expect(container.read(proxyBookProvider).listing?.order, ['New']);
+    final groups = await tester.runAsync(
+      () => container
+          .read(proxyWorkerProvider)
+          .build(
+            sortType: ProxiesSortType.none,
+            delayMap: const {},
+            selectedMap: const {},
+            defaultTestUrl: '',
+          ),
+    );
+    expect(groups?.map((group) => group.name), ['New']);
     expect(proxies.delays, hasLength(1));
     expect(proxies.delays.single.name, 'node');
     expect(proxies.delays.single.url, 'https://probe.test');

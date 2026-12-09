@@ -23,4 +23,8 @@ ConnectionBook connectionBook(Ref ref) => ConnectionBook();
 CoreStateSync coreStateSync(Ref ref) => CoreStateSync();
 
 @Riverpod(keepAlive: true)
-ProxyBook proxyBook(Ref ref) => ProxyBook();
+ProxyWorker proxyWorker(Ref ref) {
+  final worker = ProxyWorker();
+  ref.onDispose(worker.close);
+  return worker;
+}

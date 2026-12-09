@@ -30,14 +30,6 @@ void main() {
       );
   });
 
-  List<String?> picks() => [
-    for (final group in book.listing!.groups) '${group.name}:${group.now}',
-  ];
-
-  List<String> nodes() => [
-    for (final node in book.listing!.nodes) '${node.name}:${node.type}',
-  ];
-
   test('a change replaces what it names and keeps the rest', () {
     book.apply(
       ProxiesChanged(
@@ -48,9 +40,10 @@ void main() {
       ),
     );
 
-    expect(book.listing!.order, ['G']);
-    expect(picks(), ['G:b']);
-    expect(nodes(), ['a:ss', 'b:trojan']);
+    expect(book.order, ['G']);
+    expect(book.groupOf('G')?.now, 'b');
+    expect(book.nodeOf('a')?.type, 'ss');
+    expect(book.nodeOf('b')?.type, 'trojan');
   });
 
   test('a change drops what it removes and takes a new order', () {
@@ -64,9 +57,11 @@ void main() {
       ),
     );
 
-    expect(book.listing!.order, ['H', 'G']);
-    expect(picks(), ['G:a', 'H:null']);
-    expect(nodes(), ['b:ss']);
+    expect(book.order, ['H', 'G']);
+    expect(book.groupOf('G')?.now, 'a');
+    expect(book.groupOf('H')?.now, isNull);
+    expect(book.nodeOf('a'), isNull);
+    expect(book.nodeOf('b')?.type, 'ss');
   });
 
   test('a name can turn from a node into a group', () {
@@ -74,21 +69,27 @@ void main() {
       ProxiesChanged(ProxyDelta(groups: [_group('a')], removed: const ['a'])),
     );
 
-    expect(picks(), ['G:a', 'a:null']);
-    expect(nodes(), ['b:ss']);
+    expect(book.groupOf('G')?.now, 'a');
+    expect(book.groupOf('a')?.name, 'a');
+    expect(book.nodeOf('a'), isNull);
+    expect(book.nodeOf('b')?.type, 'ss');
   });
 
   test('a Core with no config lists nothing and leaves nothing behind', () {
     book.apply(const ProxiesReset(ProxyGroupsDto()));
 
-    expect(book.listing, isNull);
+    expect(book.order, isEmpty);
+    expect(book.groupOf('G'), isNull);
+    expect(book.nodeOf('a'), isNull);
 
     book.apply(
       ProxiesChanged(ProxyDelta(order: const ['H'], groups: [_group('H')])),
     );
 
-    expect(picks(), ['H:null']);
-    expect(nodes(), isEmpty);
+    expect(book.order, ['H']);
+    expect(book.groupOf('H')?.name, 'H');
+    expect(book.groupOf('G'), isNull);
+    expect(book.nodeOf('b'), isNull);
   });
 
   test('a snapshot replaces everything', () {
@@ -96,8 +97,10 @@ void main() {
       ProxiesReset(ProxyGroupsDto(order: const ['H'], groups: [_group('H')])),
     );
 
-    expect(book.listing!.order, ['H']);
-    expect(picks(), ['H:null']);
-    expect(nodes(), isEmpty);
+    expect(book.order, ['H']);
+    expect(book.groupOf('H')?.name, 'H');
+    expect(book.groupOf('G'), isNull);
+    expect(book.nodeOf('a'), isNull);
+    expect(book.nodeOf('b'), isNull);
   });
 }

@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/mitm_module_file.dart';
 import 'package:fl_clash/common/mitm_network.dart';
-import 'package:fl_clash/core/api/mapping.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:flutter/foundation.dart';
@@ -39,23 +38,6 @@ String? _readTextFile(String path) {
     return null;
   }
   return utf8.decode(file.readAsBytesSync());
-}
-
-Future<List<Group>> toGroupsTask(ComputeGroupsState data) async {
-  return compute<ComputeGroupsState, List<Group>>(buildGroups, data);
-}
-
-@visibleForTesting
-Future<List<Group>> buildGroups(ComputeGroupsState state) async {
-  final groups = groupsOf(state.proxyGroups);
-  if (groups.isEmpty) return [];
-  return computeSort(
-    groups: groups,
-    sortType: state.sortType,
-    delayMap: state.delayMap,
-    selectedMap: state.selectedMap,
-    defaultTestUrl: state.defaultTestUrl,
-  );
 }
 
 Future<ClashConfig> clashConfigTask(Map<String, dynamic> data) async {

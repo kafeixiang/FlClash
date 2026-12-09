@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,41 +41,6 @@ void main() {
     expect(config['proxy-groups'].first['proxies'], [name]);
   });
 
-  test('toGroupsTask converts, selects, and sorts core proxy data', () async {
-    final groups = await toGroupsTask(
-      const ComputeGroupsState(
-        proxyGroups: ProxyGroupsDto(
-          order: ['Selector'],
-          groups: [
-            GroupInfo(
-              name: 'Selector',
-              type: 'Selector',
-              now: 'Beta',
-              all: ['Zulu', 'Beta', 'missing'],
-              testUrl: '',
-              hidden: false,
-              icon: '',
-              emptyFallback: '',
-            ),
-          ],
-          nodes: [
-            NodeInfo(name: 'Direct', type: 'Direct'),
-            NodeInfo(name: 'Zulu', type: 'Direct'),
-            NodeInfo(name: 'Beta', type: 'Direct'),
-          ],
-        ),
-        sortType: ProxiesSortType.name,
-        delayMap: {},
-        selectedMap: {'Selector': 'Beta'},
-        defaultTestUrl: 'https://example.com/generate_204',
-      ),
-    );
-
-    expect(groups, hasLength(1));
-    expect(groups.single.name, 'Selector');
-    expect(groups.single.all.map((proxy) => proxy.name), ['Beta', 'Zulu']);
-  });
-
   test(
     'clashConfigTask parses core config data off the main isolate',
     () async {
@@ -113,51 +77,6 @@ void main() {
       expect(clashConfig.subRules, ['nested']);
     },
   );
-
-  test('toGroupsTask leaves the source proxy groups untouched', () async {
-    final members = ['Beta'];
-    final state = ComputeGroupsState(
-      proxyGroups: ProxyGroupsDto(
-        order: const ['Selector'],
-        groups: [
-          GroupInfo(
-            name: 'Selector',
-            type: 'Selector',
-            all: members,
-            testUrl: '',
-            hidden: false,
-            icon: '',
-            emptyFallback: '',
-          ),
-        ],
-        nodes: const [NodeInfo(name: 'Beta', type: 'Direct')],
-      ),
-      sortType: ProxiesSortType.none,
-      delayMap: const {},
-      selectedMap: const {},
-      defaultTestUrl: '',
-    );
-
-    await buildGroups(state);
-    await buildGroups(state);
-
-    expect(members, ['Beta']);
-    expect(state.proxyGroups.groups.single.all, ['Beta']);
-  });
-
-  test('toGroupsTask returns empty data without proxies', () async {
-    final groups = await toGroupsTask(
-      const ComputeGroupsState(
-        proxyGroups: ProxyGroupsDto(),
-        sortType: ProxiesSortType.none,
-        delayMap: {},
-        selectedMap: {},
-        defaultTestUrl: '',
-      ),
-    );
-
-    expect(groups, isEmpty);
-  });
 
   test(
     'makeRealProfileTask normalizes runtime config and added rules',

@@ -1,9 +1,7 @@
-import 'package:fl_clash/core/api/dto.dart' show ProxyGroupsDto;
 import 'package:fl_clash/enum/enum.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:prism_ui/color.dart';
 
-import 'app.dart';
 import 'clash_config.dart';
 import 'common.dart';
 import 'config.dart';
@@ -195,17 +193,6 @@ abstract class SharedState with _$SharedState {
 
 extension SharedStateExt on SharedState {
   SharedState get needSyncSharedState => copyWith(setupParams: null);
-}
-
-@freezed
-abstract class ComputeGroupsState with _$ComputeGroupsState {
-  const factory ComputeGroupsState({
-    required ProxyGroupsDto proxyGroups,
-    required ProxiesSortType sortType,
-    required DelayMap delayMap,
-    required Map<String, String> selectedMap,
-    required String defaultTestUrl,
-  }) = _ComputeGroupsState;
 }
 
 @freezed

@@ -95,29 +95,30 @@ class ProxiesAction extends _$ProxiesAction {
 
   Future<void> _buildGroups() async {
     try {
-      final listing = ref.read(proxyBookProvider).listing;
-      if (listing == null) {
-        return;
-      }
       final sortType = ref.read(
         proxiesStyleSettingProvider.select((state) => state.sortType),
       );
       final DelayMap delayMap = sortType == ProxiesSortType.delay
           ? ref.read(delayDataSourceProvider)
           : const {};
-      ref.read(groupsProvider.notifier).value = await toGroupsTask(
-        ComputeGroupsState(
-          proxyGroups: listing,
-          sortType: sortType,
-          delayMap: delayMap,
-          defaultTestUrl: ref.read(
-            patchClashConfigProvider.select((state) => state.testUrl),
-          ),
-          selectedMap: ref.read(
-            currentProfileProvider.select((state) => state?.selectedMap ?? {}),
-          ),
-        ),
-      );
+      final groups = await ref
+          .read(proxyWorkerProvider)
+          .build(
+            sortType: sortType,
+            delayMap: delayMap,
+            defaultTestUrl: ref.read(
+              patchClashConfigProvider.select((state) => state.testUrl),
+            ),
+            selectedMap: ref.read(
+              currentProfileProvider.select(
+                (state) => state?.selectedMap ?? {},
+              ),
+            ),
+          );
+      if (groups == null || !ref.mounted) {
+        return;
+      }
+      ref.read(groupsProvider.notifier).value = groups;
     } catch (e) {
       commonPrint.log(
         'updateGroups failed: $e',
