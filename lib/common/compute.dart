@@ -79,7 +79,6 @@ List<Group> computeHideTimeout({
   if (delayMap.isEmpty) {
     return groups;
   }
-  Set<String>? groupNames;
   List<Group>? updated;
   for (var g = 0; g < groups.length; g++) {
     final group = groups[g];
@@ -98,13 +97,12 @@ List<Group> computeHideTimeout({
         visible?.add(proxy);
         continue;
       }
-      groupNames ??= {for (final item in allGroups) item.name};
       selectedName ??= (allGroups.getGroup(group.name) ?? group)
           .getCurrentSelectedName(selectedMap[group.name] ?? '');
       // A group's delay is its pick's, and hiding it would take away the only
       // way to choose the group where the mode does not show it on its own.
       if (proxy.name == selectedName ||
-          groupNames.contains(proxy.name) ||
+          allGroups.getGroup(proxy.name) != null ||
           _unprobeableProxyTypes.contains(proxy.type)) {
         visible?.add(proxy);
         continue;

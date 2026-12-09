@@ -939,6 +939,84 @@ void main() {
     expect(delays.of('Main'), {'DirectLeaf': 33, 'Auto': 18});
   });
 
+  test('tray delays match across both sparse and orphan-heavy delay maps', () {
+    const autoUrl = 'https://auto.test';
+    final container = ProviderContainer(
+      overrides: [profilesProvider.overrideWith(TestProfiles.new)],
+    );
+    addTearDown(container.dispose);
+    container
+        .read(patchClashConfigProvider.notifier)
+        .update((state) => state.copyWith(mode: Mode.rule));
+    final sparseMembers = [
+      const Proxy(name: 'Auto', type: 'URLTest'),
+      const Proxy(name: 'UnmeasuredAuto', type: 'URLTest'),
+      const Proxy(name: 'DirectLeaf', type: 'Direct'),
+      const Proxy(name: 'ZeroLeaf', type: 'Direct'),
+      for (var i = 0; i < 20; i++) Proxy(name: 'Node-$i', type: 'ss'),
+    ];
+    container.read(groupsProvider.notifier).value = [
+      Group(
+        name: 'Main',
+        type: GroupType.Selector,
+        hidden: false,
+        all: sparseMembers,
+      ),
+      const Group(
+        name: 'Secondary',
+        type: GroupType.Selector,
+        hidden: false,
+        all: [Proxy(name: 'SecondLeaf', type: 'ss')],
+      ),
+      const Group(
+        name: 'Auto',
+        type: GroupType.URLTest,
+        hidden: true,
+        now: 'FastNode',
+        testUrl: autoUrl,
+        all: [Proxy(name: 'FastNode', type: 'ss')],
+      ),
+      const Group(
+        name: 'UnmeasuredAuto',
+        type: GroupType.URLTest,
+        hidden: true,
+        now: 'UnknownNode',
+        testUrl: autoUrl,
+        all: [Proxy(name: 'UnknownNode', type: 'ss')],
+      ),
+    ];
+
+    container.read(delayDataSourceProvider.notifier).value = {
+      defaultTestUrl: {
+        'DirectLeaf': 33,
+        'SecondLeaf': 55,
+        'ZeroLeaf': 0,
+        'Orphan-0': 77,
+        'Auto': 999,
+        'UnmeasuredAuto': 888,
+      },
+      autoUrl: {'FastNode': 18},
+    };
+    final sparse = container.read(trayDelaysProvider);
+    expect(sparse.of('Main'), {'DirectLeaf': 33, 'SecondLeaf': 55, 'Auto': 18});
+
+    container.read(delayDataSourceProvider.notifier).value = {
+      defaultTestUrl: {
+        'DirectLeaf': 33,
+        'SecondLeaf': 55,
+        'ZeroLeaf': 0,
+        'Auto': 999,
+        'UnmeasuredAuto': 888,
+        for (var i = 0; i < 200; i++) 'Orphan-$i': 77 + i,
+      },
+      autoUrl: {'FastNode': 18},
+    };
+    container.invalidate(trayDelaysProvider);
+    final orphanHeavy = container.read(trayDelaysProvider);
+    expect(orphanHeavy.of('Main'), sparse.of('Main'));
+    expect(orphanHeavy.of('Secondary'), sparse.of('Secondary'));
+  });
+
   test('tray delays keep one table per test URL', () {
     final container = ProviderContainer(
       overrides: [profilesProvider.overrideWith(TestProfiles.new)],

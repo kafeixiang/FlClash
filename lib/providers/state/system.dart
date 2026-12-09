@@ -166,17 +166,31 @@ TrayDelays trayDelays(Ref ref) {
     final delays = byUrl[testUrl] = <String, int>{};
     final raw = delayMap[testUrl];
     if (raw != null && raw.isNotEmpty) {
-      for (final item in raw.entries) {
-        final value = item.value;
-        if (value == null || value == 0) {
-          continue;
+      var memberCount = 0;
+      for (final group in urlGroups) {
+        memberCount += group.all.length;
+      }
+      if (raw.length * urlGroups.length < memberCount) {
+        for (final item in raw.entries) {
+          final value = item.value;
+          if (value == null || value == 0) {
+            continue;
+          }
+          final name = item.key;
+          if (urlGroups.any((group) => isGroupMember(group, name))) {
+            delays[name] = value;
+          }
         }
-        final name = item.key;
-        if (allGroups.getGroup(name) != null) {
-          continue;
-        }
-        if (urlGroups.any((group) => isGroupMember(group, name))) {
-          delays[name] = value;
+      } else {
+        for (final group in urlGroups) {
+          for (final proxy in group.all) {
+            final name = proxy.name;
+            final value = raw[name];
+            if (value == null || value == 0) {
+              continue;
+            }
+            delays[name] = value;
+          }
         }
       }
     }
@@ -191,6 +205,8 @@ TrayDelays trayDelays(Ref ref) {
       if (delay != 0 &&
           urlGroups.any((group) => isGroupMember(group, nested.name))) {
         delays[nested.name] = delay;
+      } else {
+        delays.remove(nested.name);
       }
     }
   }
