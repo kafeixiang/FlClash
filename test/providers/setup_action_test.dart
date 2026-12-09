@@ -23,6 +23,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:riverpod/misc.dart' show Override, ProviderException;
 import 'package:riverpod/riverpod.dart';
 import 'package:yaml/yaml.dart';
 
@@ -3543,7 +3544,11 @@ void main() {
           List<bool> atApply,
         })
       >
-      scene(CoreMocks mocks, Profile profile) async {
+      scene(
+        CoreMocks mocks,
+        Profile profile, {
+        List<Override> extra = const [],
+      }) async {
         final api = mocks.api;
         final atInspect = <bool>[];
         final atApply = <bool>[];
@@ -3571,6 +3576,7 @@ void main() {
             ),
             coreHandlerProvider.overrideWithValue(mocks.controller),
             setupActionProvider.overrideWith(SetupAction.new),
+            ...extra,
           ],
         );
         addTearDown(scoped.dispose);
@@ -3606,6 +3612,29 @@ void main() {
 
         expect(run.atInspect, [true, true]);
         expect(run.atApply, hasLength(1));
+        await Future<void>.delayed(settled);
+        expect(run.container.read(loadingProvider(LoadingTag.proxies)), false);
+      });
+
+      test('ends when the params fail to read, and the error reaches the '
+          'caller without a push', () async {
+        final mocks = coreMocks();
+        final run = await scene(
+          mocks,
+          Profile.normal(label: 'p'),
+          extra: [
+            coreOptionsProvider.overrideWith(
+              (_) => throw StateError('unreadable'),
+            ),
+          ],
+        );
+
+        await expectLater(
+          run.action.applyProfile(force: true),
+          throwsA(isA<ProviderException>()),
+        );
+
+        expect(run.atApply, isEmpty);
         await Future<void>.delayed(settled);
         expect(run.container.read(loadingProvider(LoadingTag.proxies)), false);
       });

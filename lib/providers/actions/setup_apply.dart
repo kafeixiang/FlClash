@@ -322,21 +322,23 @@ class _SetupConfigApplier {
           return _buildProfile(setupState: state, patchConfig: realPatchConfig);
         }, title: 'build profile');
         profileFailed = realProfile == null;
-        final setupParams = _setupParams.copyWith(base: realProfile?.base);
-        final AppliedConfig onceApplied = switch ((setupState, realProfile)) {
-          (final state?, final built?) => AppliedRunning(built.md5, (
-            counts: built.counts,
-            inputs: (state, realPatchConfig, networkSetting, _appliedParams),
-          )),
-          _ => const AppliedFallback(),
-        };
-        if (onceApplied case AppliedRunning(
-          :final md5,
-        ) when md5 == globalState.lastConfigMd5 && !force) {
-          unchanged = onceApplied;
-          return;
-        }
+        final SetupParams setupParams;
+        final AppliedConfig onceApplied;
         try {
+          setupParams = _setupParams.copyWith(base: realProfile?.base);
+          onceApplied = switch ((setupState, realProfile)) {
+            (final state?, final built?) => AppliedRunning(built.md5, (
+              counts: built.counts,
+              inputs: (state, realPatchConfig, networkSetting, _appliedParams),
+            )),
+            _ => const AppliedFallback(),
+          };
+          if (onceApplied case AppliedRunning(
+            :final md5,
+          ) when md5 == globalState.lastConfigMd5 && !force) {
+            unchanged = onceApplied;
+            return;
+          }
           await _markUnknown();
         } catch (e, s) {
           prepareFailure = (e, s);
