@@ -813,12 +813,6 @@ List<Override> buildAppStateOverrides(AppState appState) {
   ];
 }
 
-final meshOutboundsProvider = Provider<List<String>>((_) => const []);
-
-final ruleBaseTargetsProvider = Provider<List<String>>(
-  (_) => RuleTarget.baseTargetNames,
-);
-
 final developerModeProvider = isDeveloperBuildProvider;
 
 final runningVpnOptionsProvider =

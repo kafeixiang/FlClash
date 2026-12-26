@@ -6,7 +6,7 @@ import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/config/dns.dart';
 import 'package:fl_clash/views/config/general.dart';
-import 'package:fl_clash/views/config/mitm.dart';
+import 'package:fl_clash/views/config/tailscale.dart';
 import 'package:fl_clash/views/navigation.dart';
 import 'package:fl_clash/views/theme.dart';
 import 'package:fl_clash/views/views.dart';
@@ -69,7 +69,7 @@ void main() {
     'Backup and restore': BackupAndRestore,
     'General': GeneralView,
     'DNS': DnsView,
-    'Options': MitmOptionsView,
+    'Tailscale': TailscaleView,
   };
 
   for (final entry in toolDestinations.entries) {

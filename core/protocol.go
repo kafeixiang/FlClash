@@ -73,6 +73,11 @@ const (
 	probeOutboundIPMethod CoreMethod = "probe.outboundIp"
 	probeServicesMethod   CoreMethod = "probe.services"
 
+	tailnetStatusMethod CoreMethod = "tailnet.status"
+	tailnetLoginMethod  CoreMethod = "tailnet.login"
+	tailnetLogoutMethod CoreMethod = "tailnet.logout"
+	tailnetPingMethod   CoreMethod = "tailnet.ping"
+
 	mitmCertificateMethod         CoreMethod = "mitm.certificate"
 	mitmGenerateCertificateMethod CoreMethod = "mitm.generateCertificate"
 	mitmValidateMethod            CoreMethod = "mitm.validate"
@@ -100,6 +105,7 @@ const (
 	RouteChangedMessage   MessageType = "routeChanged"
 	DialerLoopMessage     MessageType = "dialerLoop"
 	RequestTrafficMessage MessageType = "requestTraffic"
+	TailnetMessage        MessageType = "tailnet"
 )
 
 type Message struct {
@@ -121,6 +127,7 @@ type SetupParams struct {
 	Base        *SetupBase        `json:"base,omitempty"`
 	SelectedMap map[string]string `json:"selected-map"`
 	Options     CoreOptions       `json:"options"`
+	Tailscale   *TailscaleParams  `json:"tailscale,omitempty"`
 }
 
 type CoreOptions struct {

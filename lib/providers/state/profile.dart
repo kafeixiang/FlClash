@@ -34,6 +34,27 @@ Future<ClashConfig> clashConfig(Ref ref, int profileId) async {
   return clashConfigTask(outbounds);
 }
 
+@Riverpod(retry: _noRetry)
+Future<TailnetProxies> tailnetTargets(Ref ref, int id) async {
+  final type = ref.watch(profileProvider(id).select((p) => p?.type));
+  if (type == ProfileType.custom) {
+    final groups = ref.watch(proxyGroupsProvider(id)).requireValue;
+    final proxies = ref.watch(customProxiesProvider).requireValue;
+    final names = {for (final group in groups) ...?group.proxies};
+    return tailnetProxiesOf({
+      'proxy-groups': [
+        for (final g in groups) {'name': g.name, 'type': g.type.name},
+      ],
+      'proxies': [
+        for (final p in proxies)
+          if (names.contains(p.name)) p.definition,
+      ],
+    });
+  }
+  final outbounds = await ref.read(coreHandlerProvider).getProfileOutbounds(id);
+  return tailnetProxiesOf(outbounds);
+}
+
 /// The groups a script leaves for a MATCH target; null without a script.
 @Riverpod(retry: _noRetry)
 Future<ClashConfig?> scriptOutbounds(Ref ref, int profileId) async {

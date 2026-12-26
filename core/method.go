@@ -237,6 +237,11 @@ var methodHandlers = map[CoreMethod]methodHandler{
 
 	probeOutboundIPMethod: withArguments(handleOutboundIp),
 	probeServicesMethod:   withArguments(handleServiceCheck),
+
+	tailnetStatusMethod: withoutArguments(handleTailnetStatus),
+	tailnetLoginMethod:  fallibleWithoutArguments(func() (any, error) { return nil, handleTailnetLogin() }),
+	tailnetLogoutMethod: fallibleWithoutArguments(func() (any, error) { return nil, handleTailnetLogout() }),
+	tailnetPingMethod:   withFallible(handleTailnetPing),
 }
 
 func watchRouteHandler(call *MethodCall) (any, error) {

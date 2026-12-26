@@ -71,6 +71,8 @@ class GlobalState {
   }
 
   AppliedConfig appliedConfig = const AppliedUnknown();
+  Tailscale? appliedTailnet;
+  String? appliedTailnetVia;
   String? lastConfigMd5;
   ConfigCounts? lastConfigCounts;
   bool isAttach = false;

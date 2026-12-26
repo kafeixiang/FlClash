@@ -218,6 +218,7 @@ enum CoreEventType {
   geoUpdate,
   routeChanged,
   dialerLoop,
+  tailnet,
 }
 
 enum StatsView { summary, detail }

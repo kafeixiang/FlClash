@@ -32,6 +32,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'actions/common.dart';
 part 'actions/setup.dart';
+part 'actions/setup_tailnet.dart';
 part 'actions/backup.dart';
 part 'actions/core.dart';
 part 'actions/system.dart';

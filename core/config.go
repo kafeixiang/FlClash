@@ -160,6 +160,12 @@ func applyConfig(params *SetupParams) error {
 		cfg = fallback
 	}
 
+	if tailnetProxy := managedTailnet.Apply(params.Tailscale); tailnetProxy != nil {
+		if cfg.Proxies == nil {
+			cfg.Proxies = map[string]constant.Proxy{}
+		}
+		cfg.Proxies[tailscaleOutboundName] = tailnetProxy
+	}
 	currentConfig = cfg
 	hub.ApplyConfig(cfg)
 	currentRuleTable.observe()

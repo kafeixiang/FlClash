@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 
+import 'api/mesh_dto.dart';
 import 'controller.dart';
+import 'event.dart';
 
 enum ResourcePhase { updating, updated, unchanged, failed }
 
@@ -117,6 +121,49 @@ final class MihomoCoreApiFacade {
   Future<List<List<Map<String, dynamic>>>> decodeLinks(List<String> lines) =>
       _core.decodeShareLinks(lines);
 
+  Future<MeshStatus> tailnetStatus() => _core.tailnetStatus();
+
+  Stream<MeshStatus> watchTailnet() {
+    late StreamController<MeshStatus> controller;
+    late _TailnetEventListener listener;
+    controller = StreamController<MeshStatus>(
+      onListen: () {
+        listener = _TailnetEventListener((status) {
+          if (!controller.isClosed) {
+            controller.add(status);
+          }
+        });
+        coreEventManager.addListener(listener);
+        unawaited(
+          _core.tailnetStatus().then(
+            (status) {
+              if (!controller.isClosed) {
+                controller.add(status);
+              }
+            },
+            onError: (Object error, StackTrace stackTrace) {
+              if (!controller.isClosed) {
+                controller.addError(error, stackTrace);
+              }
+            },
+          ),
+        );
+      },
+      onCancel: () {
+        coreEventManager.removeListener(listener);
+        unawaited(controller.close());
+      },
+    );
+    return controller.stream;
+  }
+
+  Future<void> loginTailnet() => _core.tailnetLogin();
+
+  Future<void> logoutTailnet() => _core.tailnetLogout();
+
+  Future<MeshPingResult> pingPeer(String addr, {required Duration timeout}) =>
+      _core.tailnetPing(addr, timeout: timeout);
+
   Future<MitmQueryPage> queryMitmExchanges({
     int? before,
     int? since,
@@ -143,4 +190,13 @@ final class MihomoCoreApiFacade {
       }
     }
   }
+}
+
+final class _TailnetEventListener with CoreEventListener {
+  _TailnetEventListener(this._onStatus);
+
+  final void Function(MeshStatus status) _onStatus;
+
+  @override
+  void onTailnet(MeshStatus status) => _onStatus(status);
 }

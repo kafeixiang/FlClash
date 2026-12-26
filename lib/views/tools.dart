@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'config/dns.dart';
 import 'config/network.dart';
+import 'config/tailscale.dart';
 import 'developer.dart';
 import 'disclaimer.dart';
 import 'theme.dart';
@@ -68,6 +69,7 @@ class _ToolViewState extends ConsumerState<ToolsView> {
         const _NetworkItem(),
         const _DnsItem(),
         if (system.isAndroid) const _AccessItem(),
+        const TailscaleEntry(),
       ],
     );
   }

@@ -3644,6 +3644,81 @@ final class ClashConfigFamily extends $Family
   String toString() => r'clashConfigProvider';
 }
 
+@ProviderFor(tailnetTargets)
+final tailnetTargetsProvider = TailnetTargetsFamily._();
+
+final class TailnetTargetsProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<TailnetProxies>,
+          TailnetProxies,
+          FutureOr<TailnetProxies>
+        >
+    with $FutureModifier<TailnetProxies>, $FutureProvider<TailnetProxies> {
+  TailnetTargetsProvider._({
+    required TailnetTargetsFamily super.from,
+    required int super.argument,
+  }) : super(
+         retry: _noRetry,
+         name: r'tailnetTargetsProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$tailnetTargetsHash();
+
+  @override
+  String toString() {
+    return r'tailnetTargetsProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<TailnetProxies> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<TailnetProxies> create(Ref ref) {
+    final argument = this.argument as int;
+    return tailnetTargets(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is TailnetTargetsProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$tailnetTargetsHash() => r'ecdc4e392957388b4750c47b6f880109cbfb6a80';
+
+final class TailnetTargetsFamily extends $Family
+    with $FunctionalFamilyOverride<FutureOr<TailnetProxies>, int> {
+  TailnetTargetsFamily._()
+    : super(
+        retry: _noRetry,
+        name: r'tailnetTargetsProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  TailnetTargetsProvider call(int id) =>
+      TailnetTargetsProvider._(argument: id, from: this);
+
+  @override
+  String toString() => r'tailnetTargetsProvider';
+}
+
 /// The groups a script leaves for a MATCH target; null without a script.
 
 @ProviderFor(scriptOutbounds)

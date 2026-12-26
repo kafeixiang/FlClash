@@ -44,10 +44,11 @@ int _nextRunTime(int? shown, Duration elapsed) {
 }
 
 @Riverpod(keepAlive: true)
-class SetupAction extends _$SetupAction {
+class SetupAction extends _$SetupAction with _SetupTailnet {
   CoreController get _core => ref.read(coreHandlerProvider);
 
   Timer? _runtimeTimer;
+  @override
   final _setupScheduler = SerialTaskScheduler();
   final _listenerScheduler = SerialTaskScheduler();
   _RunRequest? _latestRunRequest;
@@ -424,6 +425,7 @@ class SetupAction extends _$SetupAction {
   @protected
   Duration get maxApplyDebounce => const Duration(seconds: 10);
 
+  @override
   void applyProfileDebounce({bool silence = false, bool force = false}) {
     _pendingForceApply |= force;
     debouncer.call(
@@ -498,6 +500,7 @@ class SetupAction extends _$SetupAction {
   // step failed; a profile that fails to build is still pushed to the Core
   // as the empty config so it never keeps serving the previous one.
   // authorizeCore failures still throw.
+  @override
   Future<bool> applyProfile({
     bool silence = false,
     bool force = false,
@@ -862,19 +865,48 @@ class SetupAction extends _$SetupAction {
       return getProfile(setupState: state, patchConfig: realPatchConfig);
     }, title: 'build profile');
     final profileFailed = realProfile == null;
-    final setupParams = _setupParams.copyWith(base: realProfile?.base);
+    final rawTailscale = ref.read(tailscaleSettingProvider);
+    final resolvedTailscale = await rawTailscale.withDefaultHostname(() async {
+      try {
+        return await ref.read(tailnetDefaultHostnameProvider.future);
+      } catch (_) {
+        return '';
+      }
+    });
+    final tailscaleDialerProxy = profile?.overrides.tailscaleDialerProxy;
+    final openInbound = resolvedTailscale.openInbound(
+      developerBuild: ref.read(developerModeProvider),
+    );
+    final tailscalePayload = resolvedTailscale.enable
+        ? <String, Object?>{
+            ...resolvedTailscale.coreJson(),
+            if (tailscaleDialerProxy != null && tailscaleDialerProxy.isNotEmpty)
+              'dialer-proxy': tailscaleDialerProxy,
+            'inbound': openInbound.toJson(),
+          }
+        : null;
+    final setupParams = _setupParams.copyWith(
+      base: realProfile?.base,
+      tailscale: tailscalePayload,
+    );
     final inputs = switch (setupState) {
       final state? when !profileFailed => (
         state,
         realPatchConfig,
         networkSetting,
-        _appliedParams,
+        _appliedParams.copyWith(tailscale: tailscalePayload),
       ),
       _ => null,
     };
+    final tailscaleChanged =
+        globalState.appliedTailnet != resolvedTailscale ||
+        globalState.appliedTailnetVia != tailscaleDialerProxy;
     final yamlString = realProfile?.yaml ?? '';
     final yamlMd5 = realProfile?.md5 ?? '';
-    if (!profileFailed && yamlMd5 == globalState.lastConfigMd5 && !force) {
+    if (!profileFailed &&
+        !tailscaleChanged &&
+        yamlMd5 == globalState.lastConfigMd5 &&
+        !force) {
       _appliedInputs = inputs;
       globalState.lastConfigCounts = realProfile.counts;
       await preloadInvoke?.call();
@@ -934,6 +966,8 @@ class SetupAction extends _$SetupAction {
           rethrow;
         }
         globalState.lastConfigMd5 = yamlMd5;
+        globalState.appliedTailnet = resolvedTailscale;
+        globalState.appliedTailnetVia = tailscaleDialerProxy;
         ref.invalidate(activeRulesProvider);
         globalState.lastConfigCounts =
             realProfile?.counts ?? configCountsOf(const {});

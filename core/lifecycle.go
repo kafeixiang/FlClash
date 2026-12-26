@@ -93,6 +93,7 @@ func updateListeners(cfg *config.Config) {
 func handleShutdown() {
 	handleStopLog()
 	stopRouteWatch()
+	managedTailnet.Stop()
 
 	configMu.Lock()
 	setRunning(false)

@@ -4,6 +4,7 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 
+import 'api/mesh_dto.dart';
 import 'desktop/model.dart';
 import 'method.dart';
 import 'spill.dart';
@@ -376,6 +377,24 @@ abstract class CoreHandlerInterface {
         params.timeout,
         budgetFactor: serviceSweepBudgetFactor,
       ),
+    );
+  }
+
+  Future<MeshStatus> tailnetStatus() {
+    return _query(CoreMethod.tailnetStatus, _model(MeshStatus.fromJson));
+  }
+
+  Future<void> tailnetLogin() => _command(CoreMethod.tailnetLogin);
+
+  Future<void> tailnetLogout() => _command(CoreMethod.tailnetLogout);
+
+  Future<MeshPingResult> tailnetPing(String addr, {required Duration timeout}) {
+    final timeoutMs = timeout.inMilliseconds;
+    return _query(
+      CoreMethod.tailnetPing,
+      _model(MeshPingResult.fromJson),
+      arguments: {'addr': addr, 'timeoutMs': timeoutMs},
+      timeout: coreGuardFor(timeoutMs),
     );
   }
 

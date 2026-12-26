@@ -5,6 +5,8 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:flutter/foundation.dart';
 
+import 'api/mesh_dto.dart';
+
 List<CoreEvent> coreEventsFromData(Object? data) {
   final items = data is List ? data : [data];
   final events = <CoreEvent>[];
@@ -48,6 +50,8 @@ abstract mixin class CoreEventListener {
   void onRouteChanged(RouteSnapshot snapshot) {}
 
   void onDialerLoop(String proxyName) {}
+
+  void onTailnet(MeshStatus status) {}
 }
 
 class CoreEventManager {
@@ -109,6 +113,11 @@ class CoreEventManager {
               break;
             case CoreEventType.dialerLoop:
               listener.onDialerLoop(event.data as String);
+              break;
+            case CoreEventType.tailnet:
+              listener.onTailnet(
+                MeshStatus.fromJson(Map<String, Object?>.from(event.data)),
+              );
               break;
           }
         } catch (error) {

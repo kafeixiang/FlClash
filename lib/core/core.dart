@@ -1,4 +1,5 @@
 export 'api/errors.dart';
+export 'api/mesh_dto.dart';
 export 'controller.dart';
 export 'desktop/core_manifest.dart';
 export 'desktop/helper_client.dart';
