@@ -349,16 +349,25 @@ Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
       : <String, dynamic>{};
   final isEnableDns = rawDns['enable'] == true;
   const systemDns = 'system://';
+  final dnsOverride = overrides.dns.overrideJson(overrides.dnsOverrideKeys);
+  final replacesNameserver = dnsOverride.containsKey('nameserver');
+  const defaultDnsUpstreams = [
+    '223.5.5.5',
+    '119.29.29.29',
+    '8.8.4.4',
+    '1.0.0.1',
+  ];
   if (!isEnableDns) {
     rawDns = mergeDnsOverride(
       rawDns,
       baselineDns.overrideJson(baselineDnsOverrideKeys),
     );
+  } else if (appendSystemDns &&
+      !replacesNameserver &&
+      !rawDns.containsKey('nameserver')) {
+    rawDns['nameserver'] = [...defaultDnsUpstreams];
   }
-  rawDns = mergeDnsOverride(
-    rawDns,
-    overrides.dns.overrideJson(overrides.dnsOverrideKeys),
-  );
+  rawDns = mergeDnsOverride(rawDns, dnsOverride);
   mitm.network.applyToDns(rawDns);
   rawConfig['dns'] = rawDns;
   final ntpOverride = overrides.ntp.overrideJson(overrides.ntpOverrideKeys);
@@ -368,12 +377,13 @@ Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
         : <String, dynamic>{};
     rawConfig['ntp'] = {...rawNtp, ...ntpOverride};
   }
-  if (appendSystemDns) {
-    final List<String> nameserver = List<String>.from(
-      rawConfig['dns']['nameserver'] ?? [],
-    );
-    if (!nameserver.contains(systemDns)) {
-      rawConfig['dns']['nameserver'] = [...nameserver, systemDns];
+  if (appendSystemDns && rawDns['enable'] == true) {
+    final existing = rawDns['nameserver'];
+    if (existing is List && existing.isNotEmpty) {
+      final nameserver = List<String>.from(existing);
+      if (!nameserver.contains(systemDns)) {
+        rawDns['nameserver'] = [...nameserver, systemDns];
+      }
     }
   }
   if (data.safeMode) {

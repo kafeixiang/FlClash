@@ -755,20 +755,24 @@ class SetupAction extends _$SetupAction with _SetupTailnet {
   }
 
   PatchClashConfig _effectivePatchConfig(PatchClashConfig patchConfig) {
+    final trafficStatistics = ref.read(
+      appSettingProvider.select((state) => state.trafficStatistics),
+    );
+    final resolved = trafficStatistics
+        ? patchConfig.copyWith(findProcessMode: FindProcessMode.always)
+        : patchConfig;
     if (ref.read(developerModeProvider)) {
-      return patchConfig.copyWith(
-        tun: patchConfig.tun.copyWith(enable: false),
+      return resolved.copyWith(
+        tun: resolved.tun.copyWith(enable: false),
         externalController: ExternalControllerStatus.close,
       );
     }
     final authorized = ref.read(tunAuthorizationStateProvider) is TunGrant;
-    return patchConfig.copyWith(
-      tun: patchConfig.tun.copyWith(
-        enable: patchConfig.tun.enable && authorized,
-      ),
-      externalController: patchConfig.secret.isEmpty
+    return resolved.copyWith(
+      tun: resolved.tun.copyWith(enable: resolved.tun.enable && authorized),
+      externalController: resolved.secret.isEmpty
           ? ExternalControllerStatus.close
-          : patchConfig.externalController,
+          : resolved.externalController,
     );
   }
 

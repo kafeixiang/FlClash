@@ -156,6 +156,14 @@ class UsageAction extends _$UsageAction {
   }
 
   Future<void> stop() => end();
+
+  Future<void> close() async {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    _pending.clear();
+    _conns.clear();
+    await _writes.run(() async {});
+  }
 }
 
 String _domainOf(String host) {
