@@ -106,3 +106,15 @@ func GetTraffic(onlyStatisticsProxy bool) string {
 func GetTotalTraffic(onlyStatisticsProxy bool) string {
 	return core.GetTotalTraffic(onlyStatisticsProxy)
 }
+
+func TakeUsage() string {
+	return core.TakeUsage()
+}
+
+func AckUsage(id int64) {
+	core.AckUsage(id)
+}
+
+func StopUsage() {
+	core.StopUsage()
+}

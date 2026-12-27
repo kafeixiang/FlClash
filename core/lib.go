@@ -317,6 +317,21 @@ func GetTraffic(onlyStatisticsProxy bool) string {
 	return marshalResult(handleGetTraffic(TrafficParams{OnlyProxy: onlyStatisticsProxy}))
 }
 
+func TakeUsage() string {
+	defer recoverExport("takeUsage")
+	return marshalResult(handleTakeUsage())
+}
+
+func AckUsage(id int64) {
+	defer recoverExport("ackUsage")
+	handleAckUsage(UsageAckParams{ID: id})
+}
+
+func StopUsage() {
+	defer recoverExport("stopUsage")
+	handleStopUsage()
+}
+
 func marshalResult(value any) string {
 	data, err := json.Marshal(value)
 	if err != nil {
