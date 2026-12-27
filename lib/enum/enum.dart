@@ -500,7 +500,8 @@ enum DashboardWidget {
   proxyGroups,
   connectionStats,
   intranetIp,
-  memoryInfo;
+  memoryInfo,
+  usageToday;
 
   final List<SupportPlatform> platforms;
 
@@ -597,6 +598,7 @@ enum PageLabel {
   requests,
   resources,
   dns,
+  usage,
 }
 
 enum RuleAction {

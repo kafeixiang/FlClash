@@ -14,3 +14,4 @@ export 'references.dart';
 export 'rule_table.dart';
 export 'state.dart';
 export 'tracker_speed_sampler.dart';
+export 'usage_period.dart';

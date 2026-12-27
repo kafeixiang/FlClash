@@ -3,6 +3,7 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/ui/icons/app_glyphs.dart';
 import 'package:fl_clash/views/profiles/edit.dart';
+import 'package:fl_clash/views/usage/usage.dart';
 import 'package:fl_clash/views/views.dart';
 import 'package:flutter/widgets.dart' show BuildContext;
 
@@ -58,6 +59,14 @@ class Navigation implements NavigationPort {
         modes: openLogs
             ? [NavigationItemMode.desktop, NavigationItemMode.more]
             : [],
+      ),
+      NavigationItem(
+        glyph: AppGlyphs.dataUsage,
+        label: PageLabel.usage,
+        builder: (_) => const UsageView(),
+        modes: trafficStatistics
+            ? [NavigationItemMode.desktop, NavigationItemMode.more]
+            : [NavigationItemMode.more],
       ),
       NavigationItem(
         glyph: AppGlyphs.tools,

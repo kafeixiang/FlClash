@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/database/database.dart';
+import 'package:fl_clash/database/usage.dart';
 import 'package:fl_clash/enum/enum.dart';
 
 Future<void> clearAppData() async {
@@ -15,7 +16,9 @@ Future<void> clearAppData() async {
       logLevel: LogLevel.warning,
     );
   }
-  try {} catch (error) {
+  try {
+    await usageDatabase.close();
+  } catch (error) {
     commonPrint.log(
       'close usage database failed: $error',
       logLevel: LogLevel.warning,

@@ -159,21 +159,26 @@ class _CoreContainerState extends ConsumerState<CoreManager>
   void onRequest(TrackerInfo trackerInfo) async {
     ref.read(requestsProvider.notifier).addRequests([trackerInfo]);
     ref.read(requestCountProvider.notifier).update((count) => count + 1);
+    ref.read(usageActionProvider.notifier).recordOpened(trackerInfo);
     super.onRequest(trackerInfo);
   }
 
   @override
   void onRequestTraffic(Map<String, RequestTraffic> traffic) {
-    ref.read(requestsProvider.notifier).updateTraffic({
+    final mapped = {
       for (final entry in traffic.entries)
         connectionIdFromJson(entry.key): entry.value,
-    });
+    };
+    ref.read(requestsProvider.notifier).updateTraffic(mapped);
+    ref.read(usageActionProvider.notifier).recordTraffic(mapped);
     super.onRequestTraffic(traffic);
   }
 
   @override
   void onRequestsClosed(Set<String> ids) {
-    ref.read(requestsProvider.notifier).close(ids.map(connectionIdFromJson));
+    final mapped = ids.map(connectionIdFromJson).toList();
+    ref.read(requestsProvider.notifier).close(mapped);
+    ref.read(usageActionProvider.notifier).recordClosed(mapped);
     super.onRequestsClosed(ids);
   }
 

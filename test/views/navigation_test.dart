@@ -46,6 +46,7 @@ void main() {
       PageLabel.profiles,
       PageLabel.requests,
       PageLabel.logs,
+      PageLabel.usage,
       PageLabel.tools,
     ]);
     expect(labelsFor(NavigationItemMode.desktop, capturing: true), [
@@ -54,6 +55,7 @@ void main() {
       PageLabel.proxies,
       PageLabel.profiles,
       PageLabel.logs,
+      PageLabel.usage,
       PageLabel.tools,
     ]);
   });
@@ -64,6 +66,21 @@ void main() {
         labelsFor(mode).contains(PageLabel.logs),
         mode == NavigationItemMode.desktop || mode == NavigationItemMode.more,
         reason: '$mode',
+      );
+    }
+  });
+
+  test('usage leaves the desktop sidebar while traffic statistics are off', () {
+    for (final mode in NavigationItemMode.values) {
+      expect(
+        labelsFor(mode).contains(PageLabel.usage),
+        mode == NavigationItemMode.desktop || mode == NavigationItemMode.more,
+        reason: 'recording, $mode',
+      );
+      expect(
+        labelsFor(mode, trafficStatistics: false).contains(PageLabel.usage),
+        mode == NavigationItemMode.more,
+        reason: 'not recording, $mode',
       );
     }
   });

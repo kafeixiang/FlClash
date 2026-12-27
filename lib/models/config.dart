@@ -199,6 +199,7 @@ const List<DashboardWidget> dashboardSlotWidgets = [
   DashboardWidget.profiles,
   DashboardWidget.serviceStatus,
   DashboardWidget.memoryInfo,
+  DashboardWidget.usageToday,
 ];
 
 const dashboardSlotCount = 4;
