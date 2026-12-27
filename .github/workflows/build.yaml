@@ -16,7 +16,7 @@ env:
   IS_STABLE: ${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
   # See CI Caches in .agents/commands.md.
   BRANCH_CACHE: ${{ !startsWith(github.ref, 'refs/tags/') }}
-  FLUTTER_VERSION: '3.50.1'
+  FLUTTER_VERSION: '3.50.3'
   GO_VERSION: '1.27.1'
   NDK_VERSION: r28c
 
@@ -40,7 +40,7 @@ jobs:
       - name: Setup Rust cache
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: plugins/rust_api/rust
+          workspaces: plugins/native/rust
           cache-directories: .dart_tool/hooks_runner
           save-if: ${{ env.BRANCH_CACHE }}
 
@@ -143,7 +143,7 @@ jobs:
           key: desktop-${{ matrix.platform }}
           workspaces: |
             services/helper
-            plugins/rust_api/rust
+            plugins/native/rust
           cache-directories: .dart_tool/hooks_runner
 
       - name: Setup Flutter
@@ -299,7 +299,7 @@ jobs:
         with:
           workspaces: |
             services/helper
-            plugins/rust_api/rust
+            plugins/native/rust
           save-if: ${{ env.BRANCH_CACHE }}
 
       - name: Install Linux build dependencies
@@ -310,12 +310,12 @@ jobs:
       - name: Check format
         run: |
           cargo fmt --manifest-path services/helper/Cargo.toml -- --check
-          cargo fmt --manifest-path plugins/rust_api/rust/Cargo.toml -- --check
+          cargo fmt --manifest-path plugins/native/rust/Cargo.toml -- --check
 
       - name: Run tests
         run: |
           cargo test --manifest-path services/helper/Cargo.toml
-          cargo test --manifest-path plugins/rust_api/rust/Cargo.toml
+          cargo test --manifest-path plugins/native/rust/Cargo.toml
 
   windows-helper-test:
     name: Windows helper test
@@ -548,7 +548,7 @@ jobs:
 
       - name: Skip native build hooks
         run: |
-          yq -i '.hooks.user_defines.setup.build_assets = false | .hooks.user_defines.rust_api.build_assets = false' pubspec.yaml
+          yq -i '.hooks.user_defines.setup.build_assets = false | .hooks.user_defines.native.build_assets = false' pubspec.yaml
 
       - name: Merge the build manifests
         run: dart run tool/package.dart merge artifacts/* --out dist
