@@ -157,26 +157,29 @@ class _CoreContainerState extends ConsumerState<CoreManager>
 
   @override
   void onRequest(TrackerInfo trackerInfo) async {
-    ref.read(requestsProvider.notifier).addRequest(trackerInfo);
+    ref.read(requestsProvider.notifier).addRequests([trackerInfo]);
     ref.read(requestCountProvider.notifier).update((count) => count + 1);
     super.onRequest(trackerInfo);
   }
 
   @override
   void onRequestTraffic(Map<String, RequestTraffic> traffic) {
-    ref.read(requestsProvider.notifier).updateTraffic(traffic);
+    ref.read(requestsProvider.notifier).updateTraffic({
+      for (final entry in traffic.entries)
+        connectionIdFromJson(entry.key): entry.value,
+    });
     super.onRequestTraffic(traffic);
   }
 
   @override
   void onRequestsClosed(Set<String> ids) {
-    ref.read(requestsProvider.notifier).close(ids);
+    ref.read(requestsProvider.notifier).close(ids.map(connectionIdFromJson));
     super.onRequestsClosed(ids);
   }
 
   @override
   void onDns(DnsQuery dnsQuery) {
-    ref.read(dnsQueriesProvider.notifier).addQuery(dnsQuery);
+    ref.read(dnsQueriesProvider.notifier).addQueries([dnsQuery]);
     ref.read(dnsQueryCountProvider.notifier).update((count) => count + 1);
     super.onDns(dnsQuery);
   }
@@ -213,9 +216,16 @@ class _CoreContainerState extends ConsumerState<CoreManager>
 
   @override
   void onGeoUpdate(String geoType, bool updating, bool skipped, String? error) {
+    final phase = updating
+        ? ResourcePhase.updating
+        : (error != null && error.isNotEmpty)
+        ? ResourcePhase.failed
+        : skipped
+        ? ResourcePhase.unchanged
+        : ResourcePhase.updated;
     ref
         .read(geoResourceActionProvider.notifier)
-        .handleCoreUpdate(geoType, updating, skipped, error);
+        .handleCoreUpdate(geoType, phase, error ?? '');
     super.onGeoUpdate(geoType, updating, skipped, error);
   }
 

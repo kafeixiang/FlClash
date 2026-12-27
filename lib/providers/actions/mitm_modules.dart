@@ -82,7 +82,7 @@ class MitmModulesAction extends _$MitmModulesAction {
   }
 
   void putModule(MitmModule module, {bool first = false}) {
-    ref.read(mitmModulesProvider.notifier).put(module, first: first);
+    ref.read(mitmModulesProvider.notifier).add(module, first: first);
   }
 
   Future<void> recordConsent(
@@ -215,7 +215,9 @@ class MitmModulesAction extends _$MitmModulesAction {
   }
 
   Future<void> deleteModule(MitmModule module) async {
-    ref.read(mitmModulesProvider.notifier).del(module.id);
+    await (database.delete(
+      database.mitmModules,
+    )..where((t) => t.id.equals(module.id))).go();
     final path = await _pathOf(module);
     await _oneDeletionAtATime(() async {
       await File(path).safeDelete();

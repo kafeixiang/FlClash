@@ -84,7 +84,7 @@ TrayState trayState(Ref ref) {
   );
   final groups = ref.watch(currentGroupsStateProvider).value;
   final selectedMap = ref.watch(selectedMapProvider);
-  final safeMode = ref.watch(safeModeProvider);
+  final safeMode = ref.watch(developerModeProvider);
   final suspended = ref.watch(suspendProvider);
   final hotKeys = _trayHotKeys(ref);
 
@@ -94,13 +94,14 @@ TrayState trayState(Ref ref) {
     autoLaunch: appSetting.autoLaunch,
     systemProxy: systemProxy,
     tunEnable: clashConfig.tunEnable,
+    tunActive: clashConfig.tunEnable && isStart,
     isStart: isStart,
     suspended: isStart && suspended,
     groups: groups,
-    selectedMap: selectedMap,
+    selectedNames: selectedMap,
     showTrayTitle: appSetting.showTrayTitle,
     monochromeTrayIcon: appSetting.monochromeTrayIcon,
-    safeMode: safeMode,
+    developerBuild: safeMode,
     hotKeys: hotKeys,
   );
 }
@@ -259,7 +260,7 @@ Future<VpnOptions> vpnOptions(Ref ref) async {
     ),
   );
   final vpnSetting = ref.watch(vpnSettingProvider);
-  final safeMode = ref.watch(safeModeProvider);
+  final safeMode = ref.watch(developerModeProvider);
   final routeAddress = ref.watch(vpnRouteAddressProvider.future);
   final modules = ref.watch(mitmModuleNetworkProvider.future);
   final tun = clashConfig.tun;

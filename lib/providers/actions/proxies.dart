@@ -114,35 +114,33 @@ class ProxiesAction extends _$ProxiesAction {
 
   Future<void> updateGroups() async {
     try {
-      ref.read(groupsProvider.notifier).value = await retry(
-        task: () async {
-          final sortType = ref.read(
-            proxiesStyleSettingProvider.select((state) => state.sortType),
+      final List<Group> groups = await (() async {
+        final sortType = ref.read(
+          proxiesStyleSettingProvider.select((state) => state.sortType),
+        );
+        final delayMap = ref.read(delayDataSourceProvider);
+        final testUrl = ref.read(
+          patchClashConfigProvider.select((state) => state.testUrl),
+        );
+        final selectedMap = ref.read(
+          currentProfileProvider.select((state) => state?.selectedMap ?? {}),
+        );
+        try {
+          return await _core.getProxiesGroups(
+            selectedMap: selectedMap,
+            sortType: sortType,
+            delayMap: delayMap,
+            defaultTestUrl: testUrl,
           );
-          final delayMap = ref.read(delayDataSourceProvider);
-          final testUrl = ref.read(
-            patchClashConfigProvider.select((state) => state.testUrl),
+        } catch (e) {
+          commonPrint.log(
+            'updateGroups error: $e',
+            logLevel: coreFailureLogLevel(e),
           );
-          final selectedMap = ref.read(
-            currentProfileProvider.select((state) => state?.selectedMap ?? {}),
-          );
-          try {
-            return await _core.getProxiesGroups(
-              selectedMap: selectedMap,
-              sortType: sortType,
-              delayMap: delayMap,
-              defaultTestUrl: testUrl,
-            );
-          } catch (e) {
-            commonPrint.log(
-              'updateGroups error: $e',
-              logLevel: coreFailureLogLevel(e),
-            );
-            return [];
-          }
-        },
-        retryIf: (res) => res.isEmpty,
-      );
+          return <Group>[];
+        }
+      })();
+      ref.read(groupsProvider.notifier).value = groups;
     } catch (e) {
       // The Core failure path already runs inside the retry task above; a
       // throw here only means ref.read hit a disposed container or the
@@ -237,7 +235,8 @@ class ProxiesAction extends _$ProxiesAction {
         clashProvidersActionProvider.notifier,
       );
       final ruleSet = await clashProvidersAction.remoteProviderOf(provider);
-      if (ruleSet != null && !await clashProvidersAction.syncRemote(ruleSet)) {
+      if (ruleSet != null &&
+          await clashProvidersAction.syncRemote(ruleSet) != null) {
         return;
       }
       await _core.updateExternalProvider(provider.name);

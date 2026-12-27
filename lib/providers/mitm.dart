@@ -15,7 +15,7 @@ import 'package:flutter/foundation.dart' show compute, visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' show join;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:rust_api/rust_api.dart' show transcodeCharset;
+import 'package:native/native.dart' show transcodeCharset;
 
 import 'app.dart';
 import 'config.dart';
@@ -114,7 +114,7 @@ class MitmTrustState extends _$MitmTrustState {
   Future<MitmInstallOutcome?> install() async {
     final ca = await ref.read(mitmCaProvider.future);
     final store = ref.read(mitmTrustStoreProvider);
-    if (ca == null || store == null || ref.read(safeModeProvider)) {
+    if (ca == null || store == null || ref.read(developerModeProvider)) {
       return null;
     }
     MitmInstallOutcome? outcome;
@@ -137,7 +137,7 @@ class MitmTrustState extends _$MitmTrustState {
   Future<MitmRemoveOutcome?> remove() async {
     final ca = await ref.read(mitmCaProvider.future);
     final store = ref.read(mitmTrustStoreProvider);
-    if (ca == null || store == null || ref.read(safeModeProvider)) {
+    if (ca == null || store == null || ref.read(developerModeProvider)) {
       return null;
     }
     MitmRemoveOutcome outcome;
@@ -170,7 +170,7 @@ class MitmTrustState extends _$MitmTrustState {
         (trust == MitmTrust.ready || trust == MitmTrust.untrusted)) {
       try {
         removed =
-            !ref.read(safeModeProvider) &&
+            !ref.read(developerModeProvider) &&
             await store.remove(old) == MitmRemoveOutcome.removed;
       } catch (error) {
         commonPrint.log(
@@ -191,9 +191,10 @@ class MitmTrustState extends _$MitmTrustState {
 /// Fetched again while shown, until the connection has closed and none of its
 /// requests is pending.
 @riverpod
-Future<MitmExchangeList> mitmExchanges(Ref ref, String connectionId) async {
+Future<MitmExchangeList> mitmExchanges(Ref ref, int connectionId) async {
   final list = await ref
       .read(coreHandlerProvider)
+      .api
       .getMitmExchanges(connectionId);
   final settled =
       list.closed && !list.exchanges.any((exchange) => exchange.pending);

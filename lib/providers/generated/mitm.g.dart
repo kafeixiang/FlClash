@@ -127,7 +127,7 @@ final class MitmTrustStateProvider
   MitmTrustState create() => MitmTrustState();
 }
 
-String _$mitmTrustStateHash() => r'351876d39d532eb12a986d7b9dfb8052eb65f1d1';
+String _$mitmTrustStateHash() => r'beaf24e6a87a52585aed3d4f895d49d20040ab9b';
 
 /// Whether this device trusts the CA. A check records the CA it found
 /// trusted, which is the one the Core decrypts HTTPS with.
@@ -171,7 +171,7 @@ final class MitmExchangesProvider
   /// requests is pending.
   MitmExchangesProvider._({
     required MitmExchangesFamily super.from,
-    required String super.argument,
+    required int super.argument,
   }) : super(
          retry: null,
          name: r'mitmExchangesProvider',
@@ -198,7 +198,7 @@ final class MitmExchangesProvider
 
   @override
   FutureOr<MitmExchangeList> create(Ref ref) {
-    final argument = this.argument as String;
+    final argument = this.argument as int;
     return mitmExchanges(ref, argument);
   }
 
@@ -213,13 +213,13 @@ final class MitmExchangesProvider
   }
 }
 
-String _$mitmExchangesHash() => r'66e3981eecc1c4b45126a90d061ffe75e3c01585';
+String _$mitmExchangesHash() => r'29d7ebbce5c3b52f39882628005b995c5e9bd737';
 
 /// Fetched again while shown, until the connection has closed and none of its
 /// requests is pending.
 
 final class MitmExchangesFamily extends $Family
-    with $FunctionalFamilyOverride<FutureOr<MitmExchangeList>, String> {
+    with $FunctionalFamilyOverride<FutureOr<MitmExchangeList>, int> {
   MitmExchangesFamily._()
     : super(
         retry: null,
@@ -232,7 +232,7 @@ final class MitmExchangesFamily extends $Family
   /// Fetched again while shown, until the connection has closed and none of its
   /// requests is pending.
 
-  MitmExchangesProvider call(String connectionId) =>
+  MitmExchangesProvider call(int connectionId) =>
       MitmExchangesProvider._(argument: connectionId, from: this);
 
   @override

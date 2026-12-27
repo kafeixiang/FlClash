@@ -1,10 +1,13 @@
+import 'package:fl_clash/common/javascript.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart' show CancelToken, DioException;
-import 'package:fl_clash/common/app_data.dart';
-import 'package:fl_clash/common/boot_guard.dart';
+import 'package:fl_clash/database/backup.dart';
+import 'package:fl_clash/models/custom_profile_import.dart';
+import 'package:fl_clash/models/custom_proxy_names.dart';
+import 'package:fl_clash/providers/app_data.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/macos_update.dart';
 import 'package:fl_clash/common/mitm_module.dart';
@@ -42,5 +45,6 @@ part 'actions/clash_providers.dart';
 part 'actions/icon_sets.dart';
 part 'actions/geo_resource.dart';
 part 'actions/resources.dart';
+part 'actions/update.dart';
 part 'actions/updating.dart';
 part 'generated/action.g.dart';

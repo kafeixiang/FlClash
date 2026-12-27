@@ -73,7 +73,7 @@ class SetupAction extends _$SetupAction {
   bool get _isTrafficShown =>
       ref.read(appVisibleProvider) ||
       (system.isMacOS &&
-          !ref.read(safeModeProvider) &&
+          !ref.read(developerModeProvider) &&
           ref.read(appSettingProvider).showTrayTitle);
 
   SetupParams get _setupParams => SetupParams(
@@ -321,7 +321,7 @@ class SetupAction extends _$SetupAction {
     return _listenerScheduler.run(() async {
       if (!_isCurrent(request) ||
           request.running && ref.read(suspendProvider) ||
-          ref.read(safeModeProvider)) {
+          ref.read(developerModeProvider)) {
         return;
       }
       await _setListening(request.running);
@@ -351,7 +351,7 @@ class SetupAction extends _$SetupAction {
   void syncSuspend() {
     debouncer.call(FunctionTag.suspend, () {
       return _listenerScheduler.run(() async {
-        if (!ref.read(isStartProvider) || ref.read(safeModeProvider)) {
+        if (!ref.read(isStartProvider) || ref.read(developerModeProvider)) {
           return;
         }
         try {
@@ -552,8 +552,14 @@ class SetupAction extends _$SetupAction {
   }
 
   void _forgetTunAuthorization() {
-    ref.read(authorizedTunEnableProvider.notifier).value =
-        TunAuthorizationState.none;
+    ref.read(tunAuthorizationStateProvider.notifier).value = const TunUnasked();
+  }
+
+  Future<bool> setTun(bool enable) async {
+    ref
+        .read(patchClashConfigProvider.notifier)
+        .update((state) => state.copyWith.tun(enable: enable));
+    return true;
   }
 
   /// With a base, [BuiltProfile.yaml] is only the overlay the Core applies.
@@ -646,7 +652,7 @@ class SetupAction extends _$SetupAction {
         defaultExitTarget: profileBase == null
             ? null
             : lastMatchTarget(profileBase.base.matchRules),
-        safeMode: ref.read(safeModeProvider),
+        safeMode: ref.read(developerModeProvider),
         mitmModules: setupState.mitmModules,
       ),
     );
@@ -746,15 +752,13 @@ class SetupAction extends _$SetupAction {
   }
 
   PatchClashConfig _effectivePatchConfig(PatchClashConfig patchConfig) {
-    if (ref.read(safeModeProvider)) {
+    if (ref.read(developerModeProvider)) {
       return patchConfig.copyWith(
         tun: patchConfig.tun.copyWith(enable: false),
         externalController: ExternalControllerStatus.close,
       );
     }
-    final authorized =
-        ref.read(authorizedTunEnableProvider) ==
-        TunAuthorizationState.authorized;
+    final authorized = ref.read(tunAuthorizationStateProvider) is TunGrant;
     return patchConfig.copyWith(
       tun: patchConfig.tun.copyWith(
         enable: patchConfig.tun.enable && authorized,
@@ -767,35 +771,36 @@ class SetupAction extends _$SetupAction {
 
   @protected
   Future<AuthorizeCode> authorizeCore() {
-    return system.authorizeCore();
+    return corePrivilege.authorizeCore();
   }
 
   @visibleForTesting
   Future<bool> requestAdmin(bool enableTun) async {
-    if (!enableTun || ref.read(safeModeProvider)) {
+    if (!enableTun || ref.read(developerModeProvider)) {
       return true;
     }
-    final authorizationState = ref.read(authorizedTunEnableProvider);
-    if (authorizationState != TunAuthorizationState.none) {
+    final authorizationState = ref.read(tunAuthorizationStateProvider);
+    if (authorizationState is! TunUnasked) {
       return true;
     }
 
     final authorizationNotifier = ref.read(
-      authorizedTunEnableProvider.notifier,
+      tunAuthorizationStateProvider.notifier,
     );
-    authorizationNotifier.value = TunAuthorizationState.unauthorized;
+    authorizationNotifier.value = const TunAsking();
 
     final code = await authorizeCore();
 
     switch (code) {
       case AuthorizeCode.success:
-        authorizationNotifier.value = TunAuthorizationState.authorized;
+        authorizationNotifier.value = TunGrant(null);
         return false;
       case AuthorizeCode.none:
-        authorizationNotifier.value = TunAuthorizationState.authorized;
+        authorizationNotifier.value = TunGrant(null);
         return true;
       case AuthorizeCode.error:
-        authorizationNotifier.value = TunAuthorizationState.none;
+      case AuthorizeCode.insecureInstallDir:
+        authorizationNotifier.value = const TunUnasked();
         ref
             .read(patchClashConfigProvider.notifier)
             .update((state) => state.copyWith.tun(enable: false));

@@ -161,7 +161,7 @@ class RouteTracker extends _$RouteTracker {
   @override
   RouteState build() {
     ref.onDispose(_cancelRetry);
-    final safeMode = ref.read(safeModeProvider);
+    final safeMode = ref.read(developerModeProvider);
     if (safeMode) {
       ref.listen(isStartProvider, (_, _) => _scheduleSyncProxied());
       ref.listen(suspendProvider, (_, _) => _scheduleSyncProxied());
@@ -217,7 +217,7 @@ class RouteTracker extends _$RouteTracker {
     state = state.copyWith(
       coreEpoch: snapshot.coreEpoch,
       routeVersion: snapshot.routeVersion,
-      proxied: ref.read(safeModeProvider) ? null : snapshot.running,
+      proxied: ref.read(developerModeProvider) ? null : snapshot.running,
       hostEpoch: state.synced ? state.hostEpoch : state.hostEpoch + 1,
       synced: true,
       live: true,
