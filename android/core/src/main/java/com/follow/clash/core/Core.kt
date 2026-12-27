@@ -93,11 +93,17 @@ object Core {
 
     fun stopTun() = Mobile.stopTun()
 
-    fun startListener() = Mobile.startListener()
+    fun startListener(): Result<Unit> = runCatching { Mobile.startListener() }
 
     fun stopListener() = Mobile.stopListener()
 
     fun getTraffic(onlyStatisticsProxy: Boolean): String = Mobile.getTraffic(onlyStatisticsProxy)
 
     fun getTotalTraffic(onlyStatisticsProxy: Boolean): String = Mobile.getTotalTraffic(onlyStatisticsProxy)
+
+    fun takeUsage(): String = Mobile.takeUsage()
+
+    fun ackUsage(id: Long) = Mobile.ackUsage(id)
+
+    fun stopUsage() = Mobile.stopUsage()
 }
