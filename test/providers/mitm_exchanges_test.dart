@@ -46,16 +46,14 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    container.listen(mitmExchangesProvider('connection-1'), (_, _) {});
+    final id = connectionIdFromJson('connection-1');
+    container.listen(mitmExchangesProvider(id), (_, _) {});
 
     for (var second = 0; second < 12; second++) {
       await tester.pump(const Duration(seconds: 1));
     }
 
     expect(calls, answers.length);
-    expect(
-      container.read(mitmExchangesProvider('connection-1')).value,
-      answers.last,
-    );
+    expect(container.read(mitmExchangesProvider(id)).value, answers.last);
   });
 }

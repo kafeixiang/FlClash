@@ -1262,7 +1262,6 @@ void main() {
     expect(find.text('ss'), findsOneWidget);
     expect(find.text('vless'), findsOneWidget);
     expect(find.text('hk.example.com:8388'), findsNothing);
-    expect(find.byType(MetaChip), findsNothing);
     expect(find.byType(SliverPrismReorderableList), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());

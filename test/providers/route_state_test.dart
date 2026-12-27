@@ -109,7 +109,7 @@ void main() {
     }) {
       final container = ProviderContainer(
         overrides: [
-          safeModeProvider.overrideWithValue(safeMode),
+          developerModeProvider.overrideWithValue(safeMode),
           initProvider.overrideWithBuild((_, _) => init),
           coreStatusProvider.overrideWithBuild((_, _) => status),
           runTimeProvider.overrideWithBuild((_, _) => running ? 1 : null),

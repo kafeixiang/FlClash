@@ -24,7 +24,7 @@ const _mobileSize = Size(400, 800);
 
 TrackerInfo _request(int index) {
   return TrackerInfo(
-    id: '$index',
+    id: index,
     start: DateTime.utc(2026),
     metadata: Metadata(
       network: 'tcp',
@@ -219,7 +219,7 @@ void main() {
     final notifier = container.read(requestsProvider.notifier);
     var next = 0;
     while (next < 200) {
-      notifier.addRequest(_request(next++));
+      notifier.addRequests([_request(next++)]);
     }
     await pumpCard(tester);
     await tester.tap(_stat('Recent requests'));
@@ -237,7 +237,7 @@ void main() {
     for (var frame = 0; frame < 40; frame++) {
       if (frame % 10 == 0) {
         for (var i = 0; i < 5; i++) {
-          notifier.addRequest(_request(next++));
+          notifier.addRequests([_request(next++)]);
         }
       }
       await gesture.moveBy(const Offset(0, -6));

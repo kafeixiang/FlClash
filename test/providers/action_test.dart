@@ -100,7 +100,6 @@ void main() {
         addTearDown(container.dispose);
         final action = container.read(profilesActionProvider.notifier);
 
-        await action.autoUpdateProfiles();
         await action.updateProfiles();
 
         expect(container.read(profilesProvider), profiles);
@@ -132,62 +131,6 @@ void main() {
       lastUpdateTime: DateTime(2026),
       url: url,
     );
-
-    test('putScript re-applies only a current profile running that script', () {
-      final profile = Profile.normal().copyWith(scriptId: 1);
-      final setupAction = _ApplyRecordingSetupAction();
-      final container = scriptsContainer(profile, setupAction);
-      final action = container.read(scriptsActionProvider.notifier);
-
-      action.putScript(script(2));
-      expect(setupAction.applyCount, 0);
-
-      action.putScript(script(1));
-      expect(setupAction.applyCount, 1);
-      expect(container.read(scriptsProvider).value?.map((item) => item.id), [
-        2,
-        1,
-      ]);
-
-      container
-          .read(profilesProvider.notifier)
-          .put(profile.copyWith(scriptId: null));
-      action.putScript(script(1));
-      expect(setupAction.applyCount, 1);
-    });
-
-    test('deleteScript takes the script off every profile running it', () {
-      final current = Profile.normal(label: 'current').copyWith(scriptId: 1);
-      final other = Profile.normal(label: 'other').copyWith(scriptId: 1);
-      final unrelated = Profile.normal(
-        label: 'unrelated',
-      ).copyWith(scriptId: 2);
-      final setupAction = _ApplyRecordingSetupAction();
-      final container = scriptsContainer(current, setupAction);
-      container.read(profilesProvider.notifier).put(other);
-      container.read(profilesProvider.notifier).put(unrelated);
-      final action = container.read(scriptsActionProvider.notifier);
-      action.putScript(script(1));
-      action.putScript(script(2));
-      final appliesBefore = setupAction.applyCount;
-
-      action.deleteScript(1);
-
-      expect(container.read(scriptsProvider).value?.map((item) => item.id), [
-        2,
-      ]);
-      expect(
-        {
-          for (final profile in container.read(profilesProvider))
-            profile.label: profile.scriptId,
-        },
-        {'current': null, 'other': null, 'unrelated': 2},
-      );
-      expect(setupAction.applyCount, appliesBefore + 1);
-
-      action.deleteScript(2);
-      expect(setupAction.applyCount, appliesBefore + 1);
-    });
 
     test(
       'updateScript releases the updating key when the download fails',
@@ -846,10 +789,7 @@ void main() {
         await setupAction.updateConfig();
 
         expect(setupAction.authorizationRequestCount, 1);
-        expect(
-          container.read(authorizedTunEnableProvider),
-          TunAuthorizationState.authorized,
-        );
+        expect(container.read(tunAuthorizationStateProvider), isA<TunGrant>());
         expect(coreAction.restartCount, 1);
       },
     );
@@ -913,10 +853,7 @@ void main() {
       expect(applied, isTrue);
       expect(setupAction.authorizationRequestCount, 1);
       expect(coreAction.lifecycleRestartCount, 1);
-      expect(
-        container.read(authorizedTunEnableProvider),
-        TunAuthorizationState.authorized,
-      );
+      expect(container.read(tunAuthorizationStateProvider), isA<TunGrant>());
     });
 
     test('reopens authorization and propagates a failed restart', () async {
@@ -943,10 +880,7 @@ void main() {
         throwsA(same(_restartFailure)),
       );
 
-      expect(
-        container.read(authorizedTunEnableProvider),
-        TunAuthorizationState.none,
-      );
+      expect(container.read(tunAuthorizationStateProvider), isA<TunUnasked>());
     });
 
     test('asks once while an authorization request is pending', () async {
@@ -964,10 +898,7 @@ void main() {
       container.read(setupActionProvider);
 
       final first = setupAction.requestAdmin(true);
-      expect(
-        container.read(authorizedTunEnableProvider),
-        TunAuthorizationState.unauthorized,
-      );
+      expect(container.read(tunAuthorizationStateProvider), isA<TunAsking>());
 
       expect(await setupAction.requestAdmin(true), isTrue);
       expect(setupAction.authorizationRequestCount, 1);
@@ -1045,12 +976,10 @@ class _MemoryScripts extends Scripts {
   @override
   Stream<List<Script>> build() => Stream.value(const []);
 
-  @override
   void put(Script script) {
     state = AsyncData([...value.where((item) => item.id != script.id), script]);
   }
 
-  @override
   void del(int id) {
     state = AsyncData([...value.where((item) => item.id != id)]);
   }

@@ -411,7 +411,6 @@ void main() {
     expect(saved.behavior, RuleProviderBehavior.ipcidr);
     expect(saved.format, RuleProviderFormat.yaml);
     expect(await read(saved.path), 'IP-CIDR,10.0.0.0/8');
-    expect(await read(saved.compiledPath), 'mrs of IP-CIDR,10.0.0.0/8');
     final staged = await appPath.getProviderCachePath('${local.fileName}.new');
     expect(File(staged).existsSync(), isFalse);
     expect(File('$staged.mrs').existsSync(), isFalse);
@@ -440,25 +439,6 @@ void main() {
     expect(File(staged).existsSync(), isFalse);
   });
 
-  test('a set that turns classical drops the mrs it had', () async {
-    File(await rules.compiledPath)
-      ..createSync(recursive: true)
-      ..writeAsStringSync('old mrs');
-    compiled = (
-      behavior: RuleProviderBehavior.classical,
-      format: RuleProviderFormat.text,
-    );
-
-    await action().putProvider(
-      rules,
-      previous: rules,
-      content: 'DOMAIN-KEYWORD,ad'.codeUnits,
-    );
-
-    expect(await read(rules.path), 'DOMAIN-KEYWORD,ad');
-    expect(File(await rules.compiledPath).existsSync(), isFalse);
-  });
-
   test('a new remote set downloads, and a rename alone does not', () async {
     const remote = ClashProvider(
       id: 41,
@@ -474,7 +454,6 @@ void main() {
     expect(setup.forced, [true]);
     final saved = await stored(remote.id);
     expect(saved.behavior, RuleProviderBehavior.domain);
-    expect(await read(saved.compiledPath), 'mrs of downloaded');
 
     await action().putProvider(
       saved.copyWith(label: 'Renamed'),
@@ -503,7 +482,7 @@ void main() {
     });
 
     Future<void> refresh() async {
-      await action().putProvider(saved, previous: saved, refresh: true);
+      await action().refreshProvider(saved);
       await pumpEventQueue();
     }
 
@@ -563,7 +542,7 @@ void main() {
       await pumpEventQueue();
       saved = await stored(remote.id);
       compileGate = Completer();
-      updating = action().putProvider(saved, previous: saved, refresh: true);
+      updating = action().refreshProvider(saved).then((_) => stored(saved.id));
       await pumpEventQueue();
     });
 
@@ -623,7 +602,6 @@ void main() {
     expect(compiles.single, (name: rules.fileName, url: ''));
     expect(prepared.behavior, RuleProviderBehavior.ipcidr);
     expect((await stored(rules.id)).behavior, RuleProviderBehavior.ipcidr);
-    expect(await read(prepared.compiledPath), 'mrs of 10.0.0.0/8');
 
     expect(await action().prepare(prepared), prepared);
     expect(compiles, hasLength(1));

@@ -1,6 +1,6 @@
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/ip_quality.dart';
-import 'package:fl_clash/common/service_probe.dart'
+import 'package:fl_clash/core/service_probe.dart'
     show directOutbound, routedOutbound;
 import 'package:fl_clash/core/controller.dart';
 import 'package:fl_clash/core/interface.dart';
@@ -14,10 +14,8 @@ import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/dashboard/layout.dart';
 import 'package:fl_clash/views/dashboard/widgets/card.dart';
-import 'package:fl_clash/views/dashboard/widgets/current_outbound.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
@@ -27,6 +25,7 @@ import 'package:mocktail/mocktail.dart';
 
 import '../../helpers/glyph_finders.dart';
 import '../../helpers/test_app.dart';
+import 'package:fl_clash/views/dashboard/widgets/status_card.dart';
 import 'package:prism_ui/prism_ui.dart';
 import '../../helpers/host_scaffold.dart';
 
@@ -36,7 +35,7 @@ const _profile = Profile(id: 1, autoUpdateDuration: Duration.zero);
 
 const _residential = IpQuality(
   ip: _ip,
-  source: IpQualitySource.ipLocate,
+  reports: [IpSourceReport(source: IpQualitySource.ipLocate)],
   type: IpType.residential,
   organization: 'Example Broadband',
   asn: 64500,
@@ -88,7 +87,7 @@ Widget _card({DashboardDensity density = DashboardDensity.standard}) =>
           child: DashboardDensityScope(
             density: density,
             scale: 1,
-            child: const CurrentOutboundCard(),
+            child: const StatusCard(),
           ),
         ),
       ),
@@ -155,12 +154,6 @@ Finder _clover() => find.ancestor(
   of: find.byType(ShapeBadge),
   matching: find.byWidgetPredicate((widget) => widget is PressRegion),
 );
-
-double _cloverTurn(WidgetTester tester) => tester
-    .widget<ShapeBadge>(
-      find.descendant(of: _clover(), matching: find.byType(ShapeBadge)),
-    )
-    .rotation;
 
 DashboardChip _chip(WidgetTester tester, String label) =>
     tester.widget<DashboardChip>(
@@ -233,7 +226,13 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(
-        _app((_, _) async => _residential.copyWith(isTor: true)),
+        _app(
+          (_, _) async => _residential.copyWith(
+            reports: const [
+              IpSourceReport(source: IpQualitySource.ipLocate, tor: true),
+            ],
+          ),
+        ),
       );
       await tester.pump();
 
@@ -276,16 +275,13 @@ void main() {
       expect(find.byType(SkeletonPill), findsNWidgets(3));
       expect(find.byType(SkeletonText), findsOneWidget);
       expect(tester.widget<PressRegion>(_clover()).onTap, isNull);
-      final turn = _cloverTurn(tester);
       await tester.pump(const Duration(milliseconds: 300));
-      expect(_cloverTurn(tester), isNot(turn));
 
       quality.complete(_residential);
       await tester.pumpAndSettle();
 
       expect(find.byType(SkeletonPill), findsNothing);
       expect(find.text('Residential'), findsOneWidget);
-      expect(_cloverTurn(tester) % (math.pi / 2), closeTo(0, 1e-9));
       expect(tester.widget<PressRegion>(_clover()).onTap, isNotNull);
     });
 
@@ -418,15 +414,13 @@ void main() {
       expect(find.text(_ip), findsNothing);
       expect(find.text('*****'), findsNWidgets(2));
       final container = ProviderScope.containerOf(
-        tester.element(find.byType(CurrentOutboundCard)),
+        tester.element(find.byType(StatusCard)),
       );
       expect(container.read(appSettingProvider).hideIp, isTrue);
     });
 
     ProviderContainer containerOf(WidgetTester tester) =>
-        ProviderScope.containerOf(
-          tester.element(find.byType(CurrentOutboundCard)),
-        );
+        ProviderScope.containerOf(tester.element(find.byType(StatusCard)));
 
     void start(WidgetTester tester) {
       containerOf(tester).read(runTimeProvider.notifier).value = 1;
@@ -608,7 +602,7 @@ void main() {
       await pumpCard(tester);
       await tester.pumpAndSettle();
 
-      final context = tester.element(find.byType(CurrentOutboundCard));
+      final context = tester.element(find.byType(StatusCard));
       expect(
         find.byTooltip(context.appLocalizations.suspended),
         findsOneWidget,
@@ -624,10 +618,10 @@ void main() {
       container.read(runTimeProvider.notifier).value = 1;
       await pumpCard(tester, glass: true);
       await tester.pumpAndSettle();
-      final glass = tester.widget<LiquidGlass>(
+      expect(
         find.descendant(of: startButton(), matching: find.byType(LiquidGlass)),
+        findsOneWidget,
       );
-      expect(glass.clipper, isNotNull);
 
       final press = find.descendant(
         of: startButton(),

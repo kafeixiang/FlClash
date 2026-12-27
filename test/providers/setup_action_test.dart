@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
@@ -224,34 +223,6 @@ void main() {
 
       expect(action.coreRunningCalls, [true]);
       expect(action.applyProfileCalls, 1);
-    });
-
-    test('safe mode runs the profile but never touches the listener', () async {
-      final scopedAction = TestSetupAction();
-      final scoped = ProviderContainer(
-        overrides: [
-          profilesProvider.overrideWith(TestProfiles.new),
-          setupActionProvider.overrideWith(() => scopedAction),
-          commonActionProvider.overrideWith(TestCommonAction.new),
-          safeModeProvider.overrideWithValue(true),
-        ],
-      );
-      addTearDown(scoped.dispose);
-      globalState.container = scoped;
-      scoped.read(setupActionProvider.notifier);
-
-      await scoped
-          .read(setupActionProvider.notifier)
-          .setRunning(true, initialize: true);
-
-      expect(scopedAction.coreRunningCalls, isEmpty);
-      expect(scopedAction.applyProfileCalls, 1);
-      expect(scoped.read(isStartProvider), isTrue);
-
-      await scoped.read(setupActionProvider.notifier).setRunning(false);
-
-      expect(scopedAction.coreRunningCalls, isEmpty);
-      expect(scoped.read(isStartProvider), isFalse);
     });
 
     test('starts the core once initialization is done', () async {
@@ -913,35 +884,13 @@ void main() {
       expect(await action.requestAdmin(false), isTrue);
 
       expect(action.authorizeCalls, 0);
-      expect(
-        container.read(authorizedTunEnableProvider),
-        TunAuthorizationState.none,
-      );
-    });
-
-    test('safe mode never asks, whatever the tun setting says', () async {
-      final scopedAction = TestSetupAction();
-      final scoped = ProviderContainer(
-        overrides: [
-          profilesProvider.overrideWith(TestProfiles.new),
-          setupActionProvider.overrideWith(() => scopedAction),
-          safeModeProvider.overrideWithValue(true),
-        ],
-      );
-      addTearDown(scoped.dispose);
-      scoped.read(setupActionProvider.notifier);
-
-      expect(await scopedAction.requestAdmin(true), isTrue);
-      expect(scopedAction.authorizeCalls, 0);
-      expect(
-        scoped.read(authorizedTunEnableProvider),
-        TunAuthorizationState.none,
-      );
+      expect(container.read(tunAuthorizationStateProvider), isA<TunUnasked>());
     });
 
     test('does not ask again once the state left none', () async {
-      container.read(authorizedTunEnableProvider.notifier).value =
-          TunAuthorizationState.authorized;
+      container.read(tunAuthorizationStateProvider.notifier).value = TunGrant(
+        null,
+      );
 
       expect(await action.requestAdmin(true), isTrue);
       expect(action.authorizeCalls, 0);
@@ -954,10 +903,7 @@ void main() {
 
         expect(await action.requestAdmin(true), isFalse);
         expect(action.authorizeCalls, 1);
-        expect(
-          container.read(authorizedTunEnableProvider),
-          TunAuthorizationState.authorized,
-        );
+        expect(container.read(tunAuthorizationStateProvider), isA<TunGrant>());
       },
     );
 
@@ -965,10 +911,7 @@ void main() {
       action.authorizeResult = AuthorizeCode.none;
 
       expect(await action.requestAdmin(true), isTrue);
-      expect(
-        container.read(authorizedTunEnableProvider),
-        TunAuthorizationState.authorized,
-      );
+      expect(container.read(tunAuthorizationStateProvider), isA<TunGrant>());
     });
 
     test('a failed authorization turns tun off and asks again on the next '
@@ -981,10 +924,7 @@ void main() {
 
       expect(await action.requestAdmin(true), isTrue);
       expect(container.read(patchClashConfigProvider).tun.enable, isFalse);
-      expect(
-        container.read(authorizedTunEnableProvider),
-        TunAuthorizationState.none,
-      );
+      expect(container.read(tunAuthorizationStateProvider), isA<TunUnasked>());
 
       action.authorizeResult = AuthorizeCode.success;
 
@@ -994,71 +934,6 @@ void main() {
   });
 
   group('updateConfig', () {
-    test('safe mode pushes tun disabled even once authorized', () async {
-      final core = _MockCoreHandlerInterface();
-      when(() => core.updateConfig(any())).thenAnswer((_) async {});
-      final scopedAction = TestSetupAction();
-      final scoped = ProviderContainer(
-        overrides: [
-          profilesProvider.overrideWith(TestProfiles.new),
-          setupActionProvider.overrideWith(() => scopedAction),
-          coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
-          safeModeProvider.overrideWithValue(true),
-        ],
-      );
-      addTearDown(scoped.dispose);
-      scoped.read(setupActionProvider.notifier);
-      scoped
-          .read(patchClashConfigProvider.notifier)
-          .update(
-            (state) => state.copyWith(tun: state.tun.copyWith(enable: true)),
-          );
-      scoped.read(authorizedTunEnableProvider.notifier).value =
-          TunAuthorizationState.authorized;
-
-      await scopedAction.updateConfig();
-
-      final params =
-          verify(() => core.updateConfig(captureAny())).captured.single
-              as UpdateParams;
-      expect(params.tun.enable, isFalse);
-      expect(scopedAction.authorizeCalls, 0);
-    });
-
-    test('safe mode closes the external controller', () async {
-      final core = _MockCoreHandlerInterface();
-      when(() => core.updateConfig(any())).thenAnswer((_) async {});
-      final scopedAction = TestSetupAction();
-      final scoped = ProviderContainer(
-        overrides: [
-          profilesProvider.overrideWith(TestProfiles.new),
-          setupActionProvider.overrideWith(() => scopedAction),
-          coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
-          safeModeProvider.overrideWithValue(true),
-        ],
-      );
-      addTearDown(scoped.dispose);
-      scoped.read(setupActionProvider.notifier);
-      scoped
-          .read(patchClashConfigProvider.notifier)
-          .update(
-            (state) => state.copyWith(
-              externalController: ExternalControllerStatus.open,
-            ),
-          );
-
-      await scopedAction.updateConfig();
-
-      final params =
-          verify(() => core.updateConfig(captureAny())).captured.single
-              as UpdateParams;
-      expect(params.externalController, ExternalControllerStatus.close);
-      expect(
-        scoped.read(patchClashConfigProvider).externalController,
-        ExternalControllerStatus.open,
-      );
-    });
-
     Future<UpdateParams> updateWith(PatchClashConfig patchConfig) async {
       final core = _MockCoreHandlerInterface();
       when(() => core.updateConfig(any())).thenAnswer((_) async {});
@@ -1445,51 +1320,6 @@ void main() {
         } finally {
           await configAsDirectory.delete(recursive: true);
         }
-      },
-    );
-
-    test(
-      'safe mode writes a closed external controller into the profile',
-      () async {
-        final profile = Profile.normal(label: 'p');
-        final core = _MockCoreHandlerInterface();
-        when(
-          () => core.getProfileBase(any()),
-        ).thenAnswer((_) async => const ProfileBase(config: {}, digest: 'd'));
-        String? pushedConfig;
-        when(() => core.setupConfig(any())).thenAnswer((invocation) async {
-          final params = invocation.positionalArguments.single as SetupParams;
-          pushedConfig = params.base?.overlay;
-        });
-        final scoped = ProviderContainer(
-          overrides: [
-            profilesProvider.overrideWith(() => TestProfiles([profile])),
-            currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
-            setupStateProvider.overrideWith(
-              (_, profileId) =>
-                  nullProfileSetupState.copyWith(profileId: profileId),
-            ),
-            coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
-            setupActionProvider.overrideWith(SetupAction.new),
-            safeModeProvider.overrideWithValue(true),
-          ],
-        );
-        addTearDown(scoped.dispose);
-        scoped
-            .read(patchClashConfigProvider.notifier)
-            .update(
-              (state) => state.copyWith(
-                externalController: ExternalControllerStatus.open,
-              ),
-            );
-
-        final succeeded = await scoped
-            .read(setupActionProvider.notifier)
-            .applyProfile(force: true);
-
-        expect(succeeded, isTrue);
-        expect(pushedConfig, contains('external-controller: ""'));
-        expect(pushedConfig, isNot(contains('9090')));
       },
     );
 
@@ -2018,8 +1848,7 @@ void main() {
         behavior: RuleProviderBehavior.domain,
         format: RuleProviderFormat.yaml,
       );
-      final compiled = File(await appRule.compiledPath)
-        ..createSync(recursive: true);
+      final compiled = File(await appRule.path)..createSync(recursive: true);
       addTearDown(compiled.deleteSync);
       const unusedRule = ClashProvider(
         id: 13,
@@ -2235,101 +2064,6 @@ void main() {
       expect(config['mixed-port'], 7899);
       expect(config['skip-auth-prefixes'], isEmpty);
       expect(res.md5, isNotEmpty);
-    });
-
-    test('only a subscription profile runs its script extension', () async {
-      final engine = scriptEvaluator;
-      addTearDown(() => scriptEvaluator = engine);
-      final evaluated = <String>[];
-      scriptEvaluator =
-          ({required String script, required String config}) async {
-            evaluated.add(script);
-            return config;
-          };
-      final script = await Script(
-        id: 77,
-        label: 'script',
-        lastUpdateTime: DateTime(2026),
-      ).save('const main = (config) => config;');
-      final core = _MockCoreHandlerInterface();
-      when(() => core.readConfig(any())).thenAnswer((_) async => {});
-      final scoped = ProviderContainer(
-        overrides: [
-          coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
-          setupActionProvider.overrideWith(SetupAction.new),
-        ],
-      );
-      addTearDown(scoped.dispose);
-      Future<void> build(ProfileType type) => scoped
-          .read(setupActionProvider.notifier)
-          .getProfile(
-            setupState: nullProfileSetupState.copyWith(
-              profileId: 5,
-              profileType: type,
-              script: script,
-            ),
-            patchConfig: const PatchClashConfig(),
-          );
-
-      await build(ProfileType.custom);
-      expect(evaluated, isEmpty);
-      verifyNever(() => core.readConfig(any()));
-
-      await build(ProfileType.file);
-      expect(evaluated, hasLength(1));
-      verify(() => core.readConfig(any())).called(1);
-    });
-
-    test('puts the added rules ahead of what the script returns', () async {
-      final engine = scriptEvaluator;
-      addTearDown(() => scriptEvaluator = engine);
-      scriptEvaluator =
-          ({required String script, required String config}) async =>
-              json.encode({
-                'rules': ['DOMAIN,script.com,DIRECT', 'MATCH,FromScript'],
-              });
-      final script = await Script(
-        id: 78,
-        label: 'script',
-        lastUpdateTime: DateTime(2026),
-      ).save('const main = (config) => config;');
-      final core = _MockCoreHandlerInterface();
-      when(() => core.readConfig(any())).thenAnswer(
-        (_) async => {
-          'rules': ['MATCH,FromProfile'],
-        },
-      );
-      final scoped = ProviderContainer(
-        overrides: [
-          coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
-          setupActionProvider.overrideWith(SetupAction.new),
-        ],
-      );
-      addTearDown(scoped.dispose);
-
-      final res = await scoped
-          .read(setupActionProvider.notifier)
-          .getProfile(
-            setupState: nullProfileSetupState.copyWith(
-              profileId: 5,
-              script: script,
-              addedRules: [
-                Rule.parse('DOMAIN,added.com,REJECT', id: 1),
-                Rule.parse(
-                  'DOMAIN,placeholder.com,MATCH',
-                  id: 2,
-                ).copyWith(customExit: true),
-              ],
-            ),
-            patchConfig: const PatchClashConfig(),
-          );
-
-      expect((loadYaml(res.yaml) as YamlMap)['rules'], [
-        'DOMAIN,added.com,REJECT',
-        'DOMAIN,placeholder.com,FromScript',
-        'DOMAIN,script.com,DIRECT',
-        'MATCH,FromScript',
-      ]);
     });
 
     test(

@@ -13,7 +13,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/prism_ui.dart';
-import 'package:rust_api/window.dart'
+import 'package:native/window.dart'
     show WindowEvent, WindowListener, desktopWindow;
 
 import '../helpers/fake_desktop_window.dart';
@@ -528,6 +528,31 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('body'), findsOneWidget);
     });
+  });
+
+  group('WindowHeader', () {
+    testWidgets('reports the width of its caption buttons to the window', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const TestApp(
+            includeNavigatorKey: false,
+            child: Stack(children: [WindowHeader()]),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final width = tester.getSize(find.byType(WindowHeaderActions)).width;
+      expect(
+        fakeWindow.calls
+            .where((call) => call.method == 'setCaptionButtonsWidth')
+            .map((call) => call.arguments['width']),
+        [width],
+      );
+    }, skip: Platform.isMacOS);
   });
 
   group('WindowHeaderActions', () {

@@ -616,10 +616,11 @@ void main() {
     final editor = await openEditor(tester, 'editable');
     expect(shownText(tester), 'payload:\n  - old\n');
 
+    final onSave = editor.onSave;
+    expect(onSave, isNotNull);
     unawaited(
       Future.sync(
-        () => editor.onSave!(
-          tester.element(find.byType(EditorPage)),
+        () => onSave!(
           'editable',
           const EditorContent.text('payload:\n  - new\n'),
         ),
@@ -690,13 +691,12 @@ void main() {
     await pump(tester, container);
 
     final editor = await openEditor(tester, 'rejected');
+    final onSave = editor.onSave;
+    expect(onSave, isNotNull);
     unawaited(
       Future.sync(
-        () => editor.onSave!(
-          tester.element(find.byType(EditorPage)),
-          'rejected',
-          const EditorContent.text('payload: broken\n'),
-        ),
+        () =>
+            onSave!('rejected', const EditorContent.text('payload: broken\n')),
       ),
     );
     await pumpUntil(tester, find.text('invalid payload'));

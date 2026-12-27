@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:fl_clash/common/app_localizations.dart';
 import 'package:fl_clash/core/core.dart';
-import 'package:fl_clash/core/interface.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/manager/core_manager.dart';
 import 'package:fl_clash/models/models.dart';
@@ -253,18 +252,16 @@ void main() {
   ) async {
     final container = await _pumpCoreManager(tester, _coreInterface());
     container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
-    container
-        .read(requestsProvider.notifier)
-        .addRequest(
-          TrackerInfo(
-            id: 'a',
-            start: DateTime.utc(2026),
-            metadata: const Metadata(network: 'tcp', host: 'example.com'),
-            chains: const ['Proxy'],
-            rule: 'MATCH',
-            rulePayload: '',
-          ),
-        );
+    container.read(requestsProvider.notifier).addRequests([
+      TrackerInfo(
+        id: 1,
+        start: DateTime.utc(2026),
+        metadata: const Metadata(network: 'tcp', host: 'example.com'),
+        chains: const ['Proxy'],
+        rule: 'MATCH',
+        rulePayload: '',
+      ),
+    ]);
     await tester.pump();
     expect(container.read(requestsProvider).activeCount, 1);
 
@@ -272,7 +269,7 @@ void main() {
     await tester.pump();
 
     expect(container.read(requestsProvider).activeCount, 0);
-    expect(container.read(requestsProvider)['a']!.closedAt, isNotNull);
+    expect(container.read(requestsProvider)[1]!.closedAt, isNotNull);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -298,7 +295,9 @@ void main() {
     );
     await tester.pump();
 
-    final connection = container.read(requestsProvider)['a']!;
+    final connection = container.read(
+      requestsProvider,
+    )[connectionIdFromJson('a')]!;
     expect(connection.closedAt, DateTime.utc(2026, 11, 21, 8));
     expect(connection.failure?.kind, ConnectionFailureKind.timeout);
     expect(container.read(requestCountProvider), 1);

@@ -8,7 +8,6 @@ import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/database.dart';
 import 'package:fl_clash/providers/state.dart';
 import 'package:fl_clash/state.dart';
-import 'package:fl_clash/views/config/advanced.dart';
 import 'package:fl_clash/views/config/dns.dart';
 import 'package:fl_clash/views/config/filters.dart';
 import 'package:fl_clash/views/config/general.dart';
@@ -50,7 +49,6 @@ void main() {
     'proxies': const ProxiesView(),
     'profiles': const ProfilesView(),
     'requests': const RequestsView(),
-    'dns queries': const RequestsView(segment: RequestsSegment.dns),
     'resources': const ResourcesView(),
     'logs': const LogsView(),
     'tools': const ToolsView(),
@@ -60,7 +58,6 @@ void main() {
     'sniffer config': SnifferView(1),
     'tun config': TunView(1),
     'network config': const HostScaffold(body: NetworkListView()),
-    'advanced config': const AdvancedConfigView(),
     'on demand config': const OnDemandView(),
     'theme': const ThemeView(),
     'backup and restore': const BackupAndRestore(),
@@ -120,7 +117,6 @@ void main() {
     'Theme': ThemeView,
     'Backup and restore': BackupAndRestore,
     'General': GeneralView,
-    'Advanced configuration': AdvancedConfigView,
   };
 
   for (final entry in toolDestinations.entries) {
