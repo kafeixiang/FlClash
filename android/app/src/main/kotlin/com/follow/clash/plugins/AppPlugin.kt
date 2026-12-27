@@ -329,6 +329,10 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
                 true
             }
 
+            "canRequestPackageInstalls" -> result.success(canRequestPackageInstalls())
+
+            "openInstallPermissionSettings" -> result.success(openInstallPermissionSettings())
+
             "installPackage" -> {
                 val path = call.argument<String>("path")
                 if (path == null) {
@@ -469,6 +473,24 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
         }.orEmpty()
         if (ids.isNotEmpty()) {
             downloadManager.remove(*ids.toLongArray())
+        }
+    }
+
+    private fun canRequestPackageInstalls(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            GlobalState.application.packageManager.canRequestPackageInstalls()
+
+    private fun openInstallPermissionSettings(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val currentActivity = activity ?: return false
+        return try {
+            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                data = "package:${GlobalState.application.packageName}".toUri()
+            }
+            currentActivity.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 
