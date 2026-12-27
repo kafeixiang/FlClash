@@ -990,7 +990,8 @@ class SetupAction extends _$SetupAction with _SetupTailnet {
       _ => null,
     };
     final tailscaleChanged =
-        globalState.appliedTailnet != resolvedTailscale ||
+        globalState.appliedTailnet != rawTailscale ||
+        globalState.appliedTailnetHostname != resolvedTailscale.hostname ||
         globalState.appliedTailnetVia != tailscaleDialerProxy;
     final yamlString = realProfile?.yaml ?? '';
     final yamlMd5 = realProfile?.md5 ?? '';
@@ -1008,6 +1009,9 @@ class SetupAction extends _$SetupAction with _SetupTailnet {
     _appliedInputs = null;
     globalState.lastConfigMd5 = null;
     globalState.lastConfigCounts = null;
+    globalState.appliedTailnet = null;
+    globalState.appliedTailnetHostname = null;
+    ref.invalidate(tailnetAppliedProvider);
     if (system.isAndroid) {
       await ref.read(vpnOptionsProvider.future);
       await preferences.saveShareState(ref.read(sharedStateProvider));
@@ -1057,8 +1061,10 @@ class SetupAction extends _$SetupAction with _SetupTailnet {
           rethrow;
         }
         globalState.lastConfigMd5 = yamlMd5;
-        globalState.appliedTailnet = resolvedTailscale;
+        globalState.appliedTailnet = rawTailscale;
+        globalState.appliedTailnetHostname = resolvedTailscale.hostname;
         globalState.appliedTailnetVia = tailscaleDialerProxy;
+        ref.invalidate(tailnetAppliedProvider);
         ref.invalidate(activeRulesProvider);
         globalState.lastConfigCounts =
             realProfile?.counts ?? configCountsOf(const {});

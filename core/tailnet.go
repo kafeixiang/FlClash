@@ -2,11 +2,14 @@ package core
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -35,6 +38,8 @@ import (
 const (
 	tailscaleOutboundName = "TAILSCALE"
 	tailnetStateDirName   = "tailscale"
+	tailnetStateFileName  = "tailscaled.state"
+	tailnetRegHashFile    = "registration.sha256"
 )
 
 type TailscaleInboundParams struct {
@@ -67,6 +72,39 @@ func (p TailscaleParams) prefsEqual(other TailscaleParams) bool {
 	return p.AcceptRoutes == other.AcceptRoutes &&
 		p.ExitNode == other.ExitNode &&
 		p.ExitNodeAllowLANAccess == other.ExitNodeAllowLANAccess
+}
+
+func (p TailscaleParams) registrationHash() string {
+	h := sha256.New()
+	_, _ = fmt.Fprintf(h, "%s\x00%s\x00%t", p.ControlURL, p.AuthKey, p.Ephemeral)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// reconcileStateDir clears tailscaled.state only when the registration tuple
+// (ControlURL, AuthKey, Ephemeral) changes, matching upstream re-registration
+// semantics while preserving enrolled state across normal restarts.
+func reconcileStateDir(stateDir string, params TailscaleParams, regChangedInSession bool) {
+	want := params.registrationHash()
+	hashPath := filepath.Join(stateDir, tailnetRegHashFile)
+	storedBytes, err := os.ReadFile(hashPath)
+	stored := strings.TrimSpace(string(storedBytes))
+	if regChangedInSession || (err == nil && stored != "" && stored != want) {
+		statePath := filepath.Join(stateDir, tailnetStateFileName)
+		if rmErr := os.Remove(statePath); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			log.Warnln("[Tailnet] remove stale state failed: %v", rmErr)
+		} else {
+			log.Infoln("[Tailnet] registration changed; cleared persisted node state")
+		}
+	}
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		log.Warnln("[Tailnet] create state dir failed: %v", err)
+		return
+	}
+	if stored != want {
+		if err := os.WriteFile(hashPath, []byte(want+"\n"), 0o600); err != nil {
+			log.Warnln("[Tailnet] write registration hash failed: %v", err)
+		}
+	}
 }
 
 type MeshPeer struct {
@@ -122,18 +160,23 @@ func stoppedMeshStatus() MeshStatus {
 type tailnetManager struct {
 	mu sync.Mutex
 
-	active      bool
-	params      TailscaleParams
-	server      *tsnet.Server
-	ctx         context.Context
-	cancel      context.CancelFunc
-	started     bool
-	status      MeshStatus
-	proxy       *tailnetProxy
-	unregister  func()
-	tcpInbound  map[int]net.Listener
-	udpInbound  map[int]net.PacketConn
-	inboundDone chan struct{}
+	enabled        bool
+	desired        TailscaleParams
+	active         bool
+	params         TailscaleParams
+	hasStartedOnce bool
+	lastRegHash    string
+	prevAuthURL    string
+	server         *tsnet.Server
+	ctx            context.Context
+	cancel         context.CancelFunc
+	started        bool
+	status         MeshStatus
+	proxy          *tailnetProxy
+	unregister     func()
+	tcpInbound     map[int]net.Listener
+	udpInbound     map[int]net.PacketConn
+	inboundDone    chan struct{}
 }
 
 var managedTailnet = &tailnetManager{
@@ -142,8 +185,15 @@ var managedTailnet = &tailnetManager{
 	udpInbound: map[int]net.PacketConn{},
 }
 
-func (m *tailnetManager) Apply(params *TailscaleParams) C.Proxy {
+// Configure stores the desired Tailscale settings and returns the Mihomo
+// outbound proxy adapter without starting tsnet yet, so hub.ApplyConfig can
+// install DNS resolvers and proxy groups first.
+func (m *tailnetManager) Configure(params *TailscaleParams) C.Proxy {
 	if params == nil || !params.Enable {
+		m.mu.Lock()
+		m.enabled = false
+		m.desired = TailscaleParams{}
+		m.mu.Unlock()
 		m.Stop()
 		return nil
 	}
@@ -152,12 +202,38 @@ func (m *tailnetManager) Apply(params *TailscaleParams) C.Proxy {
 	next.Inbound.UDP = normalizePorts(next.Inbound.UDP)
 
 	m.mu.Lock()
+	m.enabled = true
+	m.desired = next
+	if m.proxy == nil {
+		proxy := newTailnetProxy(m, next.DialerProxy)
+		dnsTransport := tailnetDNSTransport{manager: m}
+		proxy.dnsResolver = dns.NewResolverFromClient(dnsTransport)
+		m.proxy = proxy
+		m.unregister = dns.RegisterTailscaleDnsClient(tailscaleOutboundName, dnsTransport)
+	} else {
+		m.proxy.dialerProxy = next.DialerProxy
+	}
+	proxy := m.proxy
+	m.mu.Unlock()
+	return adapter.NewProxy(proxy)
+}
+
+// SyncRunning reconciles the embedded tsnet runtime with whether listeners
+// are running and with the latest Configure() parameters.
+func (m *tailnetManager) SyncRunning(running bool) {
+	m.mu.Lock()
+	enabled := m.enabled
+	next := m.desired
+	if !enabled || !running {
+		m.mu.Unlock()
+		m.stopServer(!enabled)
+		return
+	}
 	if m.active && m.server != nil && m.params.identityEqual(next) {
 		prefsChanged := !m.params.prefsEqual(next)
 		m.params = next
 		server := m.server
 		ctx := m.ctx
-		proxy := m.proxy
 		started := m.started
 		m.mu.Unlock()
 
@@ -172,17 +248,26 @@ func (m *tailnetManager) Apply(params *TailscaleParams) C.Proxy {
 		if started {
 			m.reconcileInbound(server, next.Inbound)
 		}
-		return adapter.NewProxy(proxy)
+		return
 	}
+	proxy := m.proxy
+	nextRegHash := next.registrationHash()
+	regChangedInSession := m.hasStartedOnce && m.lastRegHash != nextRegHash
 	m.mu.Unlock()
 
-	m.Stop()
+	m.stopServer(false)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	stateDir := filepath.Join(C.Path.HomeDir(), tailnetStateDirName)
+	reconcileStateDir(stateDir, next, regChangedInSession)
 
-	basic := outbound.BasicOption{DialerProxy: next.DialerProxy}
-	proxy := newTailnetProxy(m, next.DialerProxy)
+	basic := outbound.BasicOption{
+		DialerProxy:  next.DialerProxy,
+		TunnelForAPI: tunnel.Tunnel,
+	}
+	if proxy == nil {
+		proxy = newTailnetProxy(m, next.DialerProxy)
+	}
 	tsDialer := basic.NewDialer(proxy.DialOptions())
 
 	server := &tsnet.Server{
@@ -192,18 +277,34 @@ func (m *tailnetManager) Apply(params *TailscaleParams) C.Proxy {
 		ControlURL: next.ControlURL,
 		Ephemeral:  next.Ephemeral,
 		SystemDialer: func(dctx context.Context, network, address string) (net.Conn, error) {
-			return tsDialer.DialContext(dctx, network, address)
+			conn, err := tsDialer.DialContext(dctx, network, address)
+			if err != nil && dctx.Err() == nil {
+				logError("[Tailnet] dial %s %s (via=%q) failed: %v", network, address, next.DialerProxy, err)
+			}
+			return conn, err
 		},
 		SystemPacketListener: func(dctx context.Context, network, address string) (net.PacketConn, error) {
 			rAddr := netip.AddrPortFrom(netip.IPv4Unspecified(), 0)
 			if strings.HasSuffix(network, "6") {
 				rAddr = netip.AddrPortFrom(netip.IPv6Unspecified(), 0)
 			}
-			return tsDialer.ListenPacket(dctx, network, address, rAddr)
+			pc, err := tsDialer.ListenPacket(dctx, network, address, rAddr)
+			if err != nil && dctx.Err() == nil {
+				logError("[Tailnet] listenPacket %s %s failed: %v", network, address, err)
+			}
+			return pc, err
 		},
 		ExtraRootCAs: ca.GetCertPool(),
 		LookupHook: func(dctx context.Context, host string) ([]netip.Addr, error) {
-			return resolver.LookupIPWithResolver(dctx, host, resolver.ProxyServerHostResolver)
+			r := resolver.ProxyServerHostResolver
+			if r == nil {
+				r = resolver.DefaultResolver
+			}
+			ips, err := resolver.LookupIPWithResolver(dctx, host, r)
+			if err != nil && dctx.Err() == nil {
+				logError("[Tailnet] lookup %s failed: %v", host, err)
+			}
+			return ips, err
 		},
 		UserLogf: func(format string, args ...any) {
 			log.Infoln("[Tailnet] "+format, args...)
@@ -213,19 +314,21 @@ func (m *tailnetManager) Apply(params *TailscaleParams) C.Proxy {
 		},
 	}
 
-	dnsTransport := tailnetDNSTransport{manager: m}
-	proxy.dnsResolver = dns.NewResolverFromClient(dnsTransport)
-	unregister := dns.RegisterTailscaleDnsClient(tailscaleOutboundName, dnsTransport)
-
 	m.mu.Lock()
+	if !m.enabled || m.desired.identityEqual(next) == false {
+		m.mu.Unlock()
+		cancel()
+		return
+	}
 	m.active = true
 	m.params = next
+	m.hasStartedOnce = true
+	m.lastRegHash = nextRegHash
+	m.prevAuthURL = ""
 	m.server = server
 	m.ctx = ctx
 	m.cancel = cancel
 	m.started = false
-	m.proxy = proxy
-	m.unregister = unregister
 	m.status = MeshStatus{
 		State: "starting",
 		Login: MeshLogin{State: "idle"},
@@ -234,14 +337,39 @@ func (m *tailnetManager) Apply(params *TailscaleParams) C.Proxy {
 	initial := m.status
 	m.mu.Unlock()
 
+	log.Infoln("[Tailnet] starting hostname=%q control=%q authKey=%v via=%q", next.Hostname, next.ControlURL, next.AuthKey != "", next.DialerProxy)
 	sendMessage(TailnetMessage, initial)
 	safeGo("tailnet.run", func() {
 		m.run(ctx, server)
 	})
-	return adapter.NewProxy(proxy)
+}
+
+func (m *tailnetManager) Apply(params *TailscaleParams) C.Proxy {
+	proxy := m.Configure(params)
+	m.SyncRunning(proxy != nil)
+	return proxy
+}
+
+func (m *tailnetManager) NotifyNetworkChange() {
+	m.mu.Lock()
+	server := m.server
+	started := m.started
+	m.mu.Unlock()
+	if server == nil || !started {
+		return
+	}
+	if sys := server.Sys(); sys != nil {
+		if nm, ok := sys.NetMon.GetOK(); ok && nm != nil {
+			nm.InjectEvent()
+		}
+	}
 }
 
 func (m *tailnetManager) Stop() {
+	m.stopServer(true)
+}
+
+func (m *tailnetManager) stopServer(clearProxy bool) {
 	m.closeAllInbound()
 
 	m.mu.Lock()
@@ -249,15 +377,18 @@ func (m *tailnetManager) Stop() {
 	cancel := m.cancel
 	server := m.server
 	started := m.started
-	unregister := m.unregister
+	var unregister func()
+	if clearProxy {
+		unregister = m.unregister
+		m.proxy = nil
+		m.unregister = nil
+	}
 
 	m.active = false
 	m.cancel = nil
 	m.server = nil
 	m.ctx = nil
 	m.started = false
-	m.proxy = nil
-	m.unregister = nil
 	m.status = stoppedMeshStatus()
 	stopped := m.status
 	m.mu.Unlock()
@@ -353,17 +484,29 @@ func (m *tailnetManager) run(ctx context.Context, server *tsnet.Server) {
 		}
 		if n.BrowseToURL != nil && *n.BrowseToURL != "" {
 			nextLogin := MeshLogin{State: "ready", URL: *n.BrowseToURL}
+			m.prevAuthURL = ""
 			if m.status.Login != nextLogin {
 				m.status.Login = nextLogin
 				changed = true
 			}
 		}
 		if n.ErrMessage != nil && *n.ErrMessage != "" {
-			if m.status.Error != *n.ErrMessage {
-				m.status.Error = *n.ErrMessage
+			errMsg := *n.ErrMessage
+			logError("[Tailnet] backend error: %s", errMsg)
+			if m.status.Error != errMsg {
+				m.status.Error = errMsg
 				changed = true
 			}
+			if m.status.State == "needsLogin" || m.status.Login.State == "fetching" {
+				nextLogin := MeshLogin{State: "failed", Error: errMsg}
+				m.prevAuthURL = ""
+				if m.status.Login != nextLogin {
+					m.status.Login = nextLogin
+					changed = true
+				}
+			}
 		}
+		snapshot := m.status
 		curParams := m.params
 		m.mu.Unlock()
 
@@ -381,12 +524,17 @@ func (m *tailnetManager) run(ctx context.Context, server *tsnet.Server) {
 		}
 
 		if changed || n.NetMap != nil || n.Prefs != nil {
-			m.refreshAndBroadcast(ctx, server)
+			if status, ok := m.fetchStatus(ctx, server); ok {
+				sendMessage(TailnetMessage, status)
+			} else if changed {
+				sendMessage(TailnetMessage, snapshot)
+			}
 		}
 	}
 }
 
 func (m *tailnetManager) setFailure(server *tsnet.Server, err error) {
+	logError("[Tailnet] failed: %v", err)
 	m.mu.Lock()
 	if m.server != server {
 		m.mu.Unlock()
@@ -494,7 +642,15 @@ func (m *tailnetManager) fetchStatus(ctx context.Context, server *tsnet.Server) 
 	if m.server != server {
 		return MeshStatus{}, false
 	}
-	m.status = buildMeshStatus(st, m.status)
+	prevState := m.status.State
+	prevLogin := m.status.Login
+	m.status = buildMeshStatus(st, m.status, m.prevAuthURL)
+	if m.status.Login.State != "fetching" {
+		m.prevAuthURL = ""
+	}
+	if m.status.State != prevState || m.status.Login != prevLogin {
+		log.Infoln("[Tailnet] status state=%s login=%s authURL=%v err=%q", m.status.State, m.status.Login.State, m.status.Login.URL != "", m.status.Error)
+	}
 	return m.status, true
 }
 
@@ -524,6 +680,7 @@ func (m *tailnetManager) Login() error {
 		m.mu.Unlock()
 		return &MethodError{Code: "tailnet_disabled", Message: "tailscale is not enabled"}
 	}
+	m.prevAuthURL = m.status.Login.URL
 	m.status.Login = MeshLogin{State: "fetching"}
 	fetching := m.status
 	m.mu.Unlock()
@@ -856,7 +1013,7 @@ func mapBackendStateName(name string) string {
 	}
 }
 
-func buildMeshStatus(st *ipnstate.Status, prev MeshStatus) MeshStatus {
+func buildMeshStatus(st *ipnstate.Status, prev MeshStatus, skipAuthURL string) MeshStatus {
 	out := MeshStatus{
 		State: mapBackendStateName(st.BackendState),
 		Login: prev.Login,
@@ -866,7 +1023,7 @@ func buildMeshStatus(st *ipnstate.Status, prev MeshStatus) MeshStatus {
 	if out.State == "running" {
 		out.Login = MeshLogin{State: "idle"}
 		out.Error = ""
-	} else if st.AuthURL != "" {
+	} else if st.AuthURL != "" && !(prev.Login.State == "fetching" && st.AuthURL == skipAuthURL) {
 		out.Login = MeshLogin{State: "ready", URL: st.AuthURL}
 	}
 	if st.CurrentTailnet != nil {
@@ -951,7 +1108,9 @@ func newTailnetProxy(manager *tailnetManager, dialerProxy string) *tailnetProxy 
 
 func (p *tailnetProxy) ProxyInfo() C.ProxyInfo {
 	info := p.Base.ProxyInfo()
+	p.manager.mu.Lock()
 	info.DialerProxy = p.dialerProxy
+	p.manager.mu.Unlock()
 	return info
 }
 

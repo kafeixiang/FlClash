@@ -188,9 +188,10 @@ SharedState sharedState(Ref ref) {
   ref.watch(loadedLocaleProvider);
   final currentProfile = ref.watch(
     currentProfileProvider.select(
-      (state) => CurrentProfileSelectorState(
+      (state) => (
         label: state?.label ?? '',
-        selectedMap: state?.selectedMap ?? {},
+        selectedMap: state?.selectedMap ?? const <String, String>{},
+        tailscaleDialerProxy: state?.overrides.tailscaleDialerProxy,
       ),
     ),
   );
@@ -203,6 +204,26 @@ SharedState sharedState(Ref ref) {
       ),
     ),
   );
+  final tailscale = ref.watch(tailscaleSettingProvider);
+  Map<String, Object?>? tailscalePayload;
+  if (tailscale.enable) {
+    final resolvedHostname = tailscale.hostname.isNotEmpty
+        ? tailscale.hostname
+        : (ref.watch(tailnetDefaultHostnameProvider).asData?.value ?? '');
+    final resolvedTailscale = tailscale.hostname.isNotEmpty
+        ? tailscale
+        : tailscale.copyWith(hostname: resolvedHostname);
+    final openInbound = resolvedTailscale.openInbound(
+      developerBuild: ref.watch(developerModeProvider),
+    );
+    final dialerProxy = currentProfile.tailscaleDialerProxy;
+    tailscalePayload = <String, Object?>{
+      ...resolvedTailscale.coreJson(),
+      if (dialerProxy != null && dialerProxy.isNotEmpty)
+        'dialer-proxy': dialerProxy,
+      'inbound': openInbound.toJson(),
+    };
+  }
   final currentProfileName = currentProfile.label;
   final selectedMap = currentProfile.selectedMap;
   final onlyStatisticsProxy = appSetting.onlyStatisticsProxy;
@@ -217,6 +238,7 @@ SharedState sharedState(Ref ref) {
     setupParams: SetupParams(
       selectedMap: selectedMap,
       options: ref.watch(coreOptionsProvider),
+      tailscale: tailscalePayload,
     ),
     vpnOptions: ref.watch(vpnOptionsProvider).value,
     mitm: ref.watch(

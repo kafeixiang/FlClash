@@ -160,7 +160,7 @@ func applyConfig(params *SetupParams) error {
 		cfg = fallback
 	}
 
-	if tailnetProxy := managedTailnet.Apply(params.Tailscale); tailnetProxy != nil {
+	if tailnetProxy := managedTailnet.Configure(params.Tailscale); tailnetProxy != nil {
 		if cfg.Proxies == nil {
 			cfg.Proxies = map[string]constant.Proxy{}
 		}
@@ -171,6 +171,7 @@ func applyConfig(params *SetupParams) error {
 	currentRuleTable.observe()
 	patchSelectGroup(params.SelectedMap)
 	updateListeners(cfg)
+	managedTailnet.SyncRunning(isRunning.Load())
 	// After the listeners: a probe sent while the TUN is rebuilt carries the
 	// older epoch, and its failure goes with it.
 	bumpRouteEpoch()

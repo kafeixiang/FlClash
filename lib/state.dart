@@ -72,6 +72,7 @@ class GlobalState {
 
   AppliedConfig appliedConfig = const AppliedUnknown();
   Tailscale? appliedTailnet;
+  String? appliedTailnetHostname;
   String? appliedTailnetVia;
   String? lastConfigMd5;
   ConfigCounts? lastConfigCounts;

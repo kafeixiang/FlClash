@@ -257,6 +257,7 @@ func StartTun(callbacks TunCallbacks, fd int, stack, address, dns, options strin
 		handleStartListener()
 	} else {
 		handleResetConnections()
+		managedTailnet.NotifyNetworkChange()
 		bumpRouteEpoch()
 	}
 	return true

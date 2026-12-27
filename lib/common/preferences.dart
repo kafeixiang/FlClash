@@ -65,17 +65,19 @@ class Preferences {
     final preferences = await _store.value;
     if (preferences == null) return;
     final state = shareState.toJson();
-    try {
-      if (json.decode(preferences.getString(sharedStateKey) ?? '{}') case {
-        'setupParams': final Object params,
-      }) {
-        state['setupParams'] = params;
+    if (state['setupParams'] == null) {
+      try {
+        if (json.decode(preferences.getString(sharedStateKey) ?? '{}') case {
+          'setupParams': final Object params,
+        }) {
+          state['setupParams'] = params;
+        }
+      } on FormatException catch (e) {
+        commonPrint.log(
+          'shared state: invalid JSON: $e',
+          logLevel: LogLevel.warning,
+        );
       }
-    } on FormatException catch (e) {
-      commonPrint.log(
-        'shared state: invalid JSON: $e',
-        logLevel: LogLevel.warning,
-      );
     }
     await preferences.setString(sharedStateKey, json.encode(state));
   }

@@ -69,6 +69,7 @@ func handleNetworkChanged() {
 func handleResetNetwork() {
 	handleCloseConnections()
 	resetOutbounds()
+	managedTailnet.NotifyNetworkChange()
 	handleNetworkChanged()
 }
 
