@@ -190,7 +190,10 @@ Future<void> openMitmModuleEditor(
             )
           : openEditorFile(path),
       edit: edit,
-      onSave: (context, _, content) => save(context, content),
+      onSave: (_, content) async {
+        await save(context, content);
+        return null;
+      },
       onPop: (context, _, content) async {
         final res = await dialogs.showSaveChanges();
         if (res == true && context.mounted) {

@@ -13,11 +13,11 @@ import 'tracker_texts.dart';
 import 'tracker_app_well.dart';
 import 'tracker_clock.dart';
 
-class _NoSelection implements ValueListenable<String?> {
+class _NoSelection implements ValueListenable<int?> {
   const _NoSelection();
 
   @override
-  String? get value => null;
+  int? get value => null;
 
   @override
   void addListener(VoidCallback listener) {}
@@ -30,15 +30,13 @@ class _NoSelection implements ValueListenable<String?> {
 /// shows one there and in a sheet elsewhere.
 class RelatedConnections extends StatelessWidget {
   final String title;
-  final List<String> ids;
-  final bool atTop;
+  final List<int> ids;
   final ValueChanged<TrackerInfo>? onOpenConnection;
 
   const RelatedConnections({
     super.key,
     required this.title,
     required this.ids,
-    required this.atTop,
     required this.onOpenConnection,
   });
 
@@ -47,7 +45,6 @@ class RelatedConnections extends StatelessWidget {
     onOpenConnection,
     generateSection(
       title: title,
-      atTop: atTop,
       items: [for (final id in ids) _relatedRow(id)],
     ),
   );
@@ -56,27 +53,20 @@ class RelatedConnections extends StatelessWidget {
 /// [RelatedConnections] as slivers that build only the rows in view.
 class SliverRelatedConnections extends StatelessWidget {
   final String title;
-  final List<String> ids;
-  final bool atTop;
+  final List<int> ids;
   final ValueChanged<TrackerInfo>? onOpenConnection;
 
   const SliverRelatedConnections({
     super.key,
     required this.title,
     required this.ids,
-    required this.atTop,
     required this.onOpenConnection,
   });
 
   @override
   Widget build(BuildContext context) => _opening(
     onOpenConnection,
-    generateSliverSection(
-      title: title,
-      atTop: atTop,
-      items: ids,
-      itemBuilder: _relatedRow,
-    ),
+    generateSliverSection(title: title, items: ids, itemBuilder: _relatedRow),
   );
 }
 
@@ -89,7 +79,7 @@ Widget _opening(ValueChanged<TrackerInfo>? onOpen, Widget section) =>
         child: section,
       );
 
-Widget _relatedRow(String id) => Consumer(
+Widget _relatedRow(int id) => Consumer(
   key: ValueKey(id),
   builder: (context, ref, _) {
     final trackerInfo = ref.watch(requestsProvider.select((log) => log[id]));

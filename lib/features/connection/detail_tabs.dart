@@ -1,20 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 
 const _clearance = 20.0;
 const _phoneHeaderGap = _clearance - 4;
 
-/// Starts a tab's content [_clearance] under the tabs, for a first section
-/// that passes `atTop` to add no gap of its own.
-EdgeInsets detailTabPaddingOf(BuildContext context) {
-  final margin = context.listInsets.margin;
-  return EdgeInsets.fromLTRB(
-    margin,
-    _clearance,
-    margin,
-    margin + context.bottomInset,
-  );
-}
+const _maxTabWidth = 140.0;
 
 class DetailTabs extends StatefulWidget {
   final List<(String label, WidgetBuilder builder)> tabs;
@@ -54,8 +46,6 @@ class _DetailTabsState extends State<DetailTabs> {
     final margin = context.listInsets.margin;
     final compact = ViewScope.isMobileOf(context);
     final control = SegmentedControl<int>(
-      size: TonalButtonSize.section,
-      stretches: compact,
       segments: [
         for (final (index, (label, _)) in tabs.indexed) (index, label),
       ],
@@ -63,14 +53,18 @@ class _DetailTabsState extends State<DetailTabs> {
       onChanged: _select,
     );
     return Padding(
-      padding: EdgeInsets.only(top: context.contentTopPadding),
+      padding: EdgeInsets.only(
+        top: header == null
+            ? math.max(context.contentTopPadding, segmentedControlOverhangY)
+            : context.contentTopPadding,
+      ),
       child: MediaQuery.removePadding(
         context: context,
         removeTop: true,
         child: FloatingBarScope(
           inset: 0,
           child: TopInsetScope(
-            inset: 0,
+            inset: _clearance,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -90,8 +84,10 @@ class _DetailTabsState extends State<DetailTabs> {
                       ? control
                       : Align(
                           alignment: AlignmentDirectional.centerStart,
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: _maxTabWidth * tabs.length,
+                            ),
                             child: control,
                           ),
                         ),

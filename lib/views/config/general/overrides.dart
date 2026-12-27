@@ -82,13 +82,10 @@ class _GeneralOverrideSpec
           (config) => config.ipv6,
           (config, value) => config.copyWith(ipv6: value),
         ),
-        GeneralOverrideKey.geodataLoader => ToggleOverrideField(
-          (config) => config.geodataLoader == GeodataLoader.memconservative,
-          (config, value) => config.copyWith(
-            geodataLoader: value
-                ? GeodataLoader.memconservative
-                : GeodataLoader.standard,
-          ),
+        GeneralOverrideKey.geodataLoader => OptionsOverrideField(
+          GeodataLoader.values,
+          (config) => config.geodataLoader,
+          (config, value) => config.copyWith(geodataLoader: value),
         ),
       };
 }

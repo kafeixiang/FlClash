@@ -50,6 +50,33 @@ class DelayTestTimeoutItem extends ConsumerWidget {
   }
 }
 
+class FindProcessItem extends ConsumerWidget {
+  const FindProcessItem({super.key});
+
+  @override
+  Widget build(BuildContext context, ref) {
+    final forced = ref.watch(
+      appSettingProvider.select((state) => state.trafficStatistics),
+    );
+    return ConfigToggleItem(
+      title: (l) => l.alwaysFindProcess,
+      enabled: !forced,
+      selector: patchClashConfigProvider.select(
+        (state) => forced || state.findProcessMode == FindProcessMode.always,
+      ),
+      onChanged: (ref, value) => ref
+          .read(patchClashConfigProvider.notifier)
+          .update(
+            (state) => state.copyWith(
+              findProcessMode: value
+                  ? FindProcessMode.always
+                  : FindProcessMode.strict,
+            ),
+          ),
+    );
+  }
+}
+
 class PortItem extends ConsumerWidget {
   const PortItem({super.key});
 
@@ -154,6 +181,7 @@ class AuthenticationAccountItem extends ConsumerWidget {
     return ConfigTextItem(
       title: (l) => l.account,
       maxLength: TextInputLimits.userName,
+      keyboardType: TextInputType.url,
       selector: networkSettingProvider.select(
         (state) => state.authentication.username,
       ),
@@ -175,6 +203,7 @@ class AuthenticationPasswordItem extends ConsumerWidget {
     return ConfigTextItem(
       title: (l) => l.password,
       maxLength: TextInputLimits.password,
+      keyboardType: TextInputType.url,
       selector: networkSettingProvider.select(
         (state) => state.authentication.password,
       ),
@@ -194,6 +223,7 @@ class ExternalControllerSecretItem extends ConsumerWidget {
     return ConfigTextItem(
       title: (l) => l.externalControllerSecret,
       maxLength: TextInputLimits.password,
+      keyboardType: TextInputType.url,
       selector: patchClashConfigProvider.select((state) => state.secret),
       normalize: (value) => value.trim(),
       onChanged: (ref, value) => ref
@@ -236,18 +266,18 @@ class GeneralView extends ConsumerWidget {
 
   List<Widget> _startupItems(AppLocalizations appLocalizations) {
     return [
-      if (system.isDesktop) ...[
+      if (system.isDesktop || system.isAndroid)
         _appSettingToggle(
           title: (l) => l.autoLaunch,
           select: (state) => state.autoLaunch,
           update: (state, value) => state.copyWith(autoLaunch: value),
         ),
+      if (system.isDesktop)
         _appSettingToggle(
           title: (l) => l.silentLaunch,
           select: (state) => state.silentLaunch,
           update: (state, value) => state.copyWith(silentLaunch: value),
         ),
-      ],
       _appSettingToggle(
         title: (l) => l.autoRun,
         select: (state) => state.autoRun,
@@ -301,7 +331,15 @@ class GeneralView extends ConsumerWidget {
             )
             .ensureControllerSecret(),
       ),
-      if (externalController) const ExternalControllerSecretItem(),
+      if (externalController) ...[
+        const ExternalControllerSecretItem(),
+        _clashToggle(
+          title: (l) => l.externalControllerCors,
+          select: (state) => state.externalControllerCors,
+          update: (state, value) =>
+              state.copyWith(externalControllerCors: value),
+        ),
+      ],
       const AuthenticationItem(),
       if (authentication) ...const [
         AuthenticationAccountItem(),
@@ -313,15 +351,12 @@ class GeneralView extends ConsumerWidget {
   List<Widget> _connectionItems() {
     return [
       const DelayTestTimeoutItem(),
-      _clashToggle(
-        title: (l) => l.alwaysFindProcess,
-        select: (state) => state.findProcessMode == FindProcessMode.always,
-        update: (state, value) => state.copyWith(
-          findProcessMode: value
-              ? FindProcessMode.always
-              : FindProcessMode.strict,
-        ),
+      _appSettingToggle(
+        title: (l) => l.trafficUsage,
+        select: (state) => state.trafficStatistics,
+        update: (state, value) => state.copyWith(trafficStatistics: value),
       ),
+      const FindProcessItem(),
       _appSettingToggle(
         title: (l) => l.autoCloseConnections,
         select: (state) => state.closeConnections,
@@ -385,11 +420,7 @@ class GeneralView extends ConsumerWidget {
     );
     return BaseScaffold(
       title: appLocalizations.general,
-      body: ListView(
-        padding: context.listInsets.page().copyWith(
-          top: context.sectionsTopPadding,
-          bottom: 16 + context.bottomInset,
-        ),
+      body: SectionsView(
         children: [
           generateSection(
             title: appLocalizations.startupAndBackground,
@@ -407,7 +438,11 @@ class GeneralView extends ConsumerWidget {
               authentication: authentication,
               externalController: externalController,
             ),
-            footer: appLocalizations.externalControllerDesc,
+            footer: [
+              appLocalizations.externalControllerDesc,
+              if (externalController)
+                appLocalizations.externalControllerCorsDesc,
+            ].join('\n'),
           ),
           generateSection(
             title: appLocalizations.connection,

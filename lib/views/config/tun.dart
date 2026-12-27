@@ -30,9 +30,9 @@ extension on TunOverrideKey {
 
   ConfigLabel? get description => switch (this) {
     TunOverrideKey.mtu ||
+    TunOverrideKey.congestionController ||
     TunOverrideKey.routeAddress ||
     TunOverrideKey.routeExcludeAddress => null,
-    TunOverrideKey.congestionController => (l) => l.congestionControllerDesc,
     TunOverrideKey.strictRoute => (l) => l.strictRouteDesc,
     TunOverrideKey.dnsHijack => (l) => l.dnsHijackDesc,
     TunOverrideKey.udpTimeout => (l) => l.udpTimeoutDesc,
@@ -59,7 +59,6 @@ bool _isRead(
   required bool isWindows,
 }) => switch (key) {
   TunOverrideKey.strictRoute => isLinux || isWindows,
-  TunOverrideKey.gso ||
   TunOverrideKey.includeInterface ||
   TunOverrideKey.excludeInterface ||
   TunOverrideKey.includeUid ||

@@ -41,34 +41,32 @@ class CustomProvidersView extends ConsumerWidget {
           label: appLocalizations.nullTip(appLocalizations.providers),
           illustration: NullStatusIllustration.proxies,
         ),
-        child: ListView(
-          padding: context.listInsets.page().copyWith(
-            top: context.sectionsTopPadding,
-            bottom: 16 + context.bottomInset,
-          ),
-          children: [
-            generateSection(
-              title: appLocalizations.proxies,
-              items: [
-                for (final name in proxy)
-                  _ProxyProviderItem(
-                    profileId: profileId,
-                    name: name,
-                    profile: profiles[name],
-                    invalid:
-                        data != null && !data.proxyProviders.contains(name),
+        child: CustomScrollView(
+          slivers: [
+            SliverSections(
+              bottom: 16,
+              slivers: [
+                if (proxy.isNotEmpty)
+                  generateSliverSection(
+                    title: appLocalizations.proxies,
+                    items: proxy,
+                    itemBuilder: (name) => _ProxyProviderItem(
+                      profileId: profileId,
+                      name: name,
+                      profile: profiles[name],
+                      invalid:
+                          data != null && !data.proxyProviders.contains(name),
+                    ),
                   ),
-              ],
-            ),
-            generateSection(
-              title: appLocalizations.rules,
-              items: [
-                for (final name in rule)
-                  _RuleProviderItem(
+                generateSliverSection(
+                  title: appLocalizations.rules,
+                  items: rule,
+                  itemBuilder: (name) => _RuleProviderItem(
                     name: name,
                     provider: ruleProviders[name],
                     invalid: data != null && !data.ruleProviders.contains(name),
                   ),
+                ),
               ],
             ),
           ],
@@ -177,8 +175,12 @@ class _RuleProviderItem extends StatefulWidget {
   State<_RuleProviderItem> createState() => _RuleProviderItemState();
 }
 
-class _RuleProviderItemState extends State<_RuleProviderItem> {
+class _RuleProviderItemState extends State<_RuleProviderItem>
+    with AutomaticKeepAliveClientMixin {
   late Future<DateTime?> _lastModified;
+
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void initState() {
@@ -204,6 +206,7 @@ class _RuleProviderItemState extends State<_RuleProviderItem> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     return FutureBuilder(
       future: _lastModified,
       builder: (context, snapshot) {
@@ -398,11 +401,16 @@ class _ProxyProviderOptionsViewState
     required int maxLength,
     required ValueChanged<String?> onChanged,
   }) {
+    final partOfName =
+        option == _ProviderOption.additionalPrefix ||
+        option == _ProviderOption.additionalSuffix;
     return FormRow(
       title: option.label(context.appLocalizations),
       leading: leading,
       trailing: FormRowTextField(
         initialValue: value,
+        autocorrect: partOfName,
+        enableIMEPersonalizedLearning: partOfName,
         inputFormatters: TextInputLimits.limit(maxLength),
         onChanged: (value) => onChanged(value.isEmpty ? null : value),
         hintText: context.appLocalizations.optional,
@@ -593,12 +601,7 @@ class _ProxyProviderOptionsViewState
       confirmationAction: customSaveAction(context, onPressed: _handleSave),
       body: CustomScrollView(
         slivers: [
-          SliverPadding(
-            padding: context.listInsets.page().copyWith(
-              top: context.sectionsTopPadding,
-            ),
-            sliver: const ProxyProviderFiltersSliver(),
-          ),
+          const SliverSections(slivers: [ProxyProviderFiltersSliver()]),
           SliverPadding(
             padding: context.listInsets.page().copyWith(
               bottom: 20 + context.bottomInset,

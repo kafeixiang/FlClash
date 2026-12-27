@@ -93,7 +93,7 @@ class _ResourcesViewState extends ConsumerState<ResourcesView> {
     modules: [
       for (final module
           in ref.read(mitmModulesProvider).value ?? <MitmModule>[])
-        if (rsFeature && module.isRemote) module,
+        if (module.isRemote) module,
     ],
   );
 
@@ -194,76 +194,68 @@ class _ResourcesViewState extends ConsumerState<ResourcesView> {
         isLoading: resources == null,
         child: CustomScrollView(
           slivers: [
-            SliverPadding(
-              padding: context.listInsets.page().copyWith(
-                top: context.sectionsTopPadding,
-                bottom: 16 + context.bottomInset,
-              ),
-              sliver: SliverMainAxisGroup(
-                slivers: [
-                  SliverToBoxAdapter(
-                    child: generateSection(
-                      items: [
-                        ListItem.toggle(
-                          title: Text(appLocalizations.autoUpdate),
-                          value: autoUpdate,
-                          onChanged: _updateAutoUpdate,
-                        ),
-                        if (autoUpdate)
-                          ListItem(
-                            title: Text(
-                              appLocalizations.resourceUpdateInterval,
-                            ),
-                            subtitle: Text(
-                              '$updateInterval ${appLocalizations.hours}',
-                            ),
-                            onTap: _updateInterval,
+            SliverSections(
+              bottom: 16,
+              slivers: [
+                SliverToBoxAdapter(
+                  child: generateSection(
+                    items: [
+                      ListItem.toggle(
+                        title: Text(appLocalizations.autoUpdate),
+                        value: autoUpdate,
+                        onChanged: _updateAutoUpdate,
+                      ),
+                      if (autoUpdate)
+                        ListItem(
+                          title: Text(appLocalizations.resourceUpdateInterval),
+                          subtitle: Text(
+                            '$updateInterval ${appLocalizations.hours}',
                           ),
-                      ],
-                    ),
+                          onTap: _updateInterval,
+                        ),
+                    ],
                   ),
-                  SliverToBoxAdapter(
-                    child: generateSection(
-                      title: appLocalizations.geoResources,
-                      items: [
-                        for (final geoResource in GeoResource.values)
-                          _GeoResourceItem(geoResource, preloaded: _fileInfos),
-                      ],
-                    ),
+                ),
+                SliverToBoxAdapter(
+                  child: generateSection(
+                    title: appLocalizations.geoResources,
+                    items: [
+                      for (final geoResource in GeoResource.values)
+                        _GeoResourceItem(geoResource, preloaded: _fileInfos),
+                    ],
                   ),
-                  generateSliverSection(
-                    title: appLocalizations.iconSets,
-                    items: iconSets,
-                    itemBuilder: (iconSet) =>
-                        _IconSetItem(iconSet, key: ValueKey(iconSet.id)),
+                ),
+                generateSliverSection(
+                  title: appLocalizations.iconSets,
+                  items: iconSets,
+                  itemBuilder: (iconSet) =>
+                      _IconSetItem(iconSet, key: ValueKey(iconSet.id)),
+                ),
+                generateSliverSection(
+                  title: appLocalizations.ruleProviders,
+                  items: ruleProviders,
+                  itemBuilder: (provider) => _RuleProviderItem(
+                    provider,
+                    preloaded: _fileInfos,
+                    key: ValueKey(provider.id),
                   ),
-                  generateSliverSection(
-                    title: appLocalizations.ruleProviders,
-                    items: ruleProviders,
-                    itemBuilder: (provider) => _RuleProviderItem(
-                      provider,
-                      preloaded: _fileInfos,
-                      key: ValueKey(provider.id),
-                    ),
+                ),
+                generateSliverSection(
+                  title: appLocalizations.script,
+                  items: scripts,
+                  itemBuilder: (script) => _ScriptItem(
+                    script,
+                    preloaded: _fileInfos,
+                    key: ValueKey(script.id),
                   ),
-                  generateSliverSection(
-                    title: appLocalizations.script,
-                    items: scripts,
-                    itemBuilder: (script) => _ScriptItem(
-                      script,
-                      preloaded: _fileInfos,
-                      key: ValueKey(script.id),
-                    ),
-                  ),
-                  if (rsFeature)
-                    generateSliverSection(
-                      title: appLocalizations.mitmModules,
-                      items: modules,
-                      itemBuilder: (module) =>
-                          _ModuleItem(module, key: ValueKey(module.id)),
-                    ),
-                ],
-              ),
+                ),
+                generateSliverSection(
+                  title: appLocalizations.mitmModules,
+                  items: modules,
+                  itemBuilder: (module) =>
+                      _ModuleItem(module, key: ValueKey(module.id)),
+                ),
+              ],
             ),
           ],
         ),
@@ -631,7 +623,7 @@ class _ScriptItem extends ConsumerWidget {
         lastUpdateTime: script.lastUpdateTime,
         isUpdating: isUpdating,
         onSync: () =>
-            ref.read(resourcesActionProvider.notifier).updateScript(script),
+            ref.read(scriptsActionProvider.notifier).updateScript(script),
       ),
     );
   }
@@ -654,7 +646,9 @@ class _ModuleItem extends ConsumerWidget {
         final updated = await ref
             .read(mitmModulesActionProvider.notifier)
             .updateModule(module);
-        await offerMitmModule(ref, updated);
+        if (context.mounted) {
+          await offerMitmModule(ref, updated);
+        }
       },
     );
   }
@@ -680,6 +674,7 @@ class UpdateGeoUrlFormDialog extends StatelessWidget {
       title: title,
       value: url,
       resetValue: defaultValue,
+      keyboardType: TextInputType.url,
       inputFormatters: TextInputLimits.limit(TextInputLimits.url),
       validator: (value) {
         if (value == null || value.isEmpty) {

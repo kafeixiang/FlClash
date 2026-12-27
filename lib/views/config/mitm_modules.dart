@@ -650,7 +650,7 @@ class MitmModuleView extends ConsumerWidget {
             ? const SizedBox()
             : ListView(
                 padding: context.listInsets.page().copyWith(
-                  top: context.sectionsTopPadding,
+                  top: context.contentTopPadding,
                   bottom: 16 + context.bottomInset,
                 ),
                 children: [
@@ -837,6 +837,7 @@ class _MitmModuleLinesView extends StatelessWidget {
     if (_moduleRule(line) case final rule?) {
       return RuleItem(
         rule: _shownRule(rule),
+        meshOutbounds: const [],
         invalidMessageOf: (_) => issue,
         onEdit: (_) => _showLine(context, line, issue),
       );
