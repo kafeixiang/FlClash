@@ -3,8 +3,9 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:fl_clash/common/webdav.dart';
-import 'package:fl_clash/core/method.dart';
 import 'package:fl_clash/l10n/l10n.dart';
+
+import 'api/errors.dart';
 
 enum _Kind {
   timeout,

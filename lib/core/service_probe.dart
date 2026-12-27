@@ -1,17 +1,18 @@
 import 'dart:convert';
 
 import 'package:fl_clash/common/constant.dart';
-import 'package:fl_clash/core/controller.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:flutter/foundation.dart';
+
+import 'controller.dart';
 
 const directOutbound = 'DIRECT';
 const routedOutbound = '';
 
-/// `probeErrorTimeout` in core/probe.go.
+/// The Core's name for a probe that ran out of time.
 const probeErrorTimeout = 'timeout';
 
-/// [id] must match the checker name registered in core/service_check.go.
+/// [id] must match the Core's name for the checker.
 enum ServiceTarget {
   google('google', 'Google', 'google'),
   github('github', 'GitHub', 'github'),
@@ -82,7 +83,6 @@ class ServiceCheck {
     this.checkedAt,
     this.coreEpoch = 0,
     this.routeVersion = 0,
-    this.hits = const [],
   });
 
   factory ServiceCheck.of(ServiceCheckItem item) {
@@ -97,7 +97,6 @@ class ServiceCheck {
           : null,
       coreEpoch: item.coreEpoch,
       routeVersion: item.routeVersion,
-      hits: item.hits,
     );
   }
 
@@ -112,7 +111,6 @@ class ServiceCheck {
   final DateTime? checkedAt;
   final int coreEpoch;
   final int routeVersion;
-  final List<RouteHit> hits;
 
   String? get node => chains.firstOrNull;
 
@@ -126,8 +124,7 @@ class ServiceCheck {
       other.ip == ip &&
       other.checkedAt == checkedAt &&
       other.coreEpoch == coreEpoch &&
-      other.routeVersion == routeVersion &&
-      listEquals(other.hits, hits);
+      other.routeVersion == routeVersion;
 
   @override
   int get hashCode => Object.hash(
@@ -139,7 +136,6 @@ class ServiceCheck {
     checkedAt,
     coreEpoch,
     routeVersion,
-    Object.hashAll(hits),
   );
 
   @override
@@ -156,7 +152,7 @@ Future<Map<ServiceTarget, ServiceCheck>> checkServices(
   List<ServiceTarget> targets = const [],
   Duration timeout = probeTimeoutDuration,
 }) async {
-  final items = await core.serviceCheck(
+  final items = await core.api.probeServices(
     ServiceCheckParams(
       proxyName: proxyName,
       names: targets.map((target) => target.id).toList(),
@@ -188,12 +184,14 @@ final Map<String, IpInfo Function(String)> ipInfoSources = {
 Future<OutboundIpResult> lookupOutboundIp(
   CoreController core,
   String proxyName, {
+  String? reuse,
   Duration timeout = outboundIpTimeoutDuration,
 }) {
-  return core.outboundIp(
+  return core.api.probeOutboundIp(
     OutboundIpParams(
       proxyName: proxyName,
       urls: ipInfoSources.keys.toList(),
+      reuse: reuse,
       timeout: timeout.inMilliseconds,
     ),
   );

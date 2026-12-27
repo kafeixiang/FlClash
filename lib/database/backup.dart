@@ -2,17 +2,20 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
-import 'package:drift/drift.dart';
-import 'package:drift_flutter/drift_flutter.dart';
-import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/common/migration.dart';
-import 'package:fl_clash/common/mitm_module.dart';
-import 'package:fl_clash/database/database.dart';
+import 'package:drift/native.dart';
+import 'package:fl_clash/common/constant.dart';
+import 'package:fl_clash/common/mitm_module_file.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 
-enum BackupFailure { invalid, newerVersion }
+import 'database.dart';
+import 'migration.dart';
+
+enum BackupFailure { invalid, newerVersion, tooManyEntries, tooLarge }
+
+const maxBackupEntries = 4096;
+const maxBackupExtractedBytes = 512 * 1024 * 1024;
 
 final class BackupException implements Exception {
   final BackupFailure failure;
@@ -59,7 +62,7 @@ abstract final class BackupEntries {
     ];
   }
 
-  static List<String> ofData(MigrationData data) {
+  static List<String> ofData(DatabaseSnapshot data) {
     return of(
       profileIds: data.profiles.map((item) => item.id),
       scriptIds: data.scripts.map((item) => item.id),
@@ -89,7 +92,11 @@ typedef BackupArchiveRequest = ({
   List<String> entries,
 });
 
-typedef RestoreArchiveRequest = ({String archivePath, String stagingDirPath});
+typedef RestoreArchiveRequest = ({
+  String archivePath,
+  String stagingDirPath,
+  bool includeIconSets,
+});
 
 Future<void> backupTask(BackupArchiveRequest request) {
   return compute(_backupTask, request);
@@ -113,6 +120,7 @@ Future<MigrationData> _restoreTask(RestoreArchiveRequest request) {
   return readBackupArchive(
     archivePath: request.archivePath,
     stagingDirPath: request.stagingDirPath,
+    includeIconSets: request.includeIconSets,
   );
 }
 
@@ -124,20 +132,36 @@ Future<void> writeBackupArchive({
   required String homeDirPath,
   required Iterable<String> entries,
 }) async {
+  final configJson = json.encode(configMap);
+  final files = [(backupDatabaseName, File(databaseSnapshotPath))];
+  for (final entry in entries) {
+    final file = File(BackupEntries.resolve(homeDirPath, entry));
+    if (await file.exists()) {
+      files.add((entry, file));
+    }
+  }
+  var bytes = utf8.encode(configJson).length;
+  for (final (_, file) in files) {
+    bytes += await file.length();
+  }
+  _checkBackupLimits(entries: files.length + 1, bytes: bytes);
   final encoder = ZipFileEncoder()..create(archivePath);
   try {
-    encoder.addArchiveFile(
-      ArchiveFile.string(configJsonName, json.encode(configMap)),
-    );
-    await encoder.addFile(File(databaseSnapshotPath), backupDatabaseName);
-    for (final entry in entries) {
-      final file = File(BackupEntries.resolve(homeDirPath, entry));
-      if (await file.exists()) {
-        await encoder.addFile(file, entry);
-      }
+    encoder.addArchiveFile(ArchiveFile.string(configJsonName, configJson));
+    for (final (entry, file) in files) {
+      await encoder.addFile(file, entry);
     }
   } finally {
     await encoder.close();
+  }
+}
+
+void _checkBackupLimits({required int entries, required int bytes}) {
+  if (entries > maxBackupEntries) {
+    throw const BackupException(BackupFailure.tooManyEntries);
+  }
+  if (bytes > maxBackupExtractedBytes) {
+    throw const BackupException(BackupFailure.tooLarge);
   }
 }
 
@@ -147,6 +171,7 @@ Future<void> writeBackupArchive({
 Future<MigrationData> readBackupArchive({
   required String archivePath,
   required String stagingDirPath,
+  bool includeIconSets = true,
 }) async {
   await _extract(archivePath, stagingDirPath);
   final configFile = File(join(stagingDirPath, configJsonName));
@@ -154,8 +179,8 @@ Future<MigrationData> readBackupArchive({
     throw const BackupException(BackupFailure.invalid);
   }
   final configMap = _decodeConfig(await configFile.readAsString());
-  final version = configMap['version'] ?? 0;
-  if (version is! int) {
+  final version = configMap.containsKey('version') ? configMap['version'] : 0;
+  if (version is! int || version < 0) {
     throw const BackupException(BackupFailure.invalid);
   }
   if (version > Migration.currentVersion) {
@@ -173,54 +198,34 @@ Future<MigrationData> readBackupArchive({
     return MigrationData(configMap: configMap);
   }
   final schemaVersion = await _readSchemaVersion(databaseFile);
+  if (schemaVersion < 1) {
+    throw const BackupException(BackupFailure.invalid);
+  }
+  late final bool readIcons;
   final database = Database(
-    driftDatabase(
-      name: basenameWithoutExtension(backupDatabaseName),
-      // Left unset, drift asks path_provider for a temp directory, and this
-      // isolate has no platform channel to answer it.
-      native: DriftNativeOptions(
-        databaseDirectory: () async => Directory(stagingDirPath),
-        tempDirectoryPath: () async => stagingDirPath,
-      ),
+    NativeDatabase(
+      databaseFile,
+      setup: (raw) {
+        // Drift may create an empty icon_sets while upgrading an older backup.
+        readIcons =
+            includeIconSets &&
+            raw
+                .select(
+                  "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'icon_sets'",
+                )
+                .isNotEmpty;
+      },
     ),
   );
   try {
     if (schemaVersion > database.schemaVersion) {
       throw const BackupException(BackupFailure.newerVersion);
     }
-    final results = await Future.wait([
-      database.profilesDao.query().get(),
-      database.scriptsDao.query().get(),
-      (database.select(database.rules)..orderBy([
-            (t) => OrderingTerm(expression: t.order, nulls: NullsOrder.last),
-          ]))
-          .map((item) => item.toRule())
-          .get(),
-      database
-          .select(database.disabledRules)
-          .map((item) => item.toDisabledRule())
-          .get(),
-      (database.select(database.proxyGroups)..orderBy([
-            (t) => OrderingTerm(expression: t.order, nulls: NullsOrder.last),
-          ]))
-          .map((item) => item.toProxyGroup())
-          .get(),
-      database.clashProvidersDao.query().get(),
-      database.customProxiesDao.query().get(),
-      database.proxyDialers.readable((row) => row.toProxyDialer()).get(),
-      database.mitmModulesDao.query().get(),
-    ]);
     return MigrationData(
       configMap: configMap,
-      profiles: results[0].cast<Profile>(),
-      scripts: results[1].cast<Script>(),
-      rules: results[2].cast<Rule>(),
-      disabledRules: results[3].cast<DisabledRule>(),
-      proxyGroups: results[4].cast<ProxyGroup>(),
-      clashProviders: results[5].cast<ClashProvider>(),
-      customProxies: results[6].cast<CustomProxy>(),
-      proxyDialers: results[7].cast<ProxyDialer>(),
-      mitmModules: results[8].cast<MitmModule>(),
+      snapshot: await database.transaction(
+        () => database.readSnapshot(includeIconSets: readIcons),
+      ),
     );
   } finally {
     await database.close();
@@ -237,18 +242,22 @@ Future<void> _extract(String archivePath, String stagingDirPath) async {
     } on Exception {
       throw const BackupException(BackupFailure.invalid);
     }
-    for (final file in archive.files) {
-      if (!file.isFile) {
-        continue;
-      }
+    final files = archive.files.where((file) => file.isFile);
+    _checkBackupLimits(
+      entries: archive.files.length,
+      bytes: files.fold(0, (sum, file) => sum + file.size),
+    );
+    for (final file in files) {
       final outPath = _stagedEntryPath(stagingDirPath, file.name);
       if (outPath == null) {
         continue;
       }
       await Directory(dirname(outPath)).create(recursive: true);
-      final output = OutputFileStream(outPath);
+      final output = _DeclaredSizeOutput(OutputFileStream(outPath), file.size);
       try {
         file.writeContent(output);
+      } on FormatException {
+        throw const BackupException(BackupFailure.invalid);
       } finally {
         await output.close();
       }
@@ -256,6 +265,68 @@ Future<void> _extract(String archivePath, String stagingDirPath) async {
   } finally {
     await input.close();
   }
+}
+
+/// The limits are checked against the sizes the zip declares, and `archive`
+/// lets an entry inflate past its declared size, so the writes are counted.
+final class _DeclaredSizeOutput extends OutputStream {
+  _DeclaredSizeOutput(this._inner, this._remaining)
+    : super(byteOrder: _inner.byteOrder);
+
+  final OutputStream _inner;
+  int _remaining;
+
+  void _spend(int bytes) {
+    _remaining -= bytes;
+    if (_remaining < 0) {
+      throw const BackupException(BackupFailure.invalid);
+    }
+  }
+
+  @override
+  int get length => _inner.length;
+
+  @override
+  bool get isOpen => _inner.isOpen;
+
+  @override
+  Future<void> close() => _inner.close();
+
+  @override
+  void closeSync() => _inner.closeSync();
+
+  @override
+  void clear() => _inner.clear();
+
+  @override
+  void flush() => _inner.flush();
+
+  @override
+  void writeByte(int value) {
+    _spend(1);
+    _inner.writeByte(value);
+  }
+
+  @override
+  void writeBytes(List<int> bytes, {int? length}) {
+    _spend(length ?? bytes.length);
+    _inner.writeBytes(bytes, length: length);
+  }
+
+  @override
+  void writeStream(InputStream stream) {
+    _spend(stream.length);
+    _inner.writeStream(stream);
+  }
+
+  @override
+  void writeBackReference(int distance, int count) {
+    _spend(count);
+    _inner.writeBackReference(distance, count);
+  }
+
+  @override
+  Uint8List subset(int start, [int? end]) => _inner.subset(start, end);
 }
 
 /// `posix.normalize` collapses `a/../b`, but a name that starts with `../`

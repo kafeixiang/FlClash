@@ -1,7 +1,25 @@
+export 'api/errors.dart';
 export 'controller.dart';
-export 'core.dart';
+export 'desktop/core_manifest.dart';
+export 'desktop/helper_client.dart';
+export 'desktop/ipc_auth.dart';
+export 'desktop/launch_policy.dart';
+export 'desktop/launcher.dart';
+export 'desktop/lifecycle.dart';
 export 'desktop/model.dart';
+export 'desktop/privilege.dart';
+export 'desktop/process_probe.dart';
+export 'desktop/rpc_client.dart';
+export 'desktop/transport.dart';
+export 'error_message.dart';
 export 'event.dart';
+export 'interface.dart';
+export 'l10n_labels.dart';
 export 'lib.dart';
-export 'method.dart';
+export 'method.dart'
+    hide CoreMethodException, isUnansweredCoreError, coreFailureLogLevel;
+export 'mihomo_api.dart';
+export 'network_error.dart';
 export 'service.dart';
+export 'service_probe.dart';
+export 'spill.dart';

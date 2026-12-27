@@ -346,6 +346,10 @@ abstract class MitmExchange with _$MitmExchange {
       _$MitmExchangeFromJson(json);
 }
 
+extension MitmExchangeIdExt on MitmExchange {
+  int get connectionId => connectionIdFromJson(id);
+}
+
 /// One side of a request as kept, decoded unless [encoding] names the coding
 /// the Core could not undo; [data] is Base64.
 @freezed
@@ -377,6 +381,8 @@ abstract class VpnOptions with _$VpnOptions {
     @Default([]) List<String> routeAddress,
     @Default(0) int mtu,
     @Default('') String congestionController,
+    @JsonKey(includeIfNull: false) String? inet4Address,
+    @JsonKey(includeIfNull: false) String? inet6Address,
   }) = _VpnOptions;
 
   factory VpnOptions.fromJson(Map<String, Object?> json) =>
@@ -529,6 +535,7 @@ abstract class OutboundIpParams with _$OutboundIpParams {
   const factory OutboundIpParams({
     @JsonKey(name: 'proxy-name') @Default('') String proxyName,
     @Default([]) List<String> urls,
+    @JsonKey(includeIfNull: false) String? reuse,
     required int timeout,
   }) = _OutboundIpParams;
 
@@ -548,6 +555,8 @@ abstract class OutboundIpResult with _$OutboundIpResult {
     @JsonKey(name: 'route-version') @Default(0) int routeVersion,
     @Default([]) List<RouteHit> hits,
     @JsonKey(name: 'node-hits') @Default([]) List<RouteHit> nodeHits,
+    @Default(false) bool reused,
+    @Default('') String route,
   }) = _OutboundIpResult;
 
   factory OutboundIpResult.fromJson(Map<String, Object?> json) =>

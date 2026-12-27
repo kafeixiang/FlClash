@@ -31,25 +31,12 @@ abstract class CoreHandlerInterface {
     Object? arguments,
     Duration? timeout,
     CoreResultModel? model,
-  }) async {
-    return await handleWatch(
-      onStart: () {
-        commonPrint.log(
-          'Invoke method ${method.wireName} ${DateTime.now()} $arguments',
-        );
-      },
-      function: () => invokeMethod(
-        method: method,
-        arguments: arguments,
-        timeout: timeout,
-        model: model,
-      ),
-      onEnd: (result, elapsedMilliseconds) {
-        commonPrint.log(
-          'Invoke method ${method.wireName} completed in '
-          '${elapsedMilliseconds}ms',
-        );
-      },
+  }) {
+    return invokeMethod(
+      method: method,
+      arguments: arguments,
+      timeout: timeout,
+      model: model,
     );
   }
 

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
+import 'package:fl_clash/core/error_message.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/ui/ui.dart';
@@ -11,6 +13,45 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'common/common.dart';
 import 'enum/enum.dart';
 import 'models/models.dart';
+
+typedef AppliedInputs = (SetupState, ConfigInputs, CoreOptions);
+
+sealed class AppliedConfig {
+  const AppliedConfig();
+}
+
+final class AppliedUnknown extends AppliedConfig {
+  const AppliedUnknown();
+}
+
+/// The Core refused the config, or runs the empty one a failed build left.
+final class AppliedFallback extends AppliedConfig {
+  const AppliedFallback();
+}
+
+typedef ApplyKey = ({
+  String? digest,
+  Map<String, Object?> host,
+  CoreOptions options,
+});
+
+/// The digest covers the config text only, so the rest of the key must match too.
+bool canSkipApply(AppliedConfig applied, ApplyKey next) => switch (applied) {
+  AppliedRunning(key: final last) =>
+    next.digest != null &&
+        next.digest == last.digest &&
+        const DeepCollectionEquality().equals(next.host, last.host) &&
+        next.options == last.options,
+  _ => false,
+};
+
+final class AppliedRunning extends AppliedConfig {
+  const AppliedRunning(this.key, this.built, [this.via]);
+
+  final ApplyKey key;
+  final String? via;
+  final ({ConfigCounts counts, AppliedInputs inputs}) built;
+}
 
 class GlobalState {
   static GlobalState? _instance;
@@ -29,6 +70,7 @@ class GlobalState {
     return isDebug || appEnv == 'dev';
   }
 
+  AppliedConfig appliedConfig = const AppliedUnknown();
   String? lastConfigMd5;
   ConfigCounts? lastConfigCounts;
   bool isAttach = false;
@@ -38,6 +80,10 @@ class GlobalState {
   factory GlobalState() {
     _instance ??= GlobalState._internal();
     return _instance!;
+  }
+
+  void addLog(Log log) {
+    container.read(logsProvider.notifier).add(log);
   }
 
   String get ua => container
@@ -71,7 +117,6 @@ class GlobalState {
   Future<void> batchRun<T>(
     List<T> items,
     Future<void> Function(T item) task, {
-    required String Function(T item) label,
     required int concurrency,
     required LoadingTag? tag,
   }) async {
@@ -83,15 +128,17 @@ class GlobalState {
           pool.run(() async {
             try {
               await task(item);
-            } catch (e, s) {
+            } catch (e) {
+              final label = '#${index + 1}';
+              final message = userFacingErrorMessage(
+                e,
+                currentAppLocalizations,
+              );
               commonPrint.log(
-                '${label(item)} ===> ${compactError(e)}, $s',
+                '$label ===> $message',
                 logLevel: LogLevel.warning,
               );
-              failures[index] = UpdatingMessage(
-                label: label(item),
-                message: userFacingErrorMessage(e, currentAppLocalizations),
-              );
+              failures[index] = UpdatingMessage(label: label, message: message);
             }
           }),
       ]),

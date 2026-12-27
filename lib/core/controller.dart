@@ -3,11 +3,10 @@ import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
-import 'package:fl_clash/core/interface.dart';
-import 'package:fl_clash/core/spill.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/app.dart';
+import 'package:fl_clash/plugins/service.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart';
@@ -30,6 +29,10 @@ extension type CoreController._(CoreHandlerInterface _interface)
 
   @visibleForTesting
   CoreController.scoped(this._interface);
+
+  MihomoCoreApiFacade get api => MihomoCoreApiFacade(this);
+
+  Service? get androidService => system.isAndroid ? Service() : null;
 
   @visibleForTesting
   static void resetInstance() {

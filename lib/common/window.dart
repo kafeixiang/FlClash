@@ -2,12 +2,17 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/config.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:rust_api/window.dart';
+import 'package:native/window.dart';
+
+import 'app_ports.dart';
+import 'constant.dart';
+import 'print.dart';
+import 'protocol.dart';
+import 'system.dart';
 
 class Window implements WindowPort {
   static const _tintOpacity = 0.5;
@@ -35,7 +40,7 @@ class Window implements WindowPort {
   }
 
   Future<void> init(int version, WindowProps props) async {
-    if (!safeModeBuild) {
+    if (!developerBuild) {
       if (system.isWindows) {
         unawaited(protocol.registerWindows(protocolSchemes));
       }

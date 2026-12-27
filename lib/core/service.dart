@@ -9,8 +9,10 @@ import 'desktop/helper_client.dart';
 import 'desktop/launcher.dart';
 import 'desktop/lifecycle.dart';
 import 'desktop/model.dart';
+import 'desktop/privilege.dart';
 import 'desktop/rpc_client.dart';
 import 'desktop/transport.dart';
+import 'error_message.dart';
 import 'event.dart';
 import 'interface.dart';
 import 'method.dart';
@@ -40,11 +42,14 @@ class CoreService extends CoreHandlerInterface {
     final lifecycle = DesktopCoreLifecycle(
       transport: IpcCoreTransport(address: address),
       launcherResolver: HelperLauncherResolver(
-        hasHelper: system.hasHelperService && !safeModeBuild,
+        hasHelper: system.hasHelperService && !developerBuild,
         directLauncher: directLauncher,
         helperLauncher: HelperLauncher(helperClient),
         helperReady: () => helperClient.readiness(),
+        awaitHelper: waitForHelperService,
       ),
+      greet: () async {},
+      helperDemand: () => null,
       verifyPeerPid: system.isWindows,
     );
     return CoreService._(
@@ -85,7 +90,7 @@ class CoreService extends CoreHandlerInterface {
   Future<CoreLifecycleResult> restart() => _lifecycle.restart();
 
   @override
-  Future<CoreLifecycleResult> stop() => _lifecycle.stop();
+  Future<CoreLifecycleResult> stop() => _lifecycle.close();
 
   @override
   Future<CoreLifecycleResult> close() {

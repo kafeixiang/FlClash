@@ -1,80 +1,48 @@
-import 'package:fl_clash/common/constant.dart';
-import 'package:fl_clash/database/database.dart';
+import 'dart:io';
+
+import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart';
 import 'package:prism_ui/color.dart';
 
-import 'preferences.dart';
-import 'task.dart';
+import 'backup.dart';
+import 'database.dart';
+
+part 'migration_legacy.dart';
 
 typedef MigrationTransform =
     Future<MigrationData> Function(Map<String, Object?> configMap);
 
-abstract interface class MigrationStore {
+interface class MigrationStore {
+  const MigrationStore();
+
   /// False when the backing store could not be opened at all, as opposed to a
   /// store that opened but holds nothing.
-  Future<bool> get isAvailable;
-
-  Future<Map<String, Object?>?> getConfigMap();
-
-  Future<int> getVersion();
-
-  Future<Map<String, Object?>?> getClashConfigMap();
-
-  Future<void> restore(MigrationData data);
-
-  Future<bool> saveConfig(Config config);
-
-  Future<void> clearClashConfig();
-
-  Future<void> setVersion(int version);
-
-  Future<int> getUpgradeVersion();
-
-  Future<void> setUpgradeVersion(int version);
-}
-
-class _AppMigrationStore implements MigrationStore {
-  const _AppMigrationStore();
-
-  @override
   Future<bool> get isAvailable => preferences.isInit;
 
-  @override
   Future<Map<String, Object?>?> getConfigMap() => preferences.getConfigMap();
 
-  @override
   Future<int> getVersion() => preferences.getVersion();
 
-  @override
   Future<Map<String, Object?>?> getClashConfigMap() =>
       preferences.getClashConfigMap();
 
-  @override
-  Future<void> restore(MigrationData data) {
-    return database.restore(
-      data.profiles,
-      data.scripts,
-      data.rules,
-      data.disabledRules,
-      data.proxyGroups,
-      clashProviders: data.clashProviders,
-    );
+  Future<void> restore(MigrationData data) async {
+    if (data.snapshot case final snapshot?) {
+      await database.restore(snapshot);
+    }
   }
 
-  @override
   Future<bool> saveConfig(Config config) => preferences.saveConfig(config);
 
-  @override
   Future<void> clearClashConfig() => preferences.clearClashConfig();
 
-  @override
   Future<void> setVersion(int version) => preferences.setVersion(version);
 
-  @override
   Future<int> getUpgradeVersion() => preferences.getUpgradeVersion();
 
-  @override
   Future<void> setUpgradeVersion(int version) =>
       preferences.setUpgradeVersion(version);
 }
@@ -91,7 +59,7 @@ class Migration {
 
   /// One-off setting changes for upgrades, apart from [currentVersion], which
   /// backups carry and an older app refuses when it is newer than its own.
-  static const upgradeVersion = 5;
+  static const upgradeVersion = 9;
 
   static const Map<int, Config Function(Config config)> _upgrades = {
     1: _resetThemeColors,
@@ -99,6 +67,10 @@ class Migration {
     3: _followSystemColors,
     4: _turnOffSidebarBlur,
     5: _fixFormerDefaultHosts,
+    6: _followDefaultColor,
+    7: _adoptBloomStatusCard,
+    8: _followIconColor,
+    9: _dropSystemRed,
   };
 
   Future<Config> run() async {
@@ -235,6 +207,74 @@ Config _followSystemColors(Config config) {
   );
 }
 
+const _formerDefaultColor = 0xFF007AFF;
+const _formerDefaultColors = [
+  _formerDefaultColor,
+  0xFFCB30E0,
+  0xFFFF2D55,
+  0xFFFF383C,
+  0xFFFF8D28,
+  0xFFFFCC00,
+  0xFF34C759,
+  0xFF8E8E93,
+];
+
+// Themes left at the former defaults follow; the others gain the preset.
+Config _followDefaultColor(Config config) {
+  final theme = config.themeProps;
+  final colors = theme.primaryColors;
+  final untouched =
+      theme.primaryColor == _formerDefaultColor &&
+      intListEquality.equals(colors, _formerDefaultColors);
+  return config.copyWith(
+    themeProps: theme.copyWith(
+      primaryColor: untouched ? defaultPrimaryColor : theme.primaryColor,
+      primaryColors: colors.contains(defaultPrimaryColor)
+          ? colors
+          : [defaultPrimaryColor, ...colors],
+    ),
+  );
+}
+
+const _formerIconColor = 0xFFF04D13;
+
+Config _followIconColor(Config config) {
+  final theme = config.themeProps;
+  int follow(int color) =>
+      color == _formerIconColor ? defaultPrimaryColor : color;
+  return config.copyWith(
+    themeProps: theme.copyWith(
+      primaryColor: switch (theme.primaryColor) {
+        final color? => follow(color),
+        null => null,
+      },
+      primaryColors: [...theme.primaryColors.map(follow).toSet()],
+    ),
+  );
+}
+
+const _systemRed = 0xFFFF383C;
+
+Config _dropSystemRed(Config config) {
+  final theme = config.themeProps;
+  final picked = theme.primaryColor == _systemRed;
+  final colors = {...theme.primaryColors}..remove(_systemRed);
+  return config.copyWith(
+    themeProps: theme.copyWith(
+      primaryColor: picked ? defaultPrimaryColor : theme.primaryColor,
+      primaryColors: [
+        if (picked && !colors.contains(defaultPrimaryColor))
+          defaultPrimaryColor,
+        ...colors,
+      ],
+    ),
+  );
+}
+
+// The 0.9.6 pre-releases stored their default, classic, picked or not.
+Config _adoptBloomStatusCard(Config config) =>
+    config.copyWith.appSettingProps(statusCardStyle: StatusCardStyle.bloom);
+
 // Releases stored sidebar blur on while its switch stayed hidden.
 Config _turnOffSidebarBlur(Config config) =>
     config.copyWith(themeProps: config.themeProps.copyWith(sidebarBlur: false));
@@ -295,4 +335,4 @@ String? _getStoredDavPassword(Map<String, Object?>? configMap) {
   return password is String && password.isNotEmpty ? password : null;
 }
 
-final migration = Migration(store: const _AppMigrationStore());
+final migration = Migration(store: const MigrationStore());

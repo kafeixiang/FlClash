@@ -200,12 +200,37 @@ extension RecordFacetKindL10n on RecordFacetKind {
 }
 
 extension ServiceStartFailureL10n on ServiceStartFailure {
+  String get label => switch (this) {
+    ServiceStartFailure.vpnPermission =>
+      currentAppLocalizations.vpnPermissionNotGranted,
+    ServiceStartFailure.service =>
+      currentAppLocalizations.vpnServiceStartFailed,
+  };
+}
+
+extension ServiceFailureL10n on ServiceFailure {
   String get label {
     final appLocalizations = currentAppLocalizations;
     return switch (this) {
-      ServiceStartFailure.vpnPermission =>
-        appLocalizations.vpnPermissionNotGranted,
-      ServiceStartFailure.service => appLocalizations.vpnServiceStartFailed,
+      ServiceFailure.vpnPermission => appLocalizations.vpnPermissionNotGranted,
+      ServiceFailure.service => appLocalizations.vpnServiceStartFailed,
+      ServiceFailure.tun => appLocalizations.disconnected,
+    };
+  }
+}
+
+extension TailnetPhaseL10n on TailnetPhase {
+  String get label {
+    final appLocalizations = currentAppLocalizations;
+    return switch (this) {
+      TailnetPhase.off => appLocalizations.tailnetOff,
+      TailnetPhase.idle => appLocalizations.tailnetIdle,
+      TailnetPhase.connecting => appLocalizations.connecting,
+      TailnetPhase.suspended => appLocalizations.suspended,
+      TailnetPhase.needsLogin => appLocalizations.needsSignIn,
+      TailnetPhase.needsApproval => appLocalizations.needsApproval,
+      TailnetPhase.connected => appLocalizations.connected,
+      TailnetPhase.failed => appLocalizations.tailnetFailed,
     };
   }
 }

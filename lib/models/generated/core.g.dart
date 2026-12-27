@@ -609,6 +609,8 @@ _VpnOptions _$VpnOptionsFromJson(Map<String, dynamic> json) => _VpnOptions(
       const [],
   mtu: (json['mtu'] as num?)?.toInt() ?? 0,
   congestionController: json['congestionController'] as String? ?? '',
+  inet4Address: json['inet4Address'] as String?,
+  inet6Address: json['inet6Address'] as String?,
 );
 
 Map<String, dynamic> _$VpnOptionsToJson(_VpnOptions instance) =>
@@ -625,6 +627,8 @@ Map<String, dynamic> _$VpnOptionsToJson(_VpnOptions instance) =>
       'routeAddress': instance.routeAddress,
       'mtu': instance.mtu,
       'congestionController': instance.congestionController,
+      'inet4Address': ?instance.inet4Address,
+      'inet6Address': ?instance.inet6Address,
     };
 
 _InitParams _$InitParamsFromJson(Map<String, dynamic> json) => _InitParams(
@@ -772,6 +776,7 @@ _OutboundIpParams _$OutboundIpParamsFromJson(Map<String, dynamic> json) =>
       urls:
           (json['urls'] as List<dynamic>?)?.map((e) => e as String).toList() ??
           const [],
+      reuse: json['reuse'] as String?,
       timeout: (json['timeout'] as num).toInt(),
     );
 
@@ -779,6 +784,7 @@ Map<String, dynamic> _$OutboundIpParamsToJson(_OutboundIpParams instance) =>
     <String, dynamic>{
       'proxy-name': instance.proxyName,
       'urls': instance.urls,
+      'reuse': ?instance.reuse,
       'timeout': instance.timeout,
     };
 
@@ -805,6 +811,8 @@ _OutboundIpResult _$OutboundIpResultFromJson(Map<String, dynamic> json) =>
               ?.map((e) => RouteHit.fromJson(e as Map<String, dynamic>))
               .toList() ??
           const [],
+      reused: json['reused'] as bool? ?? false,
+      route: json['route'] as String? ?? '',
     );
 
 Map<String, dynamic> _$OutboundIpResultToJson(_OutboundIpResult instance) =>
@@ -818,6 +826,8 @@ Map<String, dynamic> _$OutboundIpResultToJson(_OutboundIpResult instance) =>
       'route-version': instance.routeVersion,
       'hits': instance.hits,
       'node-hits': instance.nodeHits,
+      'reused': instance.reused,
+      'route': instance.route,
     };
 
 _ServiceCheckParams _$ServiceCheckParamsFromJson(Map<String, dynamic> json) =>
