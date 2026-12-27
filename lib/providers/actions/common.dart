@@ -4,12 +4,26 @@ part of '../action.dart';
 class CommonAction extends _$CommonAction {
   CoreController get _core => ref.read(coreHandlerProvider);
   bool _isUpdatingTraffic = false;
+  Timer? _trafficTimer;
+  var _trafficFeed = TrafficFeed.off;
 
   @override
-  void build() {}
+  void build() {
+    ref.onDispose(_stopTrafficTimer);
+    ref.listen(coreStatusProvider, (_, _) => _syncTrafficFeed());
+    ref.listen(
+      appSettingProvider.select((state) => state.onlyStatisticsProxy),
+      (_, _) => _syncTrafficFeed(),
+    );
+  }
 
   void toggleRunning() {
     final running = !ref.read(isStartProvider);
+    if (!ref.read(isDeveloperBuildProvider) && _core.androidService != null) {
+      final view = ref.read(androidServiceViewProvider);
+      if (running && (!view.known || view.animation == true)) return;
+      ref.read(androidServiceViewProvider.notifier).animate(running);
+    }
     if (running && ref.read(coreStatusProvider) == CoreStatus.disconnected) {
       ref.read(setupActionProvider.notifier).resumeOnRestart();
       unawaited(
@@ -51,6 +65,32 @@ class CommonAction extends _$CommonAction {
       final nextIndex = index + 1 > Mode.values.length - 1 ? 0 : index + 1;
       return state.copyWith(mode: Mode.values[nextIndex]);
     });
+  }
+
+  void setTrafficFeed(TrafficFeed feed) {
+    if (_trafficFeed == feed) {
+      return;
+    }
+    _trafficFeed = feed;
+    _syncTrafficFeed();
+  }
+
+  void _syncTrafficFeed() {
+    _stopTrafficTimer();
+    if (_trafficFeed == TrafficFeed.off ||
+        ref.read(coreStatusProvider) != CoreStatus.connected) {
+      return;
+    }
+    unawaited(updateTraffic());
+    _trafficTimer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => unawaited(updateTraffic()),
+    );
+  }
+
+  void _stopTrafficTimer() {
+    _trafficTimer?.cancel();
+    _trafficTimer = null;
   }
 
   Future<void> updateTraffic() async {

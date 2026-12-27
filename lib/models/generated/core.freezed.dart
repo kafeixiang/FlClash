@@ -6205,7 +6205,7 @@ as String,
 /// @nodoc
 mixin _$VpnOptions {
 
- bool get enable; int get port; bool get ipv6; bool get dnsHijacking; AccessControlProps get accessControlProps; bool get allowBypass; bool get systemProxy; List<String> get bypassDomain; String get stack; List<String> get routeAddress; int get mtu; String get congestionController;@JsonKey(includeIfNull: false) String? get inet4Address;@JsonKey(includeIfNull: false) String? get inet6Address;
+ bool get enable; int get port; bool get ipv6; bool get dnsHijacking; AccessControlProps get accessControlProps; bool get allowBypass; bool get systemProxy; List<String> get bypassDomain; String get stack;@JsonKey(readValue: _readRouteAddress) List<String> get routeAddress; int get mtu; String get congestionController;@JsonKey(includeIfNull: false) String? get inet4Address;@JsonKey(includeIfNull: false) String? get inet6Address;
 /// Create a copy of VpnOptions
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -6243,7 +6243,7 @@ abstract mixin class $VpnOptionsCopyWith<$Res>  {
   factory $VpnOptionsCopyWith(VpnOptions value, $Res Function(VpnOptions) _then) = _$VpnOptionsCopyWithImpl;
 @useResult
 $Res call({
- bool enable, int port, bool ipv6, bool dnsHijacking, AccessControlProps accessControlProps, bool allowBypass, bool systemProxy, List<String> bypassDomain, String stack, List<String> routeAddress, int mtu, String congestionController,@JsonKey(includeIfNull: false) String? inet4Address,@JsonKey(includeIfNull: false) String? inet6Address
+ bool enable, int port, bool ipv6, bool dnsHijacking, AccessControlProps accessControlProps, bool allowBypass, bool systemProxy, List<String> bypassDomain, String stack,@JsonKey(readValue: _readRouteAddress) List<String> routeAddress, int mtu, String congestionController,@JsonKey(includeIfNull: false) String? inet4Address,@JsonKey(includeIfNull: false) String? inet6Address
 });
 
 
@@ -6370,7 +6370,7 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool enable,  int port,  bool ipv6,  bool dnsHijacking,  AccessControlProps accessControlProps,  bool allowBypass,  bool systemProxy,  List<String> bypassDomain,  String stack,  List<String> routeAddress,  int mtu,  String congestionController, @JsonKey(includeIfNull: false)  String? inet4Address, @JsonKey(includeIfNull: false)  String? inet6Address)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool enable,  int port,  bool ipv6,  bool dnsHijacking,  AccessControlProps accessControlProps,  bool allowBypass,  bool systemProxy,  List<String> bypassDomain,  String stack, @JsonKey(readValue: _readRouteAddress)  List<String> routeAddress,  int mtu,  String congestionController, @JsonKey(includeIfNull: false)  String? inet4Address, @JsonKey(includeIfNull: false)  String? inet6Address)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _VpnOptions() when $default != null:
 return $default(_that.enable,_that.port,_that.ipv6,_that.dnsHijacking,_that.accessControlProps,_that.allowBypass,_that.systemProxy,_that.bypassDomain,_that.stack,_that.routeAddress,_that.mtu,_that.congestionController,_that.inet4Address,_that.inet6Address);case _:
@@ -6391,7 +6391,7 @@ return $default(_that.enable,_that.port,_that.ipv6,_that.dnsHijacking,_that.acce
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool enable,  int port,  bool ipv6,  bool dnsHijacking,  AccessControlProps accessControlProps,  bool allowBypass,  bool systemProxy,  List<String> bypassDomain,  String stack,  List<String> routeAddress,  int mtu,  String congestionController, @JsonKey(includeIfNull: false)  String? inet4Address, @JsonKey(includeIfNull: false)  String? inet6Address)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool enable,  int port,  bool ipv6,  bool dnsHijacking,  AccessControlProps accessControlProps,  bool allowBypass,  bool systemProxy,  List<String> bypassDomain,  String stack, @JsonKey(readValue: _readRouteAddress)  List<String> routeAddress,  int mtu,  String congestionController, @JsonKey(includeIfNull: false)  String? inet4Address, @JsonKey(includeIfNull: false)  String? inet6Address)  $default,) {final _that = this;
 switch (_that) {
 case _VpnOptions():
 return $default(_that.enable,_that.port,_that.ipv6,_that.dnsHijacking,_that.accessControlProps,_that.allowBypass,_that.systemProxy,_that.bypassDomain,_that.stack,_that.routeAddress,_that.mtu,_that.congestionController,_that.inet4Address,_that.inet6Address);case _:
@@ -6411,7 +6411,7 @@ return $default(_that.enable,_that.port,_that.ipv6,_that.dnsHijacking,_that.acce
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool enable,  int port,  bool ipv6,  bool dnsHijacking,  AccessControlProps accessControlProps,  bool allowBypass,  bool systemProxy,  List<String> bypassDomain,  String stack,  List<String> routeAddress,  int mtu,  String congestionController, @JsonKey(includeIfNull: false)  String? inet4Address, @JsonKey(includeIfNull: false)  String? inet6Address)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool enable,  int port,  bool ipv6,  bool dnsHijacking,  AccessControlProps accessControlProps,  bool allowBypass,  bool systemProxy,  List<String> bypassDomain,  String stack, @JsonKey(readValue: _readRouteAddress)  List<String> routeAddress,  int mtu,  String congestionController, @JsonKey(includeIfNull: false)  String? inet4Address, @JsonKey(includeIfNull: false)  String? inet6Address)?  $default,) {final _that = this;
 switch (_that) {
 case _VpnOptions() when $default != null:
 return $default(_that.enable,_that.port,_that.ipv6,_that.dnsHijacking,_that.accessControlProps,_that.allowBypass,_that.systemProxy,_that.bypassDomain,_that.stack,_that.routeAddress,_that.mtu,_that.congestionController,_that.inet4Address,_that.inet6Address);case _:
@@ -6426,7 +6426,7 @@ return $default(_that.enable,_that.port,_that.ipv6,_that.dnsHijacking,_that.acce
 @JsonSerializable()
 
 class _VpnOptions implements VpnOptions {
-  const _VpnOptions({required this.enable, required this.port, required this.ipv6, required this.dnsHijacking, required this.accessControlProps, required this.allowBypass, required this.systemProxy, required  List<String> bypassDomain, required this.stack,  List<String> routeAddress = const [], this.mtu = 0, this.congestionController = '', @JsonKey(includeIfNull: false) this.inet4Address, @JsonKey(includeIfNull: false) this.inet6Address}): _bypassDomain = bypassDomain,_routeAddress = routeAddress;
+  const _VpnOptions({required this.enable, required this.port, required this.ipv6, required this.dnsHijacking, required this.accessControlProps, required this.allowBypass, required this.systemProxy, required  List<String> bypassDomain, this.stack = 'mixed', @JsonKey(readValue: _readRouteAddress)  List<String> routeAddress = const [], this.mtu = 0, this.congestionController = '', @JsonKey(includeIfNull: false) this.inet4Address, @JsonKey(includeIfNull: false) this.inet6Address}): _bypassDomain = bypassDomain,_routeAddress = routeAddress;
   factory _VpnOptions.fromJson(Map<String, dynamic> json) => _$VpnOptionsFromJson(json);
 
 @override final  bool enable;
@@ -6443,9 +6443,9 @@ class _VpnOptions implements VpnOptions {
   return EqualUnmodifiableListView(_bypassDomain);
 }
 
-@override final  String stack;
+@override@JsonKey() final  String stack;
  final  List<String> _routeAddress;
-@override@JsonKey() List<String> get routeAddress {
+@override@JsonKey(readValue: _readRouteAddress) List<String> get routeAddress {
   if (_routeAddress is EqualUnmodifiableListView) return _routeAddress;
   // ignore: implicit_dynamic_type
   return EqualUnmodifiableListView(_routeAddress);
@@ -6491,7 +6491,7 @@ abstract mixin class _$VpnOptionsCopyWith<$Res> implements $VpnOptionsCopyWith<$
   factory _$VpnOptionsCopyWith(_VpnOptions value, $Res Function(_VpnOptions) _then) = __$VpnOptionsCopyWithImpl;
 @override @useResult
 $Res call({
- bool enable, int port, bool ipv6, bool dnsHijacking, AccessControlProps accessControlProps, bool allowBypass, bool systemProxy, List<String> bypassDomain, String stack, List<String> routeAddress, int mtu, String congestionController,@JsonKey(includeIfNull: false) String? inet4Address,@JsonKey(includeIfNull: false) String? inet6Address
+ bool enable, int port, bool ipv6, bool dnsHijacking, AccessControlProps accessControlProps, bool allowBypass, bool systemProxy, List<String> bypassDomain, String stack,@JsonKey(readValue: _readRouteAddress) List<String> routeAddress, int mtu, String congestionController,@JsonKey(includeIfNull: false) String? inet4Address,@JsonKey(includeIfNull: false) String? inet6Address
 });
 
 

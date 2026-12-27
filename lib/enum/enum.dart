@@ -225,18 +225,6 @@ enum StatsView { summary, detail }
 
 enum GeodataLoader { standard, memconservative }
 
-enum ServiceStartFailure {
-  vpnPermission('vpn_permission'),
-  service('service');
-
-  final String code;
-
-  const ServiceStartFailure(this.code);
-
-  static ServiceStartFailure? fromCode(Object? code) =>
-      values.where((it) => it.code == code).firstOrNull;
-}
-
 enum FindProcessMode { always, strict }
 
 enum InterfaceNameMode { clear, follow, custom }

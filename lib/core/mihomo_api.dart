@@ -4,6 +4,7 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 
 import 'api/mesh_dto.dart';
+import 'api/usage_dto.dart';
 import 'controller.dart';
 import 'event.dart';
 
@@ -177,6 +178,14 @@ final class MihomoCoreApiFacade {
 
   Future<MitmBody?> getMitmBody(int id, {required bool response}) =>
       _core.getMitmBody(id, response: response);
+
+  int? get readySession => 1;
+
+  Future<UsageBatch> takeUsage() => _core.takeUsage();
+
+  Future<void> ackUsage(int id) => _core.ackUsage(id);
+
+  Future<void> stopUsage() => _core.stopUsage();
 
   Future<void> closeConnections({List<int>? ids}) async {
     if (ids == null) {

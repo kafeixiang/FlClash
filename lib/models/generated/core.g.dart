@@ -603,9 +603,9 @@ _VpnOptions _$VpnOptionsFromJson(Map<String, dynamic> json) => _VpnOptions(
   bypassDomain: (json['bypassDomain'] as List<dynamic>)
       .map((e) => e as String)
       .toList(),
-  stack: json['stack'] as String,
+  stack: json['stack'] as String? ?? 'mixed',
   routeAddress:
-      (json['routeAddress'] as List<dynamic>?)
+      (_readRouteAddress(json, 'routeAddress') as List<dynamic>?)
           ?.map((e) => e as String)
           .toList() ??
       const [],

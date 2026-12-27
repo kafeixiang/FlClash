@@ -1,6 +1,6 @@
-import 'dart:async';
+import 'api/errors.dart';
 
-import 'package:fl_clash/enum/enum.dart';
+export 'api/errors.dart';
 
 /// A Core method by its wire name, `area.verb` as `core/protocol.go` names it.
 enum CoreMethod {
@@ -38,6 +38,9 @@ enum CoreMethod {
   trafficCurrent('traffic.current'),
   trafficTotal('traffic.total'),
   trafficReset('traffic.reset'),
+  usageTake('usage.take'),
+  usageAck('usage.ack'),
+  usageStop('usage.stop'),
   connectionList('connection.list'),
   connectionCount('connection.count'),
   connectionClose('connection.close'),
@@ -177,43 +180,4 @@ class CoreMethodResponse {
     }
     return result as T?;
   }
-}
-
-class CoreMethodException implements Exception {
-  final String code;
-  final String message;
-  final Object? details;
-
-  const CoreMethodException({
-    required this.code,
-    required this.message,
-    this.details,
-  });
-
-  bool get isCoreUnavailable => const {
-    'transport_disconnected',
-    'transport_error',
-    'core_unavailable',
-  }.contains(code);
-
-  @override
-  String toString() => 'CoreMethodException($code, $message, $details)';
-}
-
-/// A Core that never answered, as opposed to one that answered with an error.
-bool isUnansweredCoreError(Object? error) => switch (error) {
-  TimeoutException() => true,
-  CoreMethodException(:final code, :final isCoreUnavailable) =>
-    isCoreUnavailable || code == 'no_response',
-  _ => false,
-};
-
-LogLevel coreFailureLogLevel(Object? error) {
-  if (error is TimeoutException) {
-    return LogLevel.debug;
-  }
-  if (error is! CoreMethodException) {
-    return LogLevel.warning;
-  }
-  return error.isCoreUnavailable ? LogLevel.debug : LogLevel.warning;
 }

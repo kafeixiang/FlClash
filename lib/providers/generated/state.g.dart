@@ -55,7 +55,7 @@ final class NavigationItemsStateProvider
 }
 
 String _$navigationItemsStateHash() =>
-    r'd603025ea6e0df86ca79a24969856b82f7a16302';
+    r'16cac60a9075e191cc970de4a832206e485614a7';
 
 @ProviderFor(currentNavigationItemsState)
 final currentNavigationItemsStateProvider =
@@ -458,7 +458,7 @@ final class UpdateParamsProvider
   }
 }
 
-String _$updateParamsHash() => r'1613b6a3bfcd12d659c60d1fa8289ea257d662b4';
+String _$updateParamsHash() => r'69695a4305cb00c66863991c7b0b7d4bbffc03b1';
 
 @ProviderFor(coreOptions)
 final coreOptionsProvider = CoreOptionsProvider._();
@@ -728,7 +728,7 @@ final class TrayTitleStateProvider
   }
 }
 
-String _$trayTitleStateHash() => r'aacf3779c879f7f1144484a80043679020bf8424';
+String _$trayTitleStateHash() => r'e71d9698378dad85d9002abc6142e7fe69fb95c9';
 
 @ProviderFor(getHotKeyAction)
 final getHotKeyActionProvider = GetHotKeyActionFamily._();
@@ -846,7 +846,7 @@ final class SharedStateProvider
   }
 }
 
-String _$sharedStateHash() => r'811d90580b23289e745bbeaad4e8409d055dc2ee';
+String _$sharedStateHash() => r'0bed6ac34114dbe002e6ca702b610b9563c361b0';
 
 @ProviderFor(vpnRouteAddress)
 final vpnRouteAddressProvider = VpnRouteAddressProvider._();
@@ -885,7 +885,7 @@ final class VpnRouteAddressProvider
   }
 }
 
-String _$vpnRouteAddressHash() => r'2994a2c0890fa22e06c30af4703e052b3c056c90';
+String _$vpnRouteAddressHash() => r'7df6ed4cb8206e3f69d62905988a88bf7933e3e5';
 
 @ProviderFor(vpnOptions)
 final vpnOptionsProvider = VpnOptionsProvider._();
@@ -923,7 +923,7 @@ final class VpnOptionsProvider
   }
 }
 
-String _$vpnOptionsHash() => r'2884e731f55a14abe146f4cbc6fc4f5a8feb19a6';
+String _$vpnOptionsHash() => r'c6100bd2dd62f93d3b8183e5922b02bd6ca74869';
 
 @ProviderFor(AccessControlState)
 final accessControlStateProvider = AccessControlStateProvider._();

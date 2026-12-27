@@ -5,6 +5,7 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 
 import 'api/mesh_dto.dart';
+import 'api/usage_dto.dart';
 import 'desktop/model.dart';
 import 'method.dart';
 import 'spill.dart';
@@ -308,6 +309,16 @@ abstract class CoreHandlerInterface {
   }
 
   Future<void> resetTraffic() => _commandUnobserved(CoreMethod.trafficReset);
+
+  Future<UsageBatch> takeUsage() {
+    return _query(CoreMethod.usageTake, _model(UsageBatch.fromJson));
+  }
+
+  Future<void> ackUsage(int id) {
+    return _command(CoreMethod.usageAck, arguments: {'id': id});
+  }
+
+  Future<void> stopUsage() => _command(CoreMethod.usageStop);
 
   /// Runs [present] where the list is decoded, possibly in another isolate.
   Future<R> getConnectionsWith<R>(R Function(List<TrackerInfo>) present) {

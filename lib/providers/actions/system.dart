@@ -42,7 +42,7 @@ class SystemAction extends _$SystemAction {
   }
 
   Future<void> handleExit([bool needSave = true]) {
-    ref.read(runTimeProvider.notifier).value = null;
+    ref.read(runClockProvider.notifier).endFeedForExit();
     final coordinator = _exitCoordinator ??= SystemExitCoordinator(
       watchdogDuration: exitWatchdogDuration,
       // sing-box's FatalStopTimeout, which bounds its whole close, the system

@@ -151,45 +151,12 @@ class CoreLib extends CoreHandlerInterface {
     return _closeOperation ??= _close();
   }
 
+  int get sessionGeneration => _lifecycleRevision;
+
   Future<CoreLifecycleResult> _close() async {
     _closed = true;
     _wantsSession = false;
     return _enqueue(_stop);
-  }
-
-  // The service opens and closes the Core's listeners itself and reports a run
-  // that ends, so once it takes the command the Core's own answer is moot.
-  @override
-  Future<void> startListener() async {
-    await _ignoreUnanswered(super.startListener);
-    if (!await _service!.start()) {
-      throw const CoreMethodException(
-        code: 'service_refused',
-        message: 'The Android service did not start',
-      );
-    }
-  }
-
-  @override
-  Future<void> stopListener() async {
-    final serviceStopped = await _service!.stop();
-    await _ignoreUnanswered(super.stopListener);
-    if (!serviceStopped) {
-      throw const CoreMethodException(
-        code: 'service_refused',
-        message: 'The Android service did not stop',
-      );
-    }
-  }
-
-  Future<void> _ignoreUnanswered(Future<void> Function() command) async {
-    try {
-      await command();
-    } catch (error) {
-      if (!isUnansweredCoreError(error)) {
-        rethrow;
-      }
-    }
   }
 
   @override

@@ -124,6 +124,9 @@ class CoreAction extends _$CoreAction {
     final setup = ref.read(setupActionProvider.notifier);
     var authorizedNow = false;
     try {
+      if (ref.read(coreStatusProvider) == CoreStatus.connected) {
+        await ref.read(usageActionProvider.notifier).collectLast();
+      }
       ref.read(coreStatusProvider.notifier).value = CoreStatus.connecting;
       authorizedNow = await setup._authorizeTunBeforeRestart();
       final result = await restartLifecycle();

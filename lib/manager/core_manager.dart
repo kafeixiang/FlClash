@@ -26,7 +26,11 @@ class CoreManager extends ConsumerStatefulWidget {
 
 class _CoreContainerState extends ConsumerState<CoreManager>
     with CoreEventListener {
+  static const _usageInterval = Duration(minutes: 1);
+
   CoreController get _core => ref.read(coreHandlerProvider);
+  Timer? _usageTimer;
+  var _usageOn = false;
 
   @override
   Widget build(BuildContext context) {
@@ -89,15 +93,59 @@ class _CoreContainerState extends ConsumerState<CoreManager>
         _syncLogStream();
       }
     });
+    ref.listenManual(appVisibleProvider, (_, visible) {
+      if (visible && _usageOn) {
+        _collectUsage();
+      }
+      _syncUsage();
+    }, fireImmediately: true);
+    ref.listenManual(
+      appSettingProvider.select((state) => state.trafficStatistics),
+      (_, enabled) {
+        _syncUsage();
+        if (!enabled) {
+          unawaited(ref.read(usageActionProvider.notifier).end());
+        }
+      },
+    );
     // Every Core process starts without a log stream.
     ref.listenManual(coreStatusProvider, (prev, next) {
       if (next == CoreStatus.connected && prev != CoreStatus.connected) {
         _syncLogStream();
+        if (!ref.read(appSettingProvider).trafficStatistics) {
+          unawaited(ref.read(usageActionProvider.notifier).stop());
+        }
       }
       if (prev == CoreStatus.connected && next != CoreStatus.connected) {
         ref.read(requestsProvider.notifier).closeAll();
       }
+      _syncUsage();
     }, fireImmediately: true);
+  }
+
+  /// The Android service takes by its own clock, so the app runs no timer
+  /// there.
+  void _syncUsage() {
+    final android = !ref.read(separateCoreProvider);
+    final on =
+        ref.read(coreStatusProvider) == CoreStatus.connected &&
+        ref.read(appSettingProvider).trafficStatistics &&
+        (!android || ref.read(appVisibleProvider));
+    if (on == _usageOn) {
+      return;
+    }
+    _usageOn = on;
+    _usageTimer?.cancel();
+    _usageTimer = on && !android
+        ? Timer.periodic(_usageInterval, (_) => _collectUsage())
+        : null;
+    if (on) {
+      _collectUsage();
+    }
+  }
+
+  void _collectUsage() {
+    unawaited(ref.read(usageActionProvider.notifier).collect());
   }
 
   void _syncLogStream() {
@@ -113,6 +161,7 @@ class _CoreContainerState extends ConsumerState<CoreManager>
 
   @override
   void dispose() {
+    _usageTimer?.cancel();
     coreEventManager.removeListener(this);
     super.dispose();
   }
@@ -159,7 +208,6 @@ class _CoreContainerState extends ConsumerState<CoreManager>
   void onRequest(TrackerInfo trackerInfo) async {
     ref.read(requestsProvider.notifier).addRequests([trackerInfo]);
     ref.read(requestCountProvider.notifier).update((count) => count + 1);
-    ref.read(usageActionProvider.notifier).recordOpened(trackerInfo);
     super.onRequest(trackerInfo);
   }
 
@@ -170,7 +218,6 @@ class _CoreContainerState extends ConsumerState<CoreManager>
         connectionIdFromJson(entry.key): entry.value,
     };
     ref.read(requestsProvider.notifier).updateTraffic(mapped);
-    ref.read(usageActionProvider.notifier).recordTraffic(mapped);
     super.onRequestTraffic(traffic);
   }
 
@@ -178,7 +225,6 @@ class _CoreContainerState extends ConsumerState<CoreManager>
   void onRequestsClosed(Set<String> ids) {
     final mapped = ids.map(connectionIdFromJson).toList();
     ref.read(requestsProvider.notifier).close(mapped);
-    ref.read(usageActionProvider.notifier).recordClosed(mapped);
     super.onRequestsClosed(ids);
   }
 

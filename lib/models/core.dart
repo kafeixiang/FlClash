@@ -367,6 +367,9 @@ abstract class MitmBody with _$MitmBody {
 
 Map<String, Object?> _tunCoreJson(Tun tun) => tun.coreJson;
 
+Object? _readRouteAddress(Map<dynamic, dynamic> json, String key) =>
+    json[key] ?? json['routes'] ?? json['routeAddress'];
+
 @freezed
 abstract class VpnOptions with _$VpnOptions {
   const factory VpnOptions({
@@ -378,8 +381,10 @@ abstract class VpnOptions with _$VpnOptions {
     required bool allowBypass,
     required bool systemProxy,
     required List<String> bypassDomain,
-    required String stack,
-    @Default([]) List<String> routeAddress,
+    @Default('mixed') String stack,
+    @JsonKey(readValue: _readRouteAddress)
+    @Default([])
+    List<String> routeAddress,
     @Default(0) int mtu,
     @Default('') String congestionController,
     @JsonKey(includeIfNull: false) String? inet4Address,

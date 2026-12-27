@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/common/launch.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
@@ -9,7 +10,6 @@ import 'package:fl_clash/plugins/service.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:prism_ui/banner.dart';
 
 class AndroidManager extends ConsumerStatefulWidget {
   final Widget child;
@@ -25,12 +25,25 @@ class _AndroidContainerState extends ConsumerState<AndroidManager>
   @override
   void initState() {
     super.initState();
-    ref.listenManual(appSettingProvider.select((state) => state.hidden), (
+    final developerBuild = ref.read(isDeveloperBuildProvider);
+    if (!developerBuild) {
+      app?.initShortcuts();
+    }
+    ref.listenManual(
+      appSettingProvider.select((state) => state.hidden),
+      (prev, next) {
+        app?.updateExcludeFromRecents(next);
+      },
+      fireImmediately: true,
+    );
+    ref.listenManual(appSettingProvider.select((state) => state.autoLaunch), (
       prev,
       next,
     ) {
-      app?.updateExcludeFromRecents(next);
-    }, fireImmediately: true);
+      if (prev != next) {
+        unawaited(autoLaunch?.updateStatus(next));
+      }
+    });
     ref.listenManual(loadedLocaleProvider, (prev, next) {
       if (prev != null && prev != next && !developerBuild) {
         app?.initShortcuts();
@@ -39,15 +52,34 @@ class _AndroidContainerState extends ConsumerState<AndroidManager>
     ref.listenManual(sharedStateProvider, (prev, next) {
       if (prev != next) {
         debouncer.call(FunctionTag.saveSharedFile, () async {
-          await preferences.saveShareState(next);
+          await preferences.saveShareState(ref.read(sharedStateProvider));
         }, duration: const Duration(seconds: 1));
-        if (prev?.needSyncSharedState != next.needSyncSharedState) {
-          service?.syncState(next.needSyncSharedState);
-        }
+        service?.syncState(next);
       }
     });
+    ref.listenManual(
+      appSettingProvider.select((state) => state.trafficStatistics),
+      (_, next) => _setUsageRecording(next),
+      fireImmediately: true,
+    );
+    ref.read(setupActionProvider.notifier).observeService();
     service?.addListener(this);
     app?.onPackagesChanged = _reloadPackages;
+  }
+
+  /// What a close kept is stored once the service has answered it.
+  void _setUsageRecording(bool on) {
+    service?.setUsageRecording(on).then(
+      (_) {
+        if (mounted) {
+          ref.read(usageActionProvider.notifier).collect();
+        }
+      },
+      onError: (Object error) => commonPrint.log(
+        'usage recording not switched: ${compactError(error)}',
+        logLevel: LogLevel.warning,
+      ),
+    );
   }
 
   /// A reload reads every installed app's label, and a round of store updates
@@ -79,13 +111,31 @@ class _AndroidContainerState extends ConsumerState<AndroidManager>
     super.onServiceEvent(event);
   }
 
+  /// An app that is away stores what has piled up when it is back.
   @override
-  void onServiceStopped([ServiceStartFailure? failure]) {
-    unawaited(ref.read(setupActionProvider.notifier).setRunning(false));
-    if (failure != null) {
-      dialogs.showBanner(failure.label, level: BannerLevel.error);
+  void onUsageKept() {
+    if (ref.read(appVisibleProvider)) {
+      unawaited(ref.read(usageActionProvider.notifier).storeKept());
     }
-    super.onServiceStopped(failure);
+    super.onUsageKept();
+  }
+
+  @override
+  Future<bool> onServiceStart() async {
+    final taken = await ref
+        .read(setupActionProvider.notifier)
+        .takeServiceStart();
+    if (taken) unawaited(app?.tip(currentAppLocalizations.startVpn));
+    return taken;
+  }
+
+  @override
+  void onServiceStopped(int revision, [int? control]) {
+    unawaited(
+      ref
+          .read(setupActionProvider.notifier)
+          .resetTrafficOnServiceStop(revision, control),
+    );
   }
 
   @override

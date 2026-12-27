@@ -92,8 +92,10 @@ class TestSetupAction extends SetupAction {
   Completer<DateTime?>? serviceRead;
 
   @override
-  Future<DateTime?> serviceStartTime() =>
-      serviceRead?.future ?? Future.value(serviceStart);
+  Future<int?> restoreService(bool autoRun) async {
+    final time = await (serviceRead?.future ?? Future.value(serviceStart));
+    return time?.millisecondsSinceEpoch ?? (autoRun ? 0 : null);
+  }
 
   @override
   Duration get minApplyDebounce => const Duration(milliseconds: 100);
@@ -287,7 +289,6 @@ void main() {
 
       expect(container.read(isStartProvider), isFalse);
       expect(container.read(runTimeProvider), isNull);
-      expect(container.read(runningVpnOptionsProvider), isNull);
     });
 
     test('a stop the core leaves unanswered fails but stays stopped', () async {
@@ -300,7 +301,6 @@ void main() {
 
       expect(container.read(isStartProvider), isFalse);
       expect(container.read(runTimeProvider), isNull);
-      expect(container.read(runningVpnOptionsProvider), isNull);
       expect(action.trafficResets, 1);
     });
 
@@ -337,7 +337,6 @@ void main() {
         expect(applied, isFalse);
         expect(action.coreRunningCalls, [true, false]);
         expect(container.read(isStartProvider), isFalse);
-        expect(container.read(runningVpnOptionsProvider), isNull);
       },
     );
 
@@ -532,7 +531,6 @@ void main() {
       await container.read(setupActionProvider.notifier).setRunning(true);
 
       expect(action.coreRunningCalls, isEmpty);
-      expect(container.read(runningVpnOptionsProvider), isNull);
     });
 
     test('an excluded SSID parks a run and leaving it resumes', () async {
@@ -558,17 +556,12 @@ void main() {
 
       expect(action.coreRunningCalls, [false]);
       expect(container.read(isStartProvider), isTrue);
-      expect(container.read(runningVpnOptionsProvider), isNull);
 
       container.read(currentSSIDProvider.notifier).value = 'Home';
       setup.syncSuspend();
       await Future<void>.delayed(const Duration(milliseconds: 700));
 
       expect(action.coreRunningCalls, [false, true]);
-      expect(
-        container.read(runningVpnOptionsProvider),
-        await container.read(vpnOptionsProvider.future),
-      );
     });
 
     test('an SSID change leaves a stopped run alone', () async {
@@ -596,64 +589,6 @@ void main() {
       await container.read(setupActionProvider.notifier).setRunning(false);
 
       expect(action.coreRunningCalls, [false]);
-    });
-  });
-
-  group('running vpn options', () {
-    test('a start keeps what the service starts with until a stop', () async {
-      markInitialized();
-      final setup = container.read(setupActionProvider.notifier);
-      final started = await container.read(vpnOptionsProvider.future);
-
-      await setup.setRunning(true);
-      container
-          .read(vpnSettingProvider.notifier)
-          .update((state) => state.copyWith(ipv6: !state.ipv6));
-
-      expect(container.read(runningVpnOptionsProvider), started);
-
-      await setup.setRunning(false);
-
-      expect(container.read(runningVpnOptionsProvider), isNull);
-    });
-
-    test('a start the core rejects keeps nothing', () async {
-      markInitialized();
-      action.coreRunningError = StateError('listener refused');
-
-      await expectLater(
-        container.read(setupActionProvider.notifier).setRunning(true),
-        throwsStateError,
-      );
-
-      expect(container.read(runningVpnOptionsProvider), isNull);
-    });
-
-    test('a restart stops and starts with the current options', () async {
-      markInitialized();
-      final setup = container.read(setupActionProvider.notifier);
-      await setup.setRunning(true);
-      container
-          .read(vpnSettingProvider.notifier)
-          .update((state) => state.copyWith(ipv6: !state.ipv6));
-
-      await setup.restartVpn();
-
-      expect(action.coreRunningCalls, [true, false, true]);
-      expect(container.read(isStartProvider), isTrue);
-      expect(
-        container.read(runningVpnOptionsProvider),
-        await container.read(vpnOptionsProvider.future),
-      );
-    });
-
-    test('a restart never starts a stopped run', () async {
-      markInitialized();
-
-      await container.read(setupActionProvider.notifier).restartVpn();
-
-      expect(action.coreRunningCalls, isEmpty);
-      expect(container.read(isStartProvider), isFalse);
     });
   });
 
@@ -734,7 +669,6 @@ void main() {
       expect(action.coreRunningCalls, [true]);
       expect(container.read(isStartProvider), isFalse);
       expect(container.read(runTimeProvider), isNull);
-      expect(container.read(runningVpnOptionsProvider), isNull);
       expect(setup.wantsRunning, isTrue);
     });
 
@@ -753,7 +687,6 @@ void main() {
 
       expect(await starting, isTrue);
       expect(container.read(isStartProvider), isFalse);
-      expect(container.read(runningVpnOptionsProvider), isNull);
       expect(setup.wantsRunning, isTrue);
     });
 

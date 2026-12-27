@@ -164,10 +164,13 @@ TrayTitleState trayTitleState(Ref ref) {
   final showTrayTitle = ref.watch(
     appSettingProvider.select((state) => state.showTrayTitle),
   );
+  if (!showTrayTitle) {
+    return const TrayTitleState(showTrayTitle: false, traffic: Traffic());
+  }
   final traffic = ref.watch(
     trafficsProvider.select((state) => state.list.safeLast(const Traffic())),
   );
-  return TrayTitleState(showTrayTitle: showTrayTitle, traffic: traffic);
+  return TrayTitleState(showTrayTitle: true, traffic: traffic);
 }
 
 @riverpod
@@ -218,6 +221,11 @@ SharedState sharedState(Ref ref) {
     vpnOptions: ref.watch(vpnOptionsProvider).value,
     mitm: ref.watch(
       patchClashConfigProvider.select((config) => config.mitm.enable),
+    ),
+    externalControllerCors: ref.watch(
+      patchClashConfigProvider.select(
+        (config) => config.externalControllerCors,
+      ),
     ),
   );
 }

@@ -2,6 +2,7 @@ import 'package:fl_clash/core/service_probe.dart' show routedOutbound;
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/plugins/service.dart';
 import 'package:fl_clash/providers/ip_quality.dart';
 import 'package:fl_clash/providers/outbound_ip.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -165,12 +166,15 @@ void main() {
     (tester) async {
       container = containerWith(connected: true);
       final view = container.read(androidServiceViewProvider.notifier);
-      void display(int seq, bool wanted) => view.display((
-        run: seq,
-        running: wanted,
-        wanted: wanted,
-        paused: false,
-      ));
+      void display(int seq, bool wanted) => view.display(
+        ServiceObservation.fromSnapshot(1, {
+          'seq': seq,
+          'intent': 1,
+          'wanted': wanted,
+          'paused': false,
+          'settled': !wanted,
+        }),
+      );
       display(1, false);
       await pumpCard(tester);
       view.animate(true);
@@ -220,12 +224,17 @@ void main() {
           container = containerWith(style: style);
           container.read(coreStatusProvider.notifier).value =
               CoreStatus.disconnected;
-          container.read(androidServiceViewProvider.notifier).display((
-            run: 1,
-            running: !paused,
-            wanted: true,
-            paused: paused,
-          ));
+          container
+              .read(androidServiceViewProvider.notifier)
+              .display(
+                ServiceObservation.fromSnapshot(1, {
+                  'seq': 1,
+                  'intent': 1,
+                  'wanted': true,
+                  'paused': paused,
+                  'settled': paused,
+                }),
+              );
           await pumpCard(tester);
           await tester.tap(find.byTooltip(paused ? 'Suspended…' : 'Stop'));
           await tester.pumpAndSettle();

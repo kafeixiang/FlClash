@@ -25,8 +25,6 @@ class _FakeService implements Service {
   String syncError = '';
   Exception? syncException;
   bool shutdownResult = true;
-  bool startResult = true;
-  bool stopResult = true;
   CoreMethodResponse? Function(CoreMethodCall call)? onInvokeMethod;
 
   final invokedCalls = <CoreMethodCall>[];
@@ -56,18 +54,6 @@ class _FakeService implements Service {
   }
 
   @override
-  Future<bool> start() async {
-    calls.add('start');
-    return startResult;
-  }
-
-  @override
-  Future<bool> stop() async {
-    calls.add('stop');
-    return stopResult;
-  }
-
-  @override
   Future<CoreMethodResponse> invokeMethod(
     CoreMethodCall call, {
     CoreResultModel? model,
@@ -80,9 +66,6 @@ class _FakeService implements Service {
     }
     return response;
   }
-
-  @override
-  Future<DateTime?> getRunTime() async => null;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -283,68 +266,6 @@ void main() {
       await second;
 
       expect(service.calls, ['shutdown']);
-    });
-  });
-
-  group('listeners', () {
-    test('a listener start is answered by the service', () async {
-      await lib.start();
-      service.onInvokeMethod = (_) => const CoreMethodResponse(id: '1');
-
-      await lib.startListener();
-
-      service.startResult = false;
-      await expectLater(
-        lib.startListener(),
-        throwsA(
-          isA<CoreMethodException>().having(
-            (error) => error.code,
-            'code',
-            'service_refused',
-          ),
-        ),
-      );
-
-      service.startResult = true;
-      service.onInvokeMethod = (_) => null;
-      await lib.startListener();
-      expect(service.calls.last, 'start');
-    });
-
-    test('a listener stop is answered by the service', () async {
-      await lib.start();
-      service.onInvokeMethod = (_) => null;
-
-      await lib.stopListener();
-
-      service.stopResult = false;
-      await expectLater(
-        lib.stopListener(),
-        throwsA(isA<CoreMethodException>()),
-      );
-    });
-
-    test('a listener command the Core refuses still fails', () async {
-      await lib.start();
-      service.onInvokeMethod = (call) => CoreMethodResponse(
-        id: call.id,
-        error: const CoreMethodError(code: 'core_error', message: 'busy'),
-      );
-
-      await expectLater(
-        lib.startListener(),
-        throwsA(isA<CoreMethodException>()),
-      );
-      expect(service.calls, isNot(contains('start')));
-    });
-
-    test('stopListener stops the service before the core listener', () async {
-      await lib.start();
-      service.onInvokeMethod = (_) => const CoreMethodResponse(id: '1');
-      service.calls.clear();
-
-      await lib.stopListener();
-      expect(service.calls, ['stop', 'invokeMethod:listener.stop']);
     });
   });
 

@@ -1,5 +1,6 @@
 export 'api/errors.dart';
 export 'api/mesh_dto.dart';
+export 'api/usage_dto.dart';
 export 'controller.dart';
 export 'desktop/core_manifest.dart';
 export 'desktop/helper_client.dart';
@@ -17,8 +18,7 @@ export 'event.dart';
 export 'interface.dart';
 export 'l10n_labels.dart';
 export 'lib.dart';
-export 'method.dart'
-    hide CoreMethodException, isUnansweredCoreError, coreFailureLogLevel;
+export 'method.dart';
 export 'mihomo_api.dart';
 export 'network_error.dart';
 export 'service.dart';

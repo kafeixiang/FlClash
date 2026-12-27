@@ -2,6 +2,9 @@ import 'package:fl_clash/common/javascript.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
+
+import 'package:clock/clock.dart' show clock;
 
 import 'package:dio/dio.dart' show CancelToken, DioException;
 import 'package:fl_clash/database/backup.dart';
@@ -19,6 +22,9 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/app.dart';
 import 'package:fl_clash/plugins/service.dart';
+import 'package:fl_clash/providers/actions/setup_run.dart';
+import 'package:fl_clash/providers/actions/setup_runtime.dart';
+import 'package:fl_clash/providers/actions/setup_service.dart';
 import 'package:fl_clash/providers/actions/system_exit.dart';
 import 'package:fl_clash/providers/mitm.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -32,6 +38,7 @@ import 'package:path/path.dart' show basename, basenameWithoutExtension, join;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'actions/common.dart';
+part 'actions/run_clock.dart';
 part 'actions/setup.dart';
 part 'actions/setup_tailnet.dart';
 part 'actions/backup.dart';

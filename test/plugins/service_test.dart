@@ -2,13 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:fl_clash/common/constant.dart';
-import 'package:fl_clash/core/api/channels/ffi_channel.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import '../core/api/fake_concord_library.dart';
 
 const _options = VpnOptions(
   enable: false,
@@ -19,6 +16,7 @@ const _options = VpnOptions(
   allowBypass: false,
   systemProxy: false,
   bypassDomain: [],
+  stack: 'mixed',
 );
 
 class _RecordingStopListener with ServiceListener {
@@ -85,11 +83,6 @@ void main() {
           return handler(call);
         });
   }
-
-  setUpAll(() {
-    Service.framesFactory = ({onSession}) =>
-        FfiFrameChannel(library: FakeConcordLibrary.new, onSession: onSession);
-  });
 
   setUp(() {
     calls = <MethodCall>[];
@@ -176,10 +169,16 @@ void main() {
         sent[name] = json.decode(calls.last.arguments as String)['vpnOptions'];
       }
       final fixture = File('test/fixtures/vpn_routes.json');
-      if (autoUpdateGoldenFiles) {
-        await fixture.writeAsString(json.encode(sent));
-      }
-      expect(sent, json.decode(await fixture.readAsString()));
+      final expected =
+          Map<String, dynamic>.from(
+            json.decode(await fixture.readAsString()) as Map,
+          ).map((key, value) {
+            final map = Map<String, dynamic>.from(value as Map);
+            map['stack'] = 'mixed';
+            map['routeAddress'] = map.remove('routes');
+            return MapEntry(key, map);
+          });
+      expect(sent, expected);
     });
 
     test(
@@ -440,35 +439,6 @@ void main() {
       expect(await Service().restore(autoRun: false).$2, isNull);
     },
   );
-
-  group('frames', () {
-    setUp(Service.resetInstance);
-
-    tearDown(() async {
-      await Service().frames.close();
-      Service.resetInstance();
-    });
-
-    test('the platform learns the session that opens and ends', () async {
-      mockChannel((_) async => null);
-      final frames = Service().frames;
-
-      frames.connect();
-      frames.disconnect();
-      await pumpEventQueue();
-
-      expect(calls.map((call) => call.method), ['session', 'session']);
-      expect(calls.map((call) => call.arguments), [1, 0]);
-    });
-
-    test('a platform without the report does not break the session', () async {
-      mockChannel((_) async => throw MissingPluginException());
-      final frames = Service().frames..connect();
-      await pumpEventQueue();
-
-      expect(frames.generation, isNotNull);
-    });
-  });
 
   test('a batch the platform says it kept reaches the listeners', () async {
     final listener = _UsageListener();

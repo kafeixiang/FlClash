@@ -10,6 +10,7 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/app.dart';
 import 'package:fl_clash/plugins/app_icon.dart';
+import 'package:fl_clash/plugins/service.dart';
 import 'package:fl_clash/providers/core.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -814,25 +815,5 @@ List<Override> buildAppStateOverrides(AppState appState) {
 }
 
 final developerModeProvider = isDeveloperBuildProvider;
-
-final runningVpnOptionsProvider =
-    NotifierProvider<_RunningVpnOptionsNotifier, VpnOptions?>(
-      _RunningVpnOptionsNotifier.new,
-    );
-
-class _RunningVpnOptionsNotifier extends Notifier<VpnOptions?> {
-  @override
-  VpnOptions? build() => null;
-
-  VpnOptions? get value => state;
-  set value(VpnOptions? v) => state = v;
-}
-
-typedef ServiceObservation = ({
-  Object? run,
-  bool running,
-  bool wanted,
-  bool paused,
-});
 
 final separateCoreProvider = Provider<bool>((_) => system.isDesktop);
