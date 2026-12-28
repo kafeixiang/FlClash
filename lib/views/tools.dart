@@ -14,6 +14,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'config/dns.dart';
+import 'config/mitm.dart';
 import 'config/network.dart';
 import 'config/tailscale.dart';
 import 'developer.dart';
@@ -99,6 +100,7 @@ class _ToolViewState extends ConsumerState<ToolsView> {
       if (navigation.isNotEmpty)
         generateSection(items: navigation.map(_buildNavigationMenuItem)),
       _getCoreList(),
+      const MitmSection(),
       _getSettingList(),
       _getOtherList(developerMode),
     ];

@@ -223,7 +223,7 @@ const main = (config) => {
 const backupDatabaseName = 'database.sqlite';
 const configJsonName = 'config.json';
 
-const rsFeature = false;
+const rsFeature = true;
 const probeSettleDuration = Duration(milliseconds: 1500);
 const serviceSweepBudgetFactor = 6;
 const coreConnectionWaitDuration = Duration(seconds: 10);

@@ -13,6 +13,7 @@ import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/mitm.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
+import 'package:fl_clash/views/config/mitm_modules.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -540,6 +541,30 @@ class _MitmOptionsViewState extends ConsumerState<MitmOptionsView>
           ],
         ),
       ),
+    );
+  }
+}
+
+class MitmSection extends StatelessWidget {
+  const MitmSection({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final appLocalizations = context.appLocalizations;
+    final isAndroid = system.isAndroid;
+    return generateSection(
+      title: appLocalizations.mitm,
+      footer: isAndroid ? appLocalizations.mitmAndroidRootDesc : null,
+      items: [
+        const MitmEnableItem(),
+        const MitmModulesItem(),
+        const MitmHostnameItem(),
+        ListItem.open(
+          title: Text(appLocalizations.options),
+          leading: const GlyphIcon(AppGlyphs.sliders),
+          widget: MitmOptionsView(isAndroid: isAndroid),
+        ),
+      ],
     );
   }
 }
