@@ -28,7 +28,7 @@ type startOptions struct {
 // whether tunNew was reached; the options built below never enable the
 // tun features whose validation runs before tunNew, so New cannot fail
 // before taking ownership of dupFd.
-func Start(fd int, stack, address, dns, rawOptions string) *sing_tun.Listener {
+func Start(fd int, stack, address, dns, rawOptions string, inboundTunnel constant.Tunnel) *sing_tun.Listener {
 	var settings startOptions
 	if err := json.Unmarshal([]byte(rawOptions), &settings); err != nil {
 		log.Errorln("TUN: %v", err)
@@ -96,7 +96,10 @@ func Start(fd int, stack, address, dns, rawOptions string) *sing_tun.Listener {
 		FileDescriptor:       dupFd,
 	}
 
-	listener, err := sing_tun.New(options, tunnel.Tunnel)
+	if inboundTunnel == nil {
+		inboundTunnel = tunnel.Tunnel
+	}
+	listener, err := sing_tun.New(options, inboundTunnel)
 
 	if err != nil {
 		log.Errorln("TUN: %v", err)

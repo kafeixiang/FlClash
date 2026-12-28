@@ -71,7 +71,7 @@ func updateListeners(cfg *config.Config) {
 		return
 	}
 	general := cfg.General
-	listener.PatchInboundListeners(cfg.Listeners, tunnel.Tunnel, true)
+	listener.PatchInboundListeners(cfg.Listeners, mitmInboundTunnel, true)
 
 	listener.SetAllowLan(general.AllowLan)
 	inbound.SetSkipAuthPrefixes(general.SkipAuthPrefixes)
@@ -79,16 +79,16 @@ func updateListeners(cfg *config.Config) {
 	inbound.SetDisAllowedIPs(general.LanDisAllowedIPs)
 
 	listener.SetBindAddress(general.BindAddress)
-	listener.ReCreateHTTP(general.Port, tunnel.Tunnel)
-	listener.ReCreateSocks(general.SocksPort, tunnel.Tunnel)
-	listener.ReCreateRedir(general.RedirPort, tunnel.Tunnel)
-	listener.ReCreateTProxy(general.TProxyPort, tunnel.Tunnel)
-	listener.ReCreateMixed(general.MixedPort, tunnel.Tunnel)
-	listener.ReCreateShadowSocks(general.ShadowSocksConfig, tunnel.Tunnel)
-	listener.ReCreateVmess(general.VmessConfig, tunnel.Tunnel)
-	listener.ReCreateTuic(general.TuicServer, tunnel.Tunnel)
+	listener.ReCreateHTTP(general.Port, mitmInboundTunnel)
+	listener.ReCreateSocks(general.SocksPort, mitmInboundTunnel)
+	listener.ReCreateRedir(general.RedirPort, mitmInboundTunnel)
+	listener.ReCreateTProxy(general.TProxyPort, mitmInboundTunnel)
+	listener.ReCreateMixed(general.MixedPort, mitmInboundTunnel)
+	listener.ReCreateShadowSocks(general.ShadowSocksConfig, mitmInboundTunnel)
+	listener.ReCreateVmess(general.VmessConfig, mitmInboundTunnel)
+	listener.ReCreateTuic(general.TuicServer, mitmInboundTunnel)
 	if !features.Android {
-		listener.ReCreateTun(general.Tun, tunnel.Tunnel)
+		listener.ReCreateTun(general.Tun, mitmInboundTunnel)
 	}
 }
 

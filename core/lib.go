@@ -53,7 +53,7 @@ func (th *TunHandler) start(fd int, stack, address, dns, options string) bool {
 	// t.Start runs outside th.mu on purpose: a socket opened anywhere inside
 	// Start reaches the hooks on this very goroutine, and the owner lookup's
 	// RLock would deadlock against a write lock held here.
-	tunListener := t.Start(fd, stack, address, dns, options)
+	tunListener := t.Start(fd, stack, address, dns, options, mitmInboundTunnel)
 
 	th.mu.Lock()
 	defer th.mu.Unlock()
@@ -388,9 +388,12 @@ func ForceGC() {
 	})
 }
 
-// SetMitmPressure stays for the Android service, which reports memory pressure
-// whatever the core; this core keeps nothing to release.
-func SetMitmPressure(level int32) {}
+// SetMitmPressure adjusts the MITM capture store's memory budget under Android
+// memory pressure callbacks.
+func SetMitmPressure(level int32) {
+	defer recoverExport("setMitmPressure")
+	managedMitm.SetPressure(level)
+}
 
 func UpdateDns(value string) {
 	defer recoverExport("updateDns")

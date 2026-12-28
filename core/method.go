@@ -245,6 +245,16 @@ var methodHandlers = map[CoreMethod]methodHandler{
 	tailnetLoginMethod:  fallibleWithoutArguments(func() (any, error) { return nil, handleTailnetLogin() }),
 	tailnetLogoutMethod: fallibleWithoutArguments(func() (any, error) { return nil, handleTailnetLogout() }),
 	tailnetPingMethod:   withFallible(handleTailnetPing),
+
+	mitmCertificateMethod:         fallibleWithoutArguments(handleMitmCertificate),
+	mitmGenerateCertificateMethod: fallibleWithoutArguments(handleMitmGenerateCertificate),
+	mitmValidateMethod:            withArguments(handleMitmValidate),
+	mitmIssueCertificateMethod:    withFallible(handleMitmIssueCertificate),
+	mitmRunScriptMethod:           withFallible(handleMitmRunScript),
+	mitmExchangesMethod:           withArguments(handleMitmExchanges),
+	mitmQueryMethod:               withArguments(handleMitmQuery),
+	mitmExchangeMethod:            withArguments(handleMitmExchange),
+	mitmBodyMethod:                withArguments(handleMitmBody),
 }
 
 func watchRouteHandler(call *MethodCall) (any, error) {

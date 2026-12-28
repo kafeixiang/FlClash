@@ -168,6 +168,7 @@ func applyConfig(params *SetupParams) error {
 	}
 	currentConfig = cfg
 	hub.ApplyConfig(cfg)
+	managedMitm.ApplyConfig(loadMitmConfigForSetup(params))
 	currentRuleTable.observe()
 	patchSelectGroup(params.SelectedMap)
 	updateListeners(cfg)
@@ -257,6 +258,7 @@ func applyOptions(options CoreOptions) {
 	setTestURL(options.TestURL)
 	provider.SetDefaultTestTimeout(timeoutFromMillis(options.DelayTestTimeout, 0))
 	skipCertVerify.Store(options.SkipCertVerify)
+	managedMitm.SetCapture(options.MITMCapture)
 }
 
 func patchTun(target *LC.Tun, params *tunSchema) {
