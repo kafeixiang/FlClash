@@ -16,8 +16,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/metacubex/mihomo/common/utils"
+	"github.com/metacubex/mihomo/component/proxydialer"
 	C "github.com/metacubex/mihomo/constant"
+	P "github.com/metacubex/mihomo/constant/provider"
 	"github.com/metacubex/mihomo/log"
+	"github.com/metacubex/mihomo/tunnel"
 	"golang.org/x/net/http2"
 )
 
@@ -32,6 +36,12 @@ type mitmTunnel struct {
 	manager *mitmManager
 }
 
+var (
+	_ C.Tunnel           = (*mitmTunnel)(nil)
+	_ P.Tunnel           = (*mitmTunnel)(nil)
+	_ proxydialer.Tunnel = (*mitmTunnel)(nil)
+)
+
 func newMitmTunnel(inner C.Tunnel, manager *mitmManager) *mitmTunnel {
 	return &mitmTunnel{
 		inner:   inner,
@@ -41,6 +51,34 @@ func newMitmTunnel(inner C.Tunnel, manager *mitmManager) *mitmTunnel {
 
 func (t *mitmTunnel) NatTable() C.NatTable {
 	return t.inner.NatTable()
+}
+
+func (t *mitmTunnel) Proxies() map[string]C.Proxy {
+	if pt, ok := t.inner.(proxydialer.Tunnel); ok {
+		return pt.Proxies()
+	}
+	return tunnel.Tunnel.Proxies()
+}
+
+func (t *mitmTunnel) Providers() map[string]P.ProxyProvider {
+	if pt, ok := t.inner.(P.Tunnel); ok {
+		return pt.Providers()
+	}
+	return tunnel.Tunnel.Providers()
+}
+
+func (t *mitmTunnel) RuleProviders() map[string]P.RuleProvider {
+	if pt, ok := t.inner.(P.Tunnel); ok {
+		return pt.RuleProviders()
+	}
+	return tunnel.Tunnel.RuleProviders()
+}
+
+func (t *mitmTunnel) RuleUpdateCallback() *utils.Callback[P.RuleProvider] {
+	if pt, ok := t.inner.(P.Tunnel); ok {
+		return pt.RuleUpdateCallback()
+	}
+	return tunnel.Tunnel.RuleUpdateCallback()
 }
 
 func (t *mitmTunnel) HandleUDPPacket(packet C.UDPPacket, metadata *C.Metadata) {
