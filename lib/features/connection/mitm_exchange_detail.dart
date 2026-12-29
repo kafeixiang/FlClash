@@ -238,7 +238,7 @@ class _MitmExchangeDetail extends StatelessWidget {
                 ),
             ],
           ),
-        if (exchange.connectionId case final id when showsConnection)
+        if (exchange.connectionId case final id? when showsConnection)
           Consumer(
             builder: (context, ref, _) {
               final kept = ref.watch(

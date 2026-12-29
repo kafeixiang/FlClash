@@ -420,13 +420,34 @@ abstract class CoreHandlerInterface {
     );
   }
 
-  Future<Map<MitmList, Map<int, String>>> validateMitm(MitmRules rules) {
+  Future<Map<MitmList, Map<int, String>>> validateMitm(MitmRules rules) async {
+    final check = await checkMitmRules(rules);
+    return check.issues;
+  }
+
+  Future<MitmCheck> checkMitmRules(MitmRules rules) {
     return _query(CoreMethod.mitmValidate, (data) {
-      final lists = _json(data);
-      return {
-        for (final list in MitmList.values)
-          if (lists[list.key] case final Object issues) list: _issues(issues),
-      };
+      final root = _json(data);
+      final issuesMap = root['issues'] is Map ? _json(root['issues']) : root;
+      final viewsMap = root['views'] is Map ? _json(root['views']) : const <String, dynamic>{};
+      return (
+        issues: {
+          for (final list in MitmList.values)
+            if (issuesMap[list.key] case final Object issues)
+              list: _issues(issues),
+        },
+        views: {
+          for (final list in MitmList.values)
+            if (viewsMap[list.key] case final List entries)
+              list: {
+                for (final entry in entries)
+                  if (entry is Map && entry['index'] is int && entry['view'] is Map)
+                    entry['index'] as int: MitmLineView.fromJson(
+                      Map<String, Object?>.from(entry['view'] as Map),
+                    ),
+              },
+        },
+      );
     }, arguments: rules.toJson());
   }
 

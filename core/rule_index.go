@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"sync"
 	"time"
 
@@ -98,6 +99,49 @@ type requestInfo struct {
 	*statistic.TrackerInfo
 	RuleIndex  *int     `json:"ruleIndex,omitempty"`
 	DnsQueries []uint64 `json:"dnsQueries,omitempty"`
+}
+
+func (r requestInfo) MarshalJSON() ([]byte, error) {
+	type alias requestInfo
+	if r.TrackerInfo == nil {
+		return json.Marshal(alias(r))
+	}
+	ann, ok := getMitmConnAnnotation(r.UUID.String())
+	if !ok || (!ann.mitm && !ann.mitmRefused && ann.timing == nil) {
+		return json.Marshal(alias(r))
+	}
+	metaRaw, err := marshalMetadataWithMitm(r.Metadata, ann.mitm, ann.mitmRefused)
+	if err != nil {
+		return nil, err
+	}
+	type mitmRequestInfo struct {
+		ID            string          `json:"id"`
+		Metadata      json.RawMessage `json:"metadata"`
+		Upload        int64           `json:"upload"`
+		Download      int64           `json:"download"`
+		Start         time.Time       `json:"start"`
+		Chains        C.Chain         `json:"chains"`
+		ProviderChain C.Chain         `json:"providerChains"`
+		Rule          string          `json:"rule"`
+		RulePayload   string          `json:"rulePayload"`
+		RuleIndex     *int            `json:"ruleIndex,omitempty"`
+		DnsQueries    []uint64        `json:"dnsQueries,omitempty"`
+		Timing        *mitmConnTiming `json:"timing,omitempty"`
+	}
+	return json.Marshal(mitmRequestInfo{
+		ID:            r.UUID.String(),
+		Metadata:      metaRaw,
+		Upload:        r.UploadTotal.Load(),
+		Download:      r.DownloadTotal.Load(),
+		Start:         r.Start,
+		Chains:        r.Chain,
+		ProviderChain: r.ProviderChain,
+		Rule:          r.Rule,
+		RulePayload:   r.RulePayload,
+		RuleIndex:     r.RuleIndex,
+		DnsQueries:    r.DnsQueries,
+		Timing:        ann.timing,
+	})
 }
 
 type connectionSnapshot struct {

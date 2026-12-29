@@ -348,7 +348,9 @@ abstract class MitmExchange with _$MitmExchange {
 }
 
 extension MitmExchangeIdExt on MitmExchange {
-  int get connectionId => connectionIdFromJson(id);
+  int? get connectionId => connection.isEmpty
+      ? null
+      : (int.tryParse(connection) ?? connectionIdFromJson(connection));
 }
 
 /// One side of a request as kept, decoded unless [encoding] names the coding

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -33,6 +34,7 @@ type RequestFailure struct {
 type FailedRequest struct {
 	Id          string         `json:"id"`
 	Metadata    *C.Metadata    `json:"metadata"`
+	MitmRefused bool           `json:"-"`
 	Start       time.Time      `json:"start"`
 	Chains      []string       `json:"chains"`
 	Rule        string         `json:"rule"`
@@ -41,6 +43,41 @@ type FailedRequest struct {
 	DnsQueries  []uint64       `json:"dnsQueries,omitempty"`
 	ClosedAt    time.Time      `json:"closedAt"`
 	Failure     RequestFailure `json:"failure"`
+}
+
+func (f FailedRequest) MarshalJSON() ([]byte, error) {
+	type alias FailedRequest
+	if !f.MitmRefused {
+		return json.Marshal(alias(f))
+	}
+	metaRaw, err := marshalMetadataWithMitm(f.Metadata, false, true)
+	if err != nil {
+		return nil, err
+	}
+	type mitmFailedRequest struct {
+		Id          string          `json:"id"`
+		Metadata    json.RawMessage `json:"metadata"`
+		Start       time.Time       `json:"start"`
+		Chains      []string        `json:"chains"`
+		Rule        string          `json:"rule"`
+		RulePayload string          `json:"rulePayload"`
+		RuleIndex   *int            `json:"ruleIndex,omitempty"`
+		DnsQueries  []uint64        `json:"dnsQueries,omitempty"`
+		ClosedAt    time.Time       `json:"closedAt"`
+		Failure     RequestFailure  `json:"failure"`
+	}
+	return json.Marshal(mitmFailedRequest{
+		Id:          f.Id,
+		Metadata:    metaRaw,
+		Start:       f.Start,
+		Chains:      f.Chains,
+		Rule:        f.Rule,
+		RulePayload: f.RulePayload,
+		RuleIndex:   f.RuleIndex,
+		DnsQueries:  f.DnsQueries,
+		ClosedAt:    f.ClosedAt,
+		Failure:     f.Failure,
+	})
 }
 
 func newFailedRequest(metadata *C.Metadata, rule C.Rule, proxy C.Proxy, err error, at time.Time) *FailedRequest {

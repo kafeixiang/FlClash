@@ -14,12 +14,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/log"
-	"github.com/metacubex/mihomo/tunnel"
 	"golang.org/x/net/http2"
 )
 
@@ -32,7 +30,6 @@ const (
 type mitmTunnel struct {
 	inner   C.Tunnel
 	manager *mitmManager
-	connSeq atomic.Uint64
 }
 
 func newMitmTunnel(inner C.Tunnel, manager *mitmManager) *mitmTunnel {
@@ -72,6 +69,8 @@ func (t *mitmTunnel) HandleTCPConn(conn net.Conn, metadata *C.Metadata) {
 		return
 	}
 
+	accepted := time.Now()
+
 	// Peek initial bytes to identify TLS ClientHello SNI or plain HTTP Host.
 	_ = conn.SetReadDeadline(time.Now().Add(mitmPeekReadDeadline))
 	buf := make([]byte, mitmPeekLimit)
@@ -101,7 +100,7 @@ func (t *mitmTunnel) HandleTCPConn(conn net.Conn, metadata *C.Metadata) {
 			host = metadata.SniffHost
 		}
 		if host != "" && rules.matchHostname(host, dstPort) && t.manager.canDecryptTLS(rules) {
-			t.serveTLS(pconn, metadata, rules, host, dstPort)
+			t.serveTLS(pconn, metadata, rules, host, dstPort, accepted)
 			return
 		}
 		t.inner.HandleTCPConn(pconn, metadata)
@@ -116,7 +115,7 @@ func (t *mitmTunnel) HandleTCPConn(conn net.Conn, metadata *C.Metadata) {
 		}
 		cleanHost := stripHostPort(host)
 		if cleanHost != "" && rules.matchHostname(cleanHost, dstPort) {
-			t.serveHTTP(pconn, metadata, rules, "http", cleanHost, dstPort, false)
+			t.serveHTTP(pconn, metadata, rules, "http", cleanHost, dstPort, false, accepted, time.Time{})
 			return
 		}
 	}
@@ -124,7 +123,14 @@ func (t *mitmTunnel) HandleTCPConn(conn net.Conn, metadata *C.Metadata) {
 	t.inner.HandleTCPConn(pconn, metadata)
 }
 
-func (t *mitmTunnel) serveTLS(clientConn net.Conn, metadata *C.Metadata, rules *compiledMitmRules, sni string, dstPort int) {
+func (t *mitmTunnel) serveTLS(
+	clientConn net.Conn,
+	metadata *C.Metadata,
+	rules *compiledMitmRules,
+	sni string,
+	dstPort int,
+	accepted time.Time,
+) {
 	defer clientConn.Close()
 
 	nextProtos := []string{"http/1.1"}
@@ -146,12 +152,20 @@ func (t *mitmTunnel) serveTLS(clientConn net.Conn, metadata *C.Metadata, rules *
 	tlsConn := tls.Server(clientConn, tlsCfg)
 	if err := tlsConn.Handshake(); err != nil {
 		log.Debugln("[MITM] TLS handshake with client (%s) failed: %v", sni, err)
+		if isClientCertRefusalError(err) {
+			metaCopy := *metadata
+			if metaCopy.Host == "" {
+				metaCopy.Host = sni
+			}
+			emitMitmRefusedConnection(&metaCopy, accepted, err)
+		}
 		return
 	}
 	defer tlsConn.Close()
 
+	decryptedAt := time.Now()
 	isH2 := tlsConn.ConnectionState().NegotiatedProtocol == "h2"
-	t.serveHTTP(tlsConn, metadata, rules, "https", sni, dstPort, isH2)
+	t.serveHTTP(tlsConn, metadata, rules, "https", sni, dstPort, isH2, accepted, decryptedAt)
 }
 
 func (t *mitmTunnel) serveHTTP(
@@ -162,23 +176,34 @@ func (t *mitmTunnel) serveHTTP(
 	targetHost string,
 	dstPort int,
 	isH2 bool,
+	accepted time.Time,
+	decryptedAt time.Time,
 ) {
-	connID := fmt.Sprintf("mitm-%d", t.connSeq.Add(1))
-	defer t.manager.store.MarkConnectionClosed(connID)
+	metaCopy := *metadata
+	if metaCopy.Host == "" {
+		metaCopy.Host = targetHost
+	}
+	tracker := newMitmTracker(&metaCopy, accepted, decryptedAt, clientConn.Close)
+	connID := tracker.ID()
+	defer func() {
+		t.manager.store.MarkConnectionClosed(connID)
+		_ = tracker.Close()
+	}()
 
+	trackedConn := &countingConn{Conn: clientConn, tracker: tracker}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.handleMitmHTTPRequest(w, r, metadata, connID, scheme, targetHost, dstPort)
+		t.handleMitmHTTPRequest(w, r, &metaCopy, tracker, connID, scheme, targetHost, dstPort)
 	})
 
 	if isH2 {
 		h2s := &http2.Server{}
-		h2s.ServeConn(clientConn, &http2.ServeConnOpts{
+		h2s.ServeConn(trackedConn, &http2.ServeConnOpts{
 			Handler: handler,
 		})
 		return
 	}
 
-	wconn := &waitCloseConn{Conn: clientConn, done: make(chan struct{})}
+	wconn := &waitCloseConn{Conn: trackedConn, done: make(chan struct{})}
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 30 * time.Second,
@@ -192,6 +217,7 @@ func (t *mitmTunnel) handleMitmHTTPRequest(
 	w http.ResponseWriter,
 	r *http.Request,
 	metadata *C.Metadata,
+	tracker *mitmTracker,
 	connID string,
 	scheme string,
 	defaultHost string,
@@ -222,18 +248,7 @@ func (t *mitmTunnel) handleMitmHTTPRequest(
 
 	originalURL := reqURL.String()
 	appInfo := metadataToMitmApp(metadata)
-
-	// Read request body (up to limit) so capture / rewrite / scripts can inspect it.
-	var reqBodyRaw []byte
-	if r.Body != nil {
-		raw, err := io.ReadAll(io.LimitReader(r.Body, mitmMaxInspectBody))
-		if err == nil {
-			reqBodyRaw = raw
-		}
-		_ = r.Body.Close()
-	}
 	reqEncoding := r.Header.Get("Content-Encoding")
-	reqBodyDecoded, leftoverReqEnc := decodeHTTPBody(reqBodyRaw, reqEncoding)
 
 	capturing := t.manager.store.IsCapturing()
 	exchangeID := int64(0)
@@ -245,7 +260,7 @@ func (t *mitmTunnel) handleMitmHTTPRequest(
 			originalURL,
 			r.Proto,
 			r.Header,
-			reqBodyRaw,
+			nil,
 			reqEncoding,
 			appInfo,
 			nil,
@@ -259,7 +274,7 @@ func (t *mitmTunnel) handleMitmHTTPRequest(
 	actions = append(actions, urlActions...)
 	if answer != "" {
 		if drop {
-			t.manager.store.FinishExchange(exchangeID, r.URL.String(), r.Header, reqBodyRaw, reqEncoding, 0, "", nil, nil, "", 0, answer, actions, nil, "rejected (drop)")
+			t.manager.store.FinishExchange(exchangeID, r.URL.String(), r.Header, nil, 0, false, reqEncoding, 0, "", nil, nil, 0, false, "", 0, answer, actions, nil, "rejected (drop)")
 			if hj, ok := w.(http.Hijacker); ok {
 				if rawConn, _, herr := hj.Hijack(); herr == nil {
 					_ = rawConn.Close()
@@ -270,7 +285,7 @@ func (t *mitmTunnel) handleMitmHTTPRequest(
 			return
 		}
 		writeStaticHTTPResponse(w, st, hdr, body)
-		t.manager.store.FinishExchange(exchangeID, r.URL.String(), r.Header, reqBodyRaw, reqEncoding, st, http.StatusText(st), hdr, body, "", 0, answer, actions, nil, "")
+		t.manager.store.FinishExchange(exchangeID, r.URL.String(), r.Header, nil, 0, false, reqEncoding, st, http.StatusText(st), hdr, body, len(body), false, "", 0, answer, actions, nil, "")
 		return
 	}
 
@@ -297,125 +312,219 @@ func (t *mitmTunnel) handleMitmHTTPRequest(
 		}
 		actions = append(actions, MitmAction{Kind: "map-local", Phase: "request", Detail: ml.dataType})
 		writeStaticHTTPResponse(w, ml.statusCode, respHdr, data)
-		t.manager.store.FinishExchange(exchangeID, fullURL, r.Header, reqBodyRaw, reqEncoding, ml.statusCode, http.StatusText(ml.statusCode), respHdr, data, "", 0, "map-local", actions, nil, "")
+		t.manager.store.FinishExchange(exchangeID, fullURL, r.Header, nil, 0, false, reqEncoding, ml.statusCode, http.StatusText(ml.statusCode), respHdr, data, len(data), false, "", 0, "map-local", actions, nil, "")
 		return
 	}
 
-	// 3. Request Body Mock
-	reqBodyModified := false
-	for _, mock := range rules.requestBodyMocks {
-		if !regexMatches(mock.pattern, fullURL) || !regexMatches(mock.requestHead, reqHead) {
-			continue
-		}
-		data, err := mock.loadData()
-		if err != nil {
-			continue
-		}
-		reqBodyDecoded = data
-		leftoverReqEnc = ""
-		reqBodyModified = true
-		for k, vals := range mock.headers {
-			r.Header.Del(k)
-			for _, v := range vals {
-				r.Header.Add(k, v)
-			}
-		}
-		actions = append(actions, MitmAction{Kind: "request-body-mock", Phase: "request", Detail: mock.dataType})
-		break
-	}
-
-	// 4. Request Header Rewrite
+	// 3. Request Header Rewrite
 	hdrActions := applyHeaderRewrites(rules.headerRewrites, "http-request", fullURL, reqHead, "", r.Header)
 	actions = append(actions, hdrActions...)
 
-	// 5. Request Body Rewrite
-	if len(reqBodyDecoded) > 0 && len(rules.bodyRewrites) > 0 {
-		nextBody, bodyActions := applyBodyRewrites(rules.bodyRewrites, "http-request", fullURL, reqHead, "", reqBodyDecoded)
-		if len(bodyActions) > 0 {
-			reqBodyDecoded = nextBody
-			leftoverReqEnc = ""
-			reqBodyModified = true
-			actions = append(actions, bodyActions...)
-		}
-	}
+	// 4. Request body handling: buffer only if mock / body-rewrite / script needs it;
+	// otherwise stream directly upstream with a bounded capture tee (zero truncation).
+	needsReqBuffer := hasMatchingRequestBodyWork(rules, fullURL, reqHead)
+	var outBodyReader io.Reader
+	var outContentLength int64 = r.ContentLength
+	var reqCapture *captureTeeReader
+	var reqBodyForScripts []byte
+	var reqBodyFinal []byte
+	var reqTotalSize int
+	var reqTruncated bool
+	sendReqEncoding := reqEncoding
 
-	// 6. Request JS Scripts
-	for _, sc := range rules.scripts {
-		if sc.kind != "http-request" || !regexMatches(sc.pattern, fullURL) {
-			continue
-		}
-		scRes := executeMitmScript(
-			r.Context(),
-			sc,
-			&mitmScriptRequestInput{
-				URL:     fullURL,
-				Method:  r.Method,
-				Headers: r.Header,
-				Body:    reqBodyDecoded,
-			},
-			nil,
-			t.manager.kv,
-			t.dialUpstream,
-		)
-		if scRes.Err != nil {
-			log.Warnln("[MITM] request script %q error: %v", sc.name, scRes.Err)
-			continue
-		}
-		if scRes.DirectResponse {
-			actions = append(actions, MitmAction{Kind: "script", Phase: "request", Detail: sc.name})
-			writeStaticHTTPResponse(w, scRes.ResponseStatus, scRes.ResponseHeaders, scRes.ResponseBody)
-			t.manager.store.FinishExchange(exchangeID, fullURL, r.Header, reqBodyDecoded, leftoverReqEnc, scRes.ResponseStatus, http.StatusText(scRes.ResponseStatus), scRes.ResponseHeaders, scRes.ResponseBody, "", 0, "script", actions, nil, "")
-			return
-		}
-		if scRes.Changed {
-			actions = append(actions, MitmAction{Kind: "script", Phase: "request", Detail: sc.name})
-			if scRes.URL != "" {
-				if parsed, perr := url.Parse(scRes.URL); perr == nil {
-					r.URL = parsed
-					r.Host = parsed.Host
-					fullURL = r.URL.String()
+	if needsReqBuffer {
+		prefix, overflow, _ := readLimitedWithOverflow(r.Body, mitmMaxInspectBody)
+		if !overflow {
+			_ = r.Body.Close()
+			reqBodyDecoded, leftoverReqEnc := decodeHTTPBody(prefix, reqEncoding)
+			reqBodyModified := false
+
+			// Request Body Mock
+			for _, mock := range rules.requestBodyMocks {
+				if !regexMatches(mock.pattern, fullURL) || !regexMatches(mock.requestHead, reqHead) {
+					continue
 				}
-			}
-			if scRes.Headers != nil {
-				r.Header = scRes.Headers
-			}
-			if scRes.BodySet {
-				reqBodyDecoded = scRes.Body
+				data, err := mock.loadData()
+				if err != nil {
+					continue
+				}
+				reqBodyDecoded = data
 				leftoverReqEnc = ""
 				reqBodyModified = true
+				for k, vals := range mock.headers {
+					r.Header.Del(k)
+					for _, v := range vals {
+						r.Header.Add(k, v)
+					}
+				}
+				actions = append(actions, MitmAction{Kind: "request-body-mock", Phase: "request", Detail: mock.dataType})
+				break
+			}
+
+			// Request Body Rewrite
+			if len(reqBodyDecoded) > 0 && len(rules.bodyRewrites) > 0 {
+				nextBody, bodyActions := applyBodyRewrites(rules.bodyRewrites, "http-request", fullURL, reqHead, "", reqBodyDecoded)
+				if len(bodyActions) > 0 {
+					reqBodyDecoded = nextBody
+					leftoverReqEnc = ""
+					reqBodyModified = true
+					actions = append(actions, bodyActions...)
+				}
+			}
+
+			// Request JS Scripts
+			for _, sc := range rules.scripts {
+				if sc.kind != "http-request" || !regexMatches(sc.pattern, fullURL) {
+					continue
+				}
+				scRes := executeMitmScript(
+					r.Context(),
+					sc,
+					&mitmScriptRequestInput{
+						URL:     fullURL,
+						Method:  r.Method,
+						Headers: r.Header,
+						Body:    reqBodyDecoded,
+					},
+					nil,
+					t.manager.kv,
+					t.dialUpstream,
+				)
+				if scRes.Err != nil {
+					log.Warnln("[MITM] request script %q error: %v", sc.name, scRes.Err)
+					continue
+				}
+				if scRes.DirectResponse {
+					actions = append(actions, MitmAction{Kind: "script", Phase: "request", Detail: sc.name})
+					writeStaticHTTPResponse(w, scRes.ResponseStatus, scRes.ResponseHeaders, scRes.ResponseBody)
+					t.manager.store.FinishExchange(exchangeID, fullURL, r.Header, reqBodyDecoded, len(reqBodyDecoded), false, leftoverReqEnc, scRes.ResponseStatus, http.StatusText(scRes.ResponseStatus), scRes.ResponseHeaders, scRes.ResponseBody, len(scRes.ResponseBody), false, "", 0, "script", actions, nil, "")
+					return
+				}
+				if scRes.Changed {
+					actions = append(actions, MitmAction{Kind: "script", Phase: "request", Detail: sc.name})
+					if scRes.URL != "" {
+						if parsed, perr := url.Parse(scRes.URL); perr == nil {
+							r.URL = parsed
+							r.Host = parsed.Host
+							fullURL = r.URL.String()
+						}
+					}
+					if scRes.Headers != nil {
+						r.Header = scRes.Headers
+					}
+					if scRes.BodySet {
+						reqBodyDecoded = scRes.Body
+						leftoverReqEnc = ""
+						reqBodyModified = true
+					}
+				}
+			}
+
+			reqBodyForScripts = reqBodyDecoded
+			if reqBodyModified {
+				reqBodyFinal = reqBodyDecoded
+				sendReqEncoding = leftoverReqEnc
+				r.Header.Del("Content-Encoding")
+				r.Header.Del("Content-Length")
+			} else {
+				reqBodyFinal = prefix
+			}
+			reqTotalSize = len(reqBodyFinal)
+			outBodyReader = bytes.NewReader(reqBodyFinal)
+			outContentLength = int64(len(reqBodyFinal))
+		} else {
+			// Body exceeded inspect cap: stream prefix + remaining body without truncating upload.
+			combined := io.MultiReader(bytes.NewReader(prefix), r.Body)
+			if capturing {
+				reqCapture = newCaptureTeeReader(combined, defaultMitmMaxBodyBytes)
+				outBodyReader = reqCapture
+			} else {
+				outBodyReader = combined
+			}
+		}
+	} else {
+		// Streaming request path: run scripts that don't require body first.
+		for _, sc := range rules.scripts {
+			if sc.kind != "http-request" || sc.requiresBody || !regexMatches(sc.pattern, fullURL) {
+				continue
+			}
+			scRes := executeMitmScript(
+				r.Context(),
+				sc,
+				&mitmScriptRequestInput{URL: fullURL, Method: r.Method, Headers: r.Header},
+				nil,
+				t.manager.kv,
+				t.dialUpstream,
+			)
+			if scRes.Err != nil {
+				log.Warnln("[MITM] request script %q error: %v", sc.name, scRes.Err)
+				continue
+			}
+			if scRes.DirectResponse {
+				actions = append(actions, MitmAction{Kind: "script", Phase: "request", Detail: sc.name})
+				writeStaticHTTPResponse(w, scRes.ResponseStatus, scRes.ResponseHeaders, scRes.ResponseBody)
+				t.manager.store.FinishExchange(exchangeID, fullURL, r.Header, nil, 0, false, reqEncoding, scRes.ResponseStatus, http.StatusText(scRes.ResponseStatus), scRes.ResponseHeaders, scRes.ResponseBody, len(scRes.ResponseBody), false, "", 0, "script", actions, nil, "")
+				return
+			}
+			if scRes.Changed {
+				actions = append(actions, MitmAction{Kind: "script", Phase: "request", Detail: sc.name})
+				if scRes.URL != "" {
+					if parsed, perr := url.Parse(scRes.URL); perr == nil {
+						r.URL = parsed
+						r.Host = parsed.Host
+						fullURL = r.URL.String()
+					}
+				}
+				if scRes.Headers != nil {
+					r.Header = scRes.Headers
+				}
+			}
+		}
+		if r.Body != nil {
+			if capturing {
+				reqCapture = newCaptureTeeReader(r.Body, defaultMitmMaxBodyBytes)
+				outBodyReader = reqCapture
+			} else {
+				outBodyReader = r.Body
 			}
 		}
 	}
 
-	sendReqBody := reqBodyRaw
-	sendReqEncoding := reqEncoding
-	if reqBodyModified {
-		sendReqBody = reqBodyDecoded
-		sendReqEncoding = leftoverReqEnc
-		r.Header.Del("Content-Encoding")
-		r.Header.Del("Content-Length")
+	// 5. Resolve Mihomo proxy & rule directly (no duplicate connection in DefaultManager).
+	upHost := stripHostPort(r.URL.Host)
+	upPort := portOfURL(r.URL)
+	skipVerify := rules.shouldSkipServerCertVerify(upHost, upPort)
+	proxy, upMeta, route, isDirect := resolveMitmProxyAndRule(upHost, upPort, metadata)
+	if tracker != nil && route != nil {
+		tracker.UpdateRoute(route, isDirect)
 	}
 
-	// 7. Forward upstream through Mihomo tunnel
-	outReq, err := http.NewRequestWithContext(r.Context(), r.Method, fullURL, bytes.NewReader(sendReqBody))
+	dialFn := func(dctx context.Context, network, addr string) (net.Conn, error) {
+		if proxy != nil && upMeta != nil {
+			return dialUpstreamViaProxy(dctx, proxy, upMeta)
+		}
+		return t.dialUpstreamWithMeta(dctx, addr, metadata)
+	}
+
+	// 6. WebSocket upgrade pass-through on decrypted HTTPS/HTTP.
+	if isWebSocketUpgrade(r.Header) {
+		t.handleWebSocketUpgrade(w, r, fullURL, upHost, upPort, skipVerify, dialFn, exchangeID, actions, route)
+		return
+	}
+
+	outReq, err := http.NewRequestWithContext(r.Context(), r.Method, fullURL, outBodyReader)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
-		t.manager.store.FinishExchange(exchangeID, fullURL, r.Header, sendReqBody, sendReqEncoding, 0, "", nil, nil, "", 0, "", actions, nil, err.Error())
+		t.manager.store.FinishExchange(exchangeID, fullURL, r.Header, reqBodyFinal, reqTotalSize, reqTruncated, sendReqEncoding, 0, "", nil, nil, 0, false, "", 0, "", actions, route, err.Error())
 		return
 	}
 	outReq.Header = r.Header.Clone()
 	outReq.Host = r.Host
 	stripHopByHopHeaders(outReq.Header)
-	outReq.ContentLength = int64(len(sendReqBody))
-
-	upHost := stripHostPort(outReq.URL.Host)
-	upPort := portOfURL(outReq.URL)
-	skipVerify := rules.shouldSkipServerCertVerify(upHost, upPort)
+	outReq.ContentLength = outContentLength
 
 	transport := &http.Transport{
-		DialContext: func(dctx context.Context, network, addr string) (net.Conn, error) {
-			return t.dialUpstreamWithMeta(dctx, addr, metadata)
-		},
+		DialContext: dialFn,
 		TLSClientConfig: &tls.Config{
 			ServerName:         upHost,
 			InsecureSkipVerify: skipVerify,
@@ -429,9 +538,12 @@ func (t *mitmTunnel) handleMitmHTTPRequest(
 	reqStart := time.Now()
 	resp, err := transport.RoundTrip(outReq)
 	ttfb := time.Since(reqStart)
+	if reqCapture != nil {
+		reqBodyFinal, reqTotalSize, reqTruncated = reqCapture.Snapshot()
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
-		t.manager.store.FinishExchange(exchangeID, fullURL, outReq.Header, sendReqBody, sendReqEncoding, 0, "", nil, nil, "", ttfb, "", actions, nil, err.Error())
+		t.manager.store.FinishExchange(exchangeID, fullURL, outReq.Header, reqBodyFinal, reqTotalSize, reqTruncated, sendReqEncoding, 0, "", nil, nil, 0, false, "", ttfb, "", actions, route, err.Error())
 		return
 	}
 	defer resp.Body.Close()
@@ -441,30 +553,71 @@ func (t *mitmTunnel) handleMitmHTTPRequest(
 	respHeader := resp.Header.Clone()
 	respEncoding := respHeader.Get("Content-Encoding")
 
-	// 8. Response Header Rewrite
+	// 7. Response Header Rewrite
 	respHead := formatResponseHead(resp)
 	respHdrActions := applyHeaderRewrites(rules.headerRewrites, "http-response", fullURL, reqHead, respHead, respHeader)
 	actions = append(actions, respHdrActions...)
 
-	needsRespBody := capturing || hasMatchingResponseBodyWork(rules, fullURL, reqHead, respHead)
-	if !needsRespBody {
-		// Stream response directly without buffering.
+	needsRespRewrite := hasMatchingResponseBodyWork(rules, fullURL, reqHead, respHead)
+	if !needsRespRewrite {
+		// Streaming response path: NEVER truncate client downloads/SSE.
 		stripHopByHopHeaders(respHeader)
 		copyHeader(w.Header(), respHeader)
 		w.WriteHeader(respStatus)
-		_, _ = io.Copy(w, resp.Body)
+
+		if !capturing {
+			streamCopy(w, resp.Body, isStreamingContentType(respHeader.Get("Content-Type")))
+			return
+		}
+		capBuf := newCaptureTeeBuffer(defaultMitmMaxBodyBytes)
+		streamCopyWithTee(w, resp.Body, capBuf, isStreamingContentType(respHeader.Get("Content-Type")))
+		capBytes, totalBytes, truncated := capBuf.Snapshot()
+		t.manager.store.FinishExchange(
+			exchangeID,
+			fullURL,
+			outReq.Header,
+			reqBodyFinal,
+			reqTotalSize,
+			reqTruncated,
+			sendReqEncoding,
+			respStatus,
+			respReason,
+			respHeader,
+			capBytes,
+			totalBytes,
+			truncated,
+			respEncoding,
+			ttfb,
+			"",
+			actions,
+			route,
+			"",
+		)
 		return
 	}
 
-	respBodyRaw, readRespErr := io.ReadAll(io.LimitReader(resp.Body, mitmMaxInspectBody))
-	if readRespErr != nil {
-		t.manager.store.FinishExchange(exchangeID, fullURL, outReq.Header, sendReqBody, sendReqEncoding, respStatus, respReason, respHeader, respBodyRaw, respEncoding, ttfb, "", actions, nil, readRespErr.Error())
+	// 8. Response Body Rewrite / Script path (buffered up to mitmMaxInspectBody;
+	// if larger, gracefully stream untouched to client with zero truncation).
+	respPrefix, respOverflow, readRespErr := readLimitedWithOverflow(resp.Body, mitmMaxInspectBody)
+	if readRespErr != nil && len(respPrefix) == 0 {
+		t.manager.store.FinishExchange(exchangeID, fullURL, outReq.Header, reqBodyFinal, reqTotalSize, reqTruncated, sendReqEncoding, respStatus, respReason, respHeader, nil, 0, false, respEncoding, ttfb, "", actions, route, readRespErr.Error())
 		return
 	}
-	respBodyDecoded, leftoverRespEnc := decodeHTTPBody(respBodyRaw, respEncoding)
+	if respOverflow {
+		stripHopByHopHeaders(respHeader)
+		copyHeader(w.Header(), respHeader)
+		w.WriteHeader(respStatus)
+		capBuf := newCaptureTeeBuffer(defaultMitmMaxBodyBytes)
+		combined := io.MultiReader(bytes.NewReader(respPrefix), resp.Body)
+		streamCopyWithTee(w, combined, capBuf, isStreamingContentType(respHeader.Get("Content-Type")))
+		capBytes, totalBytes, truncated := capBuf.Snapshot()
+		t.manager.store.FinishExchange(exchangeID, fullURL, outReq.Header, reqBodyFinal, reqTotalSize, reqTruncated, sendReqEncoding, respStatus, respReason, respHeader, capBytes, totalBytes, truncated, respEncoding, ttfb, "", actions, route, "")
+		return
+	}
+
+	respBodyDecoded, leftoverRespEnc := decodeHTTPBody(respPrefix, respEncoding)
 	respBodyModified := false
 
-	// 9. Response Body Rewrite
 	if len(respBodyDecoded) > 0 && len(rules.bodyRewrites) > 0 {
 		nextBody, bodyActions := applyBodyRewrites(rules.bodyRewrites, "http-response", fullURL, reqHead, respHead, respBodyDecoded)
 		if len(bodyActions) > 0 {
@@ -475,7 +628,6 @@ func (t *mitmTunnel) handleMitmHTTPRequest(
 		}
 	}
 
-	// 10. Response JS Scripts
 	for _, sc := range rules.scripts {
 		if sc.kind != "http-response" || !regexMatches(sc.pattern, fullURL) {
 			continue
@@ -487,7 +639,7 @@ func (t *mitmTunnel) handleMitmHTTPRequest(
 				URL:     fullURL,
 				Method:  r.Method,
 				Headers: outReq.Header,
-				Body:    reqBodyDecoded,
+				Body:    reqBodyForScripts,
 			},
 			&mitmScriptResponseInput{
 				Status:  respStatus,
@@ -518,7 +670,7 @@ func (t *mitmTunnel) handleMitmHTTPRequest(
 		}
 	}
 
-	outRespBody := respBodyRaw
+	outRespBody := respPrefix
 	outRespEnc := respEncoding
 	if respBodyModified {
 		outRespBody = respBodyDecoded
@@ -537,19 +689,135 @@ func (t *mitmTunnel) handleMitmHTTPRequest(
 		exchangeID,
 		fullURL,
 		outReq.Header,
-		sendReqBody,
+		reqBodyFinal,
+		reqTotalSize,
+		reqTruncated,
 		sendReqEncoding,
 		respStatus,
 		respReason,
 		respHeader,
 		outRespBody,
+		len(outRespBody),
+		false,
 		outRespEnc,
 		ttfb,
 		"",
 		actions,
-		resolveMitmRoute(outReq.URL),
+		route,
 		"",
 	)
+}
+
+func (t *mitmTunnel) handleWebSocketUpgrade(
+	w http.ResponseWriter,
+	r *http.Request,
+	fullURL string,
+	upHost string,
+	upPort int,
+	skipVerify bool,
+	dialFn func(ctx context.Context, network, addr string) (net.Conn, error),
+	exchangeID int64,
+	actions []MitmAction,
+	route *MitmRoute,
+) {
+	reqStart := time.Now()
+	upConn, err := dialFn(r.Context(), "tcp", net.JoinHostPort(upHost, strconv.Itoa(upPort)))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		t.manager.store.FinishExchange(exchangeID, fullURL, r.Header, nil, 0, false, "", 0, "", nil, nil, 0, false, "", time.Since(reqStart), "", actions, route, err.Error())
+		return
+	}
+	if strings.EqualFold(r.URL.Scheme, "https") {
+		tlsUp := tls.Client(upConn, &tls.Config{
+			ServerName:         upHost,
+			InsecureSkipVerify: skipVerify,
+			NextProtos:         []string{"http/1.1"},
+		})
+		if herr := tlsUp.HandshakeContext(r.Context()); herr != nil {
+			_ = upConn.Close()
+			http.Error(w, herr.Error(), http.StatusBadGateway)
+			t.manager.store.FinishExchange(exchangeID, fullURL, r.Header, nil, 0, false, "", 0, "", nil, nil, 0, false, "", time.Since(reqStart), "", actions, route, herr.Error())
+			return
+		}
+		upConn = tlsUp
+	}
+	defer upConn.Close()
+
+	if err := r.Write(upConn); err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		t.manager.store.FinishExchange(exchangeID, fullURL, r.Header, nil, 0, false, "", 0, "", nil, nil, 0, false, "", time.Since(reqStart), "", actions, route, err.Error())
+		return
+	}
+
+	upReader := bufio.NewReader(upConn)
+	resp, err := http.ReadResponse(upReader, r)
+	ttfb := time.Since(reqStart)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		t.manager.store.FinishExchange(exchangeID, fullURL, r.Header, nil, 0, false, "", 0, "", nil, nil, 0, false, "", ttfb, "", actions, route, err.Error())
+		return
+	}
+	t.manager.store.FinishExchange(exchangeID, fullURL, r.Header, nil, 0, false, "", resp.StatusCode, strings.TrimSpace(strings.TrimPrefix(resp.Status, strconv.Itoa(resp.StatusCode))), resp.Header, nil, 0, false, "", ttfb, "", actions, route, "")
+
+	hj, ok := w.(http.Hijacker)
+	if !ok {
+		copyHeader(w.Header(), resp.Header)
+		w.WriteHeader(resp.StatusCode)
+		_, _ = io.Copy(w, resp.Body)
+		_ = resp.Body.Close()
+		return
+	}
+	clientConn, clientBuf, err := hj.Hijack()
+	if err != nil {
+		_ = resp.Body.Close()
+		return
+	}
+	defer clientConn.Close()
+
+	// Write raw HTTP/1.1 101 response to client and splice bidirectionally.
+	_ = resp.Write(clientConn)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		_, _ = io.Copy(upConn, clientBuf)
+		if tc, ok := upConn.(interface{ CloseWrite() error }); ok {
+			_ = tc.CloseWrite()
+		}
+	}()
+	_, _ = io.Copy(clientConn, upReader)
+	if tc, ok := clientConn.(interface{ CloseWrite() error }); ok {
+		_ = tc.CloseWrite()
+	}
+	wg.Wait()
+}
+
+func isWebSocketUpgrade(h http.Header) bool {
+	return strings.EqualFold(h.Get("Upgrade"), "websocket")
+}
+
+func isStreamingContentType(ct string) bool {
+	lower := strings.ToLower(ct)
+	return strings.Contains(lower, "text/event-stream") || strings.Contains(lower, "application/grpc")
+}
+
+func hasMatchingRequestBodyWork(rules *compiledMitmRules, fullURL, reqHead string) bool {
+	for _, m := range rules.requestBodyMocks {
+		if regexMatches(m.pattern, fullURL) && regexMatches(m.requestHead, reqHead) {
+			return true
+		}
+	}
+	for _, r := range rules.bodyRewrites {
+		if r.phase == "http-request" && regexMatches(r.pattern, fullURL) && regexMatches(r.requestHead, reqHead) {
+			return true
+		}
+	}
+	for _, sc := range rules.scripts {
+		if sc.kind == "http-request" && sc.requiresBody && regexMatches(sc.pattern, fullURL) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasMatchingResponseBodyWork(rules *compiledMitmRules, fullURL, reqHead, respHead string) bool {
@@ -566,7 +834,121 @@ func hasMatchingResponseBodyWork(rules *compiledMitmRules, fullURL, reqHead, res
 	return false
 }
 
+func readLimitedWithOverflow(r io.Reader, limit int) (data []byte, overflow bool, err error) {
+	if r == nil {
+		return nil, false, nil
+	}
+	raw, err := io.ReadAll(io.LimitReader(r, int64(limit)+1))
+	if len(raw) > limit {
+		return raw, true, err
+	}
+	return raw, false, err
+}
+
+func streamCopy(w http.ResponseWriter, src io.Reader, flushEach bool) {
+	flusher, canFlush := w.(http.Flusher)
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := src.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return
+			}
+			if flushEach && canFlush {
+				flusher.Flush()
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func streamCopyWithTee(w http.ResponseWriter, src io.Reader, capBuf *captureTeeBuffer, flushEach bool) {
+	flusher, canFlush := w.(http.Flusher)
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := src.Read(buf)
+		if n > 0 {
+			capBuf.Write(buf[:n])
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return
+			}
+			if flushEach && canFlush {
+				flusher.Flush()
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+type captureTeeBuffer struct {
+	limit     int
+	buf       bytes.Buffer
+	total     int
+	truncated bool
+}
+
+func newCaptureTeeBuffer(limit int) *captureTeeBuffer {
+	return &captureTeeBuffer{limit: limit}
+}
+
+func (c *captureTeeBuffer) Write(p []byte) {
+	c.total += len(p)
+	if c.limit <= 0 {
+		if len(p) > 0 {
+			c.truncated = true
+		}
+		return
+	}
+	remain := c.limit - c.buf.Len()
+	if remain > 0 {
+		take := min(remain, len(p))
+		_, _ = c.buf.Write(p[:take])
+		if take < len(p) {
+			c.truncated = true
+		}
+	} else if len(p) > 0 {
+		c.truncated = true
+	}
+}
+
+func (c *captureTeeBuffer) Snapshot() ([]byte, int, bool) {
+	return append([]byte(nil), c.buf.Bytes()...), c.total, c.truncated
+}
+
+type captureTeeReader struct {
+	src io.Reader
+	buf *captureTeeBuffer
+}
+
+func newCaptureTeeReader(src io.Reader, limit int) *captureTeeReader {
+	return &captureTeeReader{src: src, buf: newCaptureTeeBuffer(limit)}
+}
+
+func (r *captureTeeReader) Read(p []byte) (int, error) {
+	n, err := r.src.Read(p)
+	if n > 0 {
+		r.buf.Write(p[:n])
+	}
+	return n, err
+}
+
+func (r *captureTeeReader) Snapshot() ([]byte, int, bool) {
+	return r.buf.Snapshot()
+}
+
 func (t *mitmTunnel) dialUpstream(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, portStr, err := net.SplitHostPort(addr)
+	if err == nil {
+		if port, perr := strconv.Atoi(portStr); perr == nil && port > 0 && port <= 65535 {
+			if proxy, upMeta, _, _ := resolveMitmProxyAndRule(host, port, nil); proxy != nil && upMeta != nil {
+				return dialUpstreamViaProxy(ctx, proxy, upMeta)
+			}
+		}
+	}
 	return t.dialUpstreamWithMeta(ctx, addr, nil)
 }
 
@@ -598,37 +980,6 @@ func (t *mitmTunnel) dialUpstreamWithMeta(ctx context.Context, addr string, orig
 	localSide, tunnelSide := net.Pipe()
 	go t.inner.HandleTCPConn(tunnelSide, meta)
 	return localSide, nil
-}
-
-func resolveMitmRoute(u *url.URL) *MitmRoute {
-	if u == nil {
-		return nil
-	}
-	host := stripHostPort(u.Host)
-	port := portOfURL(u)
-	meta := &C.Metadata{
-		NetWork: C.TCP,
-		Host:    host,
-		DstPort: uint16(port),
-	}
-	if ip, err := netip.ParseAddr(host); err == nil {
-		meta.DstIP = ip.Unmap()
-		meta.Host = ""
-	}
-	proxies := tunnel.Proxies()
-	if len(proxies) == 0 {
-		return nil
-	}
-	for _, r := range tunnel.Rules() {
-		if matched, adapter := r.Match(meta, C.RuleMatchHelper{}); matched {
-			return &MitmRoute{
-				Rule:        r.RuleType().String(),
-				RulePayload: r.Payload(),
-				Chains:      []string{adapter},
-			}
-		}
-	}
-	return nil
 }
 
 func metadataToMitmApp(m *C.Metadata) *MitmApp {
@@ -795,7 +1146,6 @@ func isPlainHTTPPrefix(b []byte) bool {
 
 func parseHTTPHostHeader(b []byte) string {
 	r := bufio.NewReader(bytes.NewReader(b))
-	// Skip request line
 	if _, err := r.ReadString('\n'); err != nil {
 		return ""
 	}
@@ -821,11 +1171,10 @@ func parseTLSClientHelloSNI(data []byte) string {
 	}
 	recordLen := int(data[3])<<8 | int(data[4])
 	if len(data) < 5+recordLen {
-		// Partial record; still try parsing as far as available bytes go.
 		recordLen = len(data) - 5
 	}
 	hs := data[5 : 5+recordLen]
-	if len(hs) < 4 || hs[0] != 0x01 { // HandshakeType ClientHello
+	if len(hs) < 4 || hs[0] != 0x01 {
 		return ""
 	}
 	hsLen := int(hs[1])<<16 | int(hs[2])<<8 | int(hs[3])
@@ -833,12 +1182,10 @@ func parseTLSClientHelloSNI(data []byte) string {
 		hsLen = len(hs) - 4
 	}
 	p := hs[4 : 4+hsLen]
-	// Version (2) + Random (32)
 	if len(p) < 34 {
 		return ""
 	}
 	p = p[34:]
-	// SessionID
 	if len(p) < 1 {
 		return ""
 	}
@@ -847,7 +1194,6 @@ func parseTLSClientHelloSNI(data []byte) string {
 		return ""
 	}
 	p = p[1+sidLen:]
-	// CipherSuites
 	if len(p) < 2 {
 		return ""
 	}
@@ -856,7 +1202,6 @@ func parseTLSClientHelloSNI(data []byte) string {
 		return ""
 	}
 	p = p[2+csLen:]
-	// CompressionMethods
 	if len(p) < 1 {
 		return ""
 	}
@@ -865,7 +1210,6 @@ func parseTLSClientHelloSNI(data []byte) string {
 		return ""
 	}
 	p = p[1+cmLen:]
-	// Extensions
 	if len(p) < 2 {
 		return ""
 	}
@@ -881,7 +1225,7 @@ func parseTLSClientHelloSNI(data []byte) string {
 		if extLen > len(p) {
 			return ""
 		}
-		if extType == 0x0000 { // server_name
+		if extType == 0x0000 {
 			ext := p[:extLen]
 			if len(ext) < 2 {
 				return ""

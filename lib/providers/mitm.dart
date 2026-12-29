@@ -301,7 +301,7 @@ typedef _MitmLineCheck = ({
 });
 
 Future<_MitmLineCheck> _checkOf(Ref ref, MitmRules mitm) async {
-  final issues = await ref.read(coreHandlerProvider).validateMitm(mitm);
+  final check = await ref.read(coreHandlerProvider).checkMitmRules(mitm);
   Map<MitmList, Map<String, T>> byLine<T>(Map<MitmList, Map<int, T>> lists) => {
     for (final MapEntry(key: list, value: lines) in lists.entries)
       list: {
@@ -309,10 +309,7 @@ Future<_MitmLineCheck> _checkOf(Ref ref, MitmRules mitm) async {
           ?mitm.linesOf(list).elementAtOrNull(index): value,
       },
   };
-  return (
-    issues: byLine(issues),
-    views: const <MitmList, Map<String, MitmLineView>>{},
-  );
+  return (issues: byLine(check.issues), views: byLine(check.views));
 }
 
 /// A module that fails to read adds nothing, so the VPN can still start.

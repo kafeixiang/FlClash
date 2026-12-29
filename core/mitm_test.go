@@ -230,18 +230,35 @@ func TestMitmCaptureStoreQueryDecompressAndPressure(t *testing.T) {
 	_, _ = zw.Write([]byte(`{"hello":"world"}`))
 	_ = zw.Close()
 
-	id1 := store.StartExchange("conn-1", "GET", "https://a.test/1", "https://a.test/1", "HTTP/1.1", http.Header{}, nil, "", nil, nil)
-	store.FinishExchange(id1, "https://a.test/1", http.Header{}, nil, "", 200, "OK", http.Header{"Content-Type": {"application/json"}, "Content-Encoding": {"gzip"}}, gz.Bytes(), "gzip", 5*time.Millisecond, "", nil, nil, "")
+	id1 := store.StartExchange("conn-1", "GET", "https://a.test/1", "https://a.test/1", "HTTP/1.1", http.Header{}, nil, "", &MitmApp{Process: "curl"}, nil)
+	store.FinishExchange(id1, "https://a.test/1", http.Header{}, nil, 0, false, "", 200, "OK", http.Header{"Content-Type": {"application/json"}, "Content-Encoding": {"gzip"}}, gz.Bytes(), len(gz.Bytes()), false, "gzip", 5*time.Millisecond, "", nil, nil, "")
 
-	id2 := store.StartExchange("conn-1", "POST", "https://a.test/2", "https://a.test/2", "HTTP/1.1", http.Header{}, []byte("req"), "", nil, nil)
-	store.FinishExchange(id2, "https://a.test/2", http.Header{}, []byte("req"), "", 502, "Bad Gateway", http.Header{"Content-Type": {"text/plain"}}, []byte("err"), "", 10*time.Millisecond, "", []MitmAction{{Kind: "header-rewrite"}}, nil, "")
+	id2 := store.StartExchange("conn-1", "POST", "https://a.test/2", "https://a.test/2", "HTTP/1.1", http.Header{}, []byte("req"), "", &MitmApp{Process: "chrome"}, nil)
+	store.FinishExchange(id2, "https://a.test/2", http.Header{}, []byte("req"), 3, false, "", 502, "Bad Gateway", http.Header{"Content-Type": {"text/plain"}}, []byte("err"), 3, false, "", 10*time.Millisecond, "", []MitmAction{{Kind: "header-rewrite"}}, nil, "")
 
-	page := store.Query(MitmQueryParams{Limit: 1})
+	rateFrom := time.Now().Add(-time.Minute).UnixMilli()
+	page := store.Query(MitmQueryParams{Limit: 1, Facets: true, RateFrom: &rateFrom})
 	if !page.Capturing || page.Held != 2 || page.Matched != 2 || len(page.Exchanges) != 1 || page.Exchanges[0].ID != id2 || page.Next == nil {
 		t.Fatalf("unexpected page 1: %+v", page)
 	}
+	if page.Facets == nil || page.Facets.Method["GET"] != 1 || page.Facets.Method["POST"] != 1 || page.Facets.App["curl"] != 1 {
+		t.Fatalf("unexpected facets: %+v", page.Facets)
+	}
+	if len(page.Rate) == 0 || page.MedianDuration == nil {
+		t.Fatalf("expected rate buckets and median duration, got rate=%+v med=%v", page.Rate, page.MedianDuration)
+	}
 	if page.Exchanges[0].StatusClass != "5xx" || !page.Exchanges[0].Rewritten {
 		t.Fatalf("unexpected summary metadata: %+v", page.Exchanges[0])
+	}
+
+	// Server-side filter by status + rewritten.
+	rwTrue := true
+	filtered := store.Query(MitmQueryParams{
+		Filter: &MitmFilter{Statuses: []string{"5xx"}, Rewritten: &rwTrue},
+		Limit:  10,
+	})
+	if filtered.Matched != 1 || len(filtered.Exchanges) != 1 || filtered.Exchanges[0].ID != id2 {
+		t.Fatalf("unexpected filtered page: %+v", filtered)
 	}
 
 	page2 := store.Query(MitmQueryParams{Before: page.Next, Limit: 5})
@@ -263,6 +280,127 @@ func TestMitmCaptureStoreQueryDecompressAndPressure(t *testing.T) {
 	bodyAfter := store.GetBody(id1, true)
 	if bodyAfter == nil || !bodyAfter.Truncated || bodyAfter.Data != "" {
 		t.Fatalf("expected truncated empty body after level 3 pressure, got %+v", bodyAfter)
+	}
+
+	// Turning capture off releases all in-memory records immediately.
+	store.Configure(false, 10)
+	afterOff := store.Query(MitmQueryParams{Limit: 10})
+	if afterOff.Capturing || afterOff.Held != 0 || len(afterOff.Exchanges) != 0 {
+		t.Fatalf("expected empty store after capture off, got %+v", afterOff)
+	}
+}
+
+func TestMitmTrackerAnnotationsAndValidateViews(t *testing.T) {
+	accepted := time.Now().Add(-10 * time.Millisecond)
+	tr := newMitmTracker(&C.Metadata{Host: "example.com", NetWork: C.TCP}, accepted, time.Now(), nil)
+	defer tr.Close()
+
+	ri := requestInfo{TrackerInfo: tr.Info()}
+	raw, err := json.Marshal(ri)
+	if err != nil {
+		t.Fatalf("marshal requestInfo: %v", err)
+	}
+	if !strings.Contains(string(raw), `"mitm":true`) || !strings.Contains(string(raw), `"decrypted":`) {
+		t.Fatalf("expected mitm:true and timing.decrypted in requestInfo JSON, got %s", string(raw))
+	}
+
+	fr := FailedRequest{
+		Id:          "failed-1",
+		Metadata:    &C.Metadata{Host: "pinned.example.com", NetWork: C.TCP},
+		MitmRefused: true,
+		Start:       accepted,
+		ClosedAt:    time.Now(),
+		Failure:     RequestFailure{Kind: FailureHandshake, Message: "remote error: tls: bad certificate"},
+	}
+	fraw, err := json.Marshal(fr)
+	if err != nil {
+		t.Fatalf("marshal FailedRequest: %v", err)
+	}
+	if !strings.Contains(string(fraw), `"mitmRefused":true`) {
+		t.Fatalf("expected mitmRefused:true in FailedRequest JSON, got %s", string(fraw))
+	}
+
+	val := validateMitmRulesWithViews(MitmRulesInput{
+		Hostname:      []string{"*.example.com:443"},
+		URLRewrite:    []string{"^https://ad\\.test/ _ reject"},
+		HeaderRewrite: []string{"http-request ^https://a\\.test/ header-add X-A 1"},
+		BodyRewrite:   []string{"http-response-jq ^https://a\\.test/ del(.ad)"},
+		MapLocal:      []string{`^https://m\\.test/ data-type=text data="hi" status-code=200`},
+		Script:        []string{"demo = type=http-response, pattern=^https://a\\.test/, script-path=demo.js"},
+	})
+	for _, key := range []string{"hostname", "url-rewrite", "header-rewrite", "body-rewrite", "map-local", "script"} {
+		if len(val.Views[key]) != 1 {
+			t.Fatalf("expected 1 parsed view for %s, got %+v", key, val.Views[key])
+		}
+	}
+}
+
+func TestMitmStreamingLargeResponseNeverTruncatesClient(t *testing.T) {
+	largePayload := bytes.Repeat([]byte("A"), defaultMitmMaxBodyBytes+512*1024) // 2.5 MiB
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write(largePayload)
+	}))
+	defer upstream.Close()
+	upURL, _ := url.Parse(upstream.URL)
+
+	mgr := newMitmManager()
+	mgr.ca.setDirForTest(t.TempDir())
+	caInfo, err := mgr.ca.Generate()
+	if err != nil {
+		t.Fatalf("generate CA: %v", err)
+	}
+	decryptTLS := true
+	mgr.SetCapture(true)
+	mgr.ApplyConfig(&MitmConfig{
+		Enable:               true,
+		Hostname:             []string{"stream.test"},
+		SkipServerCertVerify: true,
+		DecryptTLS:           &decryptTLS,
+		CAFingerprint:        caInfo.Fingerprint,
+	})
+
+	mt := newMitmTunnel(&mockDialTunnel{targetAddr: upURL.Host}, mgr)
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM([]byte(caInfo.PEM))
+
+	client := &http.Client{
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				c1, c2 := net.Pipe()
+				go mt.HandleTCPConn(c2, &C.Metadata{NetWork: C.TCP, Host: "stream.test", DstPort: 443})
+				return c1, nil
+			},
+			TLSClientConfig: &tls.Config{ServerName: "stream.test", RootCAs: roots},
+		},
+	}
+	defer client.CloseIdleConnections()
+
+	resp, err := client.Get("https://stream.test/download.bin")
+	if err != nil {
+		t.Fatalf("GET failed: %v", err)
+	}
+	got, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+	if len(got) != len(largePayload) {
+		t.Fatalf("client received truncated download: got %d bytes, want %d", len(got), len(largePayload))
+	}
+
+	page := mgr.store.Query(MitmQueryParams{Limit: 10})
+	if page.Held != 1 || page.Exchanges[0].ResponseSize != len(largePayload) {
+		t.Fatalf("expected true response-size %d in capture summary, got %+v", len(largePayload), page.Exchanges)
+	}
+	capBody := mgr.store.GetBody(page.Exchanges[0].ID, true)
+	if capBody == nil || !capBody.Truncated {
+		t.Fatalf("expected captured body marked truncated, got %+v", capBody)
+	}
+	// Verify connection-id links back to ListForConnection.
+	connList := mgr.store.ListForConnection(page.Exchanges[0].ConnectionID)
+	if len(connList.Exchanges) != 1 || connList.Exchanges[0].ID != page.Exchanges[0].ID {
+		t.Fatalf("expected ListForConnection to find exchange, got %+v", connList)
 	}
 }
 

@@ -71,6 +71,32 @@ type MitmValidateIssue struct {
 	Message string `json:"message"`
 }
 
+type MitmLineViewEntry struct {
+	Index int `json:"index"`
+	View  any `json:"view"`
+}
+
+type MitmValidateResult struct {
+	Issues map[string][]MitmValidateIssue `json:"issues"`
+	Views  map[string][]MitmLineViewEntry `json:"views"`
+}
+
+type mitmHostViewEntry struct {
+	Host    string `json:"host"`
+	Port    *int   `json:"port,omitempty"`
+	Exclude bool   `json:"exclude"`
+}
+
+type mitmSourceViewEntry struct {
+	Network string `json:"network"`
+	Exclude bool   `json:"exclude"`
+}
+
+type mitmBodyReplacementView struct {
+	Regex       string `json:"regex"`
+	Replacement string `json:"replacement"`
+}
+
 type mitmHostMatcher struct {
 	exclude bool
 	pattern string
@@ -84,57 +110,70 @@ type mitmSourceMatcher struct {
 }
 
 type mitmURLRewriteRule struct {
-	raw         string
-	pattern     *regexp2.Regexp
-	requestHead *regexp2.Regexp
-	action      string // reject, reject-200, reject-img, reject-dict, reject-array, reject-tinygif, reject-drop, reject-no-drop, 302, 307, header
-	replacement string
+	raw            string
+	patternStr     string
+	pattern        *regexp2.Regexp
+	requestHeadStr string
+	requestHead    *regexp2.Regexp
+	action         string // reject, reject-200, reject-img, reject-dict, reject-array, reject-tinygif, reject-drop, reject-no-drop, 302, 307, header
+	replacement    string
 }
 
 type mitmHeaderRewriteRule struct {
-	raw          string
-	phase        string // http-request, http-response
-	pattern      *regexp2.Regexp
-	requestHead  *regexp2.Regexp
-	responseHead *regexp2.Regexp
-	action       string // header-add, header-del, header-replace, header-replace-regex
-	name         string
-	value        string
-	valueRegex   *regexp2.Regexp
-	replacement  string
+	raw             string
+	phase           string // http-request, http-response
+	patternStr      string
+	pattern         *regexp2.Regexp
+	requestHeadStr  string
+	requestHead     *regexp2.Regexp
+	responseHeadStr string
+	responseHead    *regexp2.Regexp
+	action          string // header-add, header-del, header-replace, header-replace-regex
+	name            string
+	value           string
+	valueRegexStr   string
+	valueRegex      *regexp2.Regexp
+	replacement     string
 }
 
 type mitmBodyReplacement struct {
+	regexStr    string
 	regex       *regexp2.Regexp
 	replacement string
 }
 
 type mitmBodyRewriteRule struct {
-	raw          string
-	phase        string // http-request, http-response
-	pattern      *regexp2.Regexp
-	requestHead  *regexp2.Regexp
-	responseHead *regexp2.Regexp
-	replacements []mitmBodyReplacement
-	jqRaw        string
-	jqCode       *gojq.Code
+	raw             string
+	phase           string // http-request, http-response
+	patternStr      string
+	pattern         *regexp2.Regexp
+	requestHeadStr  string
+	requestHead     *regexp2.Regexp
+	responseHeadStr string
+	responseHead    *regexp2.Regexp
+	replacements    []mitmBodyReplacement
+	jqRaw           string
+	jqCode          *gojq.Code
 }
 
 type mitmMapLocalRule struct {
-	raw         string
-	pattern     *regexp2.Regexp
-	requestHead *regexp2.Regexp
-	dataType    string // text, file, tiny-gif, base64
-	data        string
-	statusCode  int
-	headers     http.Header
-	isRequest   bool
+	raw            string
+	patternStr     string
+	pattern        *regexp2.Regexp
+	requestHeadStr string
+	requestHead    *regexp2.Regexp
+	dataType       string // text, file, tiny-gif, base64
+	data           string
+	statusCode     int
+	headers        http.Header
+	isRequest      bool
 }
 
 type mitmScriptRule struct {
 	raw            string
 	name           string
 	kind           string // http-request, http-response, cron, generic, event
+	patternStr     string
 	pattern        *regexp2.Regexp
 	scriptPath     string
 	requiresBody   bool
@@ -239,28 +278,158 @@ func compileMitmConfig(cfg *MitmConfig) *compiledMitmRules {
 }
 
 func validateMitmRules(input MitmRulesInput) map[string][]MitmValidateIssue {
-	issues := map[string][]MitmValidateIssue{}
-	checkList := func(key string, lines []string, fn func(string) error) {
+	return validateMitmRulesWithViews(input).Issues
+}
+
+func validateMitmRulesWithViews(input MitmRulesInput) MitmValidateResult {
+	res := MitmValidateResult{
+		Issues: map[string][]MitmValidateIssue{},
+		Views:  map[string][]MitmLineViewEntry{},
+	}
+	checkList := func(key string, lines []string, fn func(string) (any, error)) {
 		var listIssues []MitmValidateIssue
+		var listViews []MitmLineViewEntry
 		for i, line := range lines {
-			if err := fn(line); err != nil {
+			view, err := fn(line)
+			if err != nil {
 				listIssues = append(listIssues, MitmValidateIssue{Index: i, Message: err.Error()})
+			} else if view != nil {
+				listViews = append(listViews, MitmLineViewEntry{Index: i, View: view})
 			}
 		}
 		if len(listIssues) > 0 {
-			issues[key] = listIssues
+			res.Issues[key] = listIssues
+		}
+		if len(listViews) > 0 {
+			res.Views[key] = listViews
 		}
 	}
-	checkList("hostname", input.Hostname, func(s string) error { _, err := parseMitmHostLine(s); return err })
-	checkList("skip-server-cert-verify-hostname", input.SkipVerifyHostname, func(s string) error { _, err := parseMitmHostLine(s); return err })
-	checkList("client-source-address", input.ClientSourceAddress, func(s string) error { _, err := parseMitmSourceLine(s); return err })
-	checkList("url-rewrite", input.URLRewrite, func(s string) error { _, err := parseMitmURLRewriteLine(s); return err })
-	checkList("header-rewrite", input.HeaderRewrite, func(s string) error { _, err := parseMitmHeaderRewriteLine(s); return err })
-	checkList("body-rewrite", input.BodyRewrite, func(s string) error { _, err := parseMitmBodyRewriteLine(s); return err })
-	checkList("map-local", input.MapLocal, func(s string) error { _, err := parseMitmMapLocalLine(s, false); return err })
-	checkList("request-body-mock", input.RequestBodyMock, func(s string) error { _, err := parseMitmMapLocalLine(s, true); return err })
-	checkList("script", input.Script, func(s string) error { _, err := parseMitmScriptLine(s); return err })
-	return issues
+	hostView := func(s string) (any, error) {
+		items, err := parseMitmHostLine(s)
+		if err != nil {
+			return nil, err
+		}
+		entries := make([]mitmHostViewEntry, 0, len(items))
+		for _, it := range items {
+			var p *int
+			if it.port > 0 {
+				v := it.port
+				p = &v
+			}
+			entries = append(entries, mitmHostViewEntry{Host: it.pattern, Port: p, Exclude: it.exclude})
+		}
+		return map[string]any{"type": "hosts", "entries": entries}, nil
+	}
+	checkList("hostname", input.Hostname, hostView)
+	checkList("skip-server-cert-verify-hostname", input.SkipVerifyHostname, hostView)
+	checkList("client-source-address", input.ClientSourceAddress, func(s string) (any, error) {
+		items, err := parseMitmSourceLine(s)
+		if err != nil {
+			return nil, err
+		}
+		entries := make([]mitmSourceViewEntry, 0, len(items))
+		for _, it := range items {
+			entries = append(entries, mitmSourceViewEntry{Network: it.prefix.String(), Exclude: it.exclude})
+		}
+		return map[string]any{"type": "sources", "entries": entries}, nil
+	})
+	checkList("url-rewrite", input.URLRewrite, func(s string) (any, error) {
+		r, err := parseMitmURLRewriteLine(s)
+		if err != nil {
+			return nil, err
+		}
+		v := map[string]any{"type": "urlRewrite", "pattern": r.patternStr, "action": r.action}
+		if r.replacement != "" {
+			v["replacement"] = r.replacement
+		}
+		if r.requestHeadStr != "" {
+			v["requestHead"] = r.requestHeadStr
+		}
+		return v, nil
+	})
+	checkList("header-rewrite", input.HeaderRewrite, func(s string) (any, error) {
+		r, err := parseMitmHeaderRewriteLine(s)
+		if err != nil {
+			return nil, err
+		}
+		v := map[string]any{"type": "headerRewrite", "phase": r.phase, "pattern": r.patternStr, "action": r.action}
+		if r.requestHeadStr != "" {
+			v["requestHead"] = r.requestHeadStr
+		}
+		if r.responseHeadStr != "" {
+			v["responseHead"] = r.responseHeadStr
+		}
+		if r.name != "" {
+			v["name"] = r.name
+		}
+		if r.value != "" {
+			v["value"] = r.value
+		}
+		if r.valueRegexStr != "" {
+			v["regex"] = r.valueRegexStr
+		}
+		if r.replacement != "" {
+			v["replacement"] = r.replacement
+		}
+		return v, nil
+	})
+	checkList("body-rewrite", input.BodyRewrite, func(s string) (any, error) {
+		r, err := parseMitmBodyRewriteLine(s)
+		if err != nil {
+			return nil, err
+		}
+		reps := make([]mitmBodyReplacementView, 0, len(r.replacements))
+		for _, rep := range r.replacements {
+			reps = append(reps, mitmBodyReplacementView{Regex: rep.regexStr, Replacement: rep.replacement})
+		}
+		v := map[string]any{"type": "bodyRewrite", "phase": r.phase, "pattern": r.patternStr, "replacements": reps}
+		if r.requestHeadStr != "" {
+			v["requestHead"] = r.requestHeadStr
+		}
+		if r.responseHeadStr != "" {
+			v["responseHead"] = r.responseHeadStr
+		}
+		if r.jqRaw != "" {
+			v["jq"] = r.jqRaw
+		}
+		return v, nil
+	})
+	mapView := func(isReq bool) func(string) (any, error) {
+		return func(s string) (any, error) {
+			r, err := parseMitmMapLocalLine(s, isReq)
+			if err != nil {
+				return nil, err
+			}
+			v := map[string]any{"type": "mapLocal", "pattern": r.patternStr, "dataType": r.dataType, "data": r.data}
+			if !isReq && r.statusCode > 0 {
+				v["status"] = r.statusCode
+			}
+			if r.requestHeadStr != "" {
+				v["requestHead"] = r.requestHeadStr
+			}
+			return v, nil
+		}
+	}
+	checkList("map-local", input.MapLocal, mapView(false))
+	checkList("request-body-mock", input.RequestBodyMock, mapView(true))
+	checkList("script", input.Script, func(s string) (any, error) {
+		r, err := parseMitmScriptLine(s)
+		if err != nil {
+			return nil, err
+		}
+		v := map[string]any{"type": "script", "name": r.name, "kind": r.kind}
+		if r.patternStr != "" {
+			v["pattern"] = r.patternStr
+		}
+		if r.cronExp != "" {
+			v["cronexp"] = r.cronExp
+		}
+		if r.eventName != "" {
+			v["event"] = r.eventName
+		}
+		return v, nil
+	})
+	return res
 }
 
 func (r *compiledMitmRules) matchHostname(host string, port int) bool {
@@ -546,7 +715,7 @@ func parseMitmURLRewriteLine(line string) (mitmURLRewriteRule, error) {
 	if len(tokens) < 2 {
 		return mitmURLRewriteRule{}, errors.New("url-rewrite requires at least pattern and action")
 	}
-	rule := mitmURLRewriteRule{raw: line}
+	rule := mitmURLRewriteRule{raw: line, patternStr: tokens[0]}
 	re, err := compilePCRE(tokens[0])
 	if err != nil {
 		return mitmURLRewriteRule{}, err
@@ -560,6 +729,7 @@ func parseMitmURLRewriteLine(line string) (mitmURLRewriteRule, error) {
 		if err != nil {
 			return mitmURLRewriteRule{}, err
 		}
+		rule.requestHeadStr = rest[1]
 		rule.requestHead = hre
 		rest = rest[2:]
 	}
@@ -569,6 +739,7 @@ func parseMitmURLRewriteLine(line string) (mitmURLRewriteRule, error) {
 		if err != nil {
 			return mitmURLRewriteRule{}, err
 		}
+		rule.requestHeadStr = rest[0]
 		rule.requestHead = hre
 		rest = rest[2:]
 	}
@@ -648,6 +819,7 @@ func parseMitmHeaderRewriteLine(line string) (mitmHeaderRewriteRule, error) {
 	if err != nil {
 		return mitmHeaderRewriteRule{}, err
 	}
+	rule.patternStr = tokens[idx]
 	rule.pattern = re
 	idx++
 
@@ -658,6 +830,7 @@ func parseMitmHeaderRewriteLine(line string) (mitmHeaderRewriteRule, error) {
 			if err != nil {
 				return mitmHeaderRewriteRule{}, err
 			}
+			rule.requestHeadStr = tokens[idx+1]
 			rule.requestHead = hre
 			idx += 2
 		} else if key == "response-head" {
@@ -665,6 +838,7 @@ func parseMitmHeaderRewriteLine(line string) (mitmHeaderRewriteRule, error) {
 			if err != nil {
 				return mitmHeaderRewriteRule{}, err
 			}
+			rule.responseHeadStr = tokens[idx+1]
 			rule.responseHead = hre
 			idx += 2
 		} else {
@@ -700,6 +874,7 @@ func parseMitmHeaderRewriteLine(line string) (mitmHeaderRewriteRule, error) {
 		}
 		rule.action = action
 		rule.name = args[0]
+		rule.valueRegexStr = args[1]
 		rule.valueRegex = vre
 		rule.replacement = args[2]
 	default:
@@ -736,6 +911,7 @@ func parseMitmBodyRewriteLine(line string) (mitmBodyRewriteRule, error) {
 	if err != nil {
 		return mitmBodyRewriteRule{}, err
 	}
+	rule.patternStr = tokens[1]
 	rule.pattern = re
 
 	idx := 2
@@ -746,6 +922,7 @@ func parseMitmBodyRewriteLine(line string) (mitmBodyRewriteRule, error) {
 			if err != nil {
 				return mitmBodyRewriteRule{}, err
 			}
+			rule.requestHeadStr = tokens[idx+1]
 			rule.requestHead = hre
 			idx += 2
 		} else if key == "response-head" {
@@ -753,6 +930,7 @@ func parseMitmBodyRewriteLine(line string) (mitmBodyRewriteRule, error) {
 			if err != nil {
 				return mitmBodyRewriteRule{}, err
 			}
+			rule.responseHeadStr = tokens[idx+1]
 			rule.responseHead = hre
 			idx += 2
 		} else {
@@ -787,6 +965,7 @@ func parseMitmBodyRewriteLine(line string) (mitmBodyRewriteRule, error) {
 			return mitmBodyRewriteRule{}, err
 		}
 		rule.replacements = append(rule.replacements, mitmBodyReplacement{
+			regexStr:    rest[i],
 			regex:       rre,
 			replacement: rest[i+1],
 		})
@@ -808,6 +987,7 @@ func parseMitmMapLocalLine(line string, isRequest bool) (mitmMapLocalRule, error
 	}
 	rule := mitmMapLocalRule{
 		raw:        line,
+		patternStr: tokens[0],
 		pattern:    re,
 		statusCode: http.StatusOK,
 		headers:    make(http.Header),
@@ -819,6 +999,7 @@ func parseMitmMapLocalLine(line string, isRequest bool) (mitmMapLocalRule, error
 		if err != nil {
 			return mitmMapLocalRule{}, err
 		}
+		rule.requestHeadStr = tokens[idx+1]
 		rule.requestHead = hre
 		idx += 2
 	}
@@ -909,6 +1090,7 @@ func parseMitmScriptLine(line string) (mitmScriptRule, error) {
 			if err != nil {
 				return mitmScriptRule{}, err
 			}
+			rule.patternStr = v
 			rule.pattern = re
 		case "script-path":
 			rule.scriptPath = v

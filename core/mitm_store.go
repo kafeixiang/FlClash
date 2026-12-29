@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -101,16 +102,45 @@ type MitmExchangeList struct {
 	Closed    bool                  `json:"closed"`
 }
 
+type MitmFilter struct {
+	Statuses  []string `json:"statuses,omitempty"`
+	Methods   []string `json:"methods,omitempty"`
+	Kinds     []string `json:"kinds,omitempty"`
+	Hosts     []string `json:"hosts,omitempty"`
+	Apps      []string `json:"apps,omitempty"`
+	Rewritten *bool    `json:"rewritten,omitempty"`
+	SlowMs    *int64   `json:"slowMs,omitempty"`
+	Text      string   `json:"text,omitempty"`
+	From      *int64   `json:"from,omitempty"`
+	To        *int64   `json:"to,omitempty"`
+}
+
+type MitmFacets struct {
+	Status map[string]int `json:"status"`
+	Method map[string]int `json:"method"`
+	Kind   map[string]int `json:"kind"`
+	App    map[string]int `json:"app"`
+}
+
+type MitmRateBucket struct {
+	Time     int64 `json:"t"`
+	Requests int   `json:"requests"`
+	Errors   int   `json:"errors"`
+}
+
 type MitmQueryPage struct {
-	Capturing bool                  `json:"capturing"`
-	Since     string                `json:"since,omitempty"`
-	Version   int64                 `json:"version"`
-	Oldest    int64                 `json:"oldest"`
-	Held      int                   `json:"held"`
-	Matched   int                   `json:"matched"`
-	Exchanges []MitmExchangeSummary `json:"exchanges"`
-	Next      *int64                `json:"next,omitempty"`
-	Unmatched []int64               `json:"unmatched,omitempty"`
+	Capturing      bool                  `json:"capturing"`
+	Since          string                `json:"since,omitempty"`
+	Version        int64                 `json:"version"`
+	Oldest         int64                 `json:"oldest"`
+	Held           int                   `json:"held"`
+	Matched        int                   `json:"matched"`
+	Exchanges      []MitmExchangeSummary `json:"exchanges"`
+	Next           *int64                `json:"next,omitempty"`
+	Unmatched      []int64               `json:"unmatched,omitempty"`
+	Facets         *MitmFacets           `json:"facets,omitempty"`
+	Rate           []MitmRateBucket      `json:"rate,omitempty"`
+	MedianDuration *int64                `json:"median-duration,omitempty"`
 }
 
 type MitmExchangesParams struct {
@@ -119,9 +149,12 @@ type MitmExchangesParams struct {
 }
 
 type MitmQueryParams struct {
-	Before *int64 `json:"before,omitempty"`
-	Since  *int64 `json:"since,omitempty"`
-	Limit  int    `json:"limit,omitempty"`
+	Filter   *MitmFilter `json:"filter,omitempty"`
+	Before   *int64      `json:"before,omitempty"`
+	Since    *int64      `json:"since,omitempty"`
+	Limit    int         `json:"limit,omitempty"`
+	Facets   bool        `json:"facets,omitempty"`
+	RateFrom *int64      `json:"rateFrom,omitempty"`
 }
 
 type MitmExchangeParams struct {
@@ -203,12 +236,17 @@ func (s *mitmCaptureStore) Configure(capturing bool, maxEntries int) {
 	s.maxEntries = maxEntries
 	if capturing && !s.capturing {
 		s.capturing = true
-		if s.since.IsZero() {
-			s.since = time.Now().UTC()
-		}
+		s.since = time.Now().UTC()
 		s.version++
 	} else if !capturing && s.capturing {
+		// Capture is memory-only: turning it off releases buffered records immediately.
 		s.capturing = false
+		s.since = time.Time{}
+		s.order = nil
+		clear(s.byID)
+		clear(s.byConnection)
+		clear(s.closedConns)
+		s.totalBodyBytes = 0
 		s.version++
 	}
 	s.evictLocked()
@@ -282,7 +320,7 @@ func (s *mitmCaptureStore) StartExchange(
 	s.nextID++
 	s.version++
 	id := s.nextID
-	storedReq := makeStoredBody(reqBody, reqEncoding, defaultMitmMaxBodyBytes)
+	storedReq := makeStoredBody(reqBody, false, reqEncoding, defaultMitmMaxBodyBytes)
 	ex := &storedMitmExchange{
 		id:            id,
 		version:       s.version,
@@ -314,11 +352,15 @@ func (s *mitmCaptureStore) FinishExchange(
 	finalURL string,
 	reqHeader http.Header,
 	reqBody []byte,
+	reqTotalSize int,
+	reqTruncated bool,
 	reqEncoding string,
 	status int,
 	reason string,
 	respHeader http.Header,
 	respBody []byte,
+	respTotalSize int,
+	respTruncated bool,
 	respEncoding string,
 	ttfb time.Duration,
 	answer string,
@@ -353,10 +395,14 @@ func (s *mitmCaptureStore) FinishExchange(
 	if reqHeader != nil {
 		ex.requestHeader = cloneHeader(reqHeader)
 	}
-	if reqBody != nil {
+	if reqBody != nil || reqTotalSize > 0 {
 		s.totalBodyBytes -= int64(len(ex.reqBody.raw))
-		ex.reqBody = makeStoredBody(reqBody, reqEncoding, defaultMitmMaxBodyBytes)
-		ex.requestSize = len(reqBody)
+		ex.reqBody = makeStoredBody(reqBody, reqTruncated, reqEncoding, defaultMitmMaxBodyBytes)
+		if reqTotalSize > 0 {
+			ex.requestSize = reqTotalSize
+		} else {
+			ex.requestSize = len(reqBody)
+		}
 		s.totalBodyBytes += int64(len(ex.reqBody.raw))
 	}
 	ex.status = status
@@ -366,8 +412,12 @@ func (s *mitmCaptureStore) FinishExchange(
 		ex.contentType = respHeader.Get("Content-Type")
 	}
 	s.totalBodyBytes -= int64(len(ex.respBody.raw))
-	ex.respBody = makeStoredBody(respBody, respEncoding, defaultMitmMaxBodyBytes)
-	ex.responseSize = len(respBody)
+	ex.respBody = makeStoredBody(respBody, respTruncated, respEncoding, defaultMitmMaxBodyBytes)
+	if respTotalSize > 0 {
+		ex.responseSize = respTotalSize
+	} else {
+		ex.responseSize = len(respBody)
+	}
 	s.totalBodyBytes += int64(len(ex.respBody.raw))
 	ex.answer = answer
 	if len(actions) > 0 {
@@ -421,7 +471,6 @@ func (s *mitmCaptureStore) evictLocked() {
 			s.since = old.start
 		}
 	}
-	// Trim oldest bodies first if over total byte budget.
 	for i := 0; i < len(s.order) && s.totalBodyBytes > maxBytes; i++ {
 		ex := s.order[i]
 		if len(ex.reqBody.raw) == 0 && len(ex.respBody.raw) == 0 {
@@ -467,7 +516,7 @@ func (s *mitmCaptureStore) Query(params MitmQueryParams) MitmQueryPage {
 	defer s.mu.RUnlock()
 	limit := params.Limit
 	if limit <= 0 {
-		limit = 200
+		limit = 64
 	}
 	if limit > 2000 {
 		limit = 2000
@@ -484,31 +533,197 @@ func (s *mitmCaptureStore) Query(params MitmQueryParams) MitmQueryPage {
 	if len(s.order) > 0 {
 		out.Oldest = s.order[0].id
 	}
+
+	var facets *MitmFacets
+	if params.Facets {
+		facets = &MitmFacets{
+			Status: map[string]int{},
+			Method: map[string]int{},
+			Kind:   map[string]int{},
+			App:    map[string]int{},
+		}
+	}
+	var rateBuckets map[int64]*MitmRateBucket
+	if params.RateFrom != nil {
+		rateBuckets = map[int64]*MitmRateBucket{}
+	}
+	var completedDurations []int64
+
+	filter := params.Filter
 	matchedCount := 0
 	var lastIncludedID int64
 	hasMore := false
+
 	for i := len(s.order) - 1; i >= 0; i-- {
 		ex := s.order[i]
+		sum := ex.toSummary()
+
+		if facets != nil {
+			accumulateFacets(facets, sum, ex.start, filter)
+		}
+
+		matches := matchesMitmFilter(sum, ex.start, filter, "")
+		if !matches {
+			if params.Since != nil && ex.version > *params.Since {
+				out.Unmatched = append(out.Unmatched, ex.id)
+			}
+			continue
+		}
+
+		matchedCount++
+		if !ex.pending {
+			completedDurations = append(completedDurations, sum.Duration)
+		}
+		if rateBuckets != nil {
+			ms := ex.start.UnixMilli()
+			if ms >= *params.RateFrom {
+				bucket := (ms / 1000) * 1000
+				b := rateBuckets[bucket]
+				if b == nil {
+					b = &MitmRateBucket{Time: bucket}
+					rateBuckets[bucket] = b
+				}
+				b.Requests++
+				if isFailedStatus(sum) {
+					b.Errors++
+				}
+			}
+		}
+
 		if params.Before != nil && ex.id >= *params.Before {
 			continue
 		}
 		if params.Since != nil && ex.version <= *params.Since {
 			continue
 		}
-		matchedCount++
 		if len(out.Exchanges) < limit {
-			out.Exchanges = append(out.Exchanges, ex.toSummary())
+			out.Exchanges = append(out.Exchanges, sum)
 			lastIncludedID = ex.id
 		} else {
 			hasMore = true
 		}
 	}
+
 	out.Matched = matchedCount
 	if hasMore && lastIncludedID > 0 {
 		next := lastIncludedID
 		out.Next = &next
 	}
+	if facets != nil {
+		out.Facets = facets
+	}
+	if rateBuckets != nil {
+		buckets := make([]MitmRateBucket, 0, len(rateBuckets))
+		for _, b := range rateBuckets {
+			buckets = append(buckets, *b)
+		}
+		sort.Slice(buckets, func(i, j int) bool { return buckets[i].Time < buckets[j].Time })
+		out.Rate = buckets
+	}
+	if len(completedDurations) > 0 {
+		sort.Slice(completedDurations, func(i, j int) bool { return completedDurations[i] < completedDurations[j] })
+		med := completedDurations[len(completedDurations)/2]
+		out.MedianDuration = &med
+	}
 	return out
+}
+
+func accumulateFacets(f *MitmFacets, sum MitmExchangeSummary, start time.Time, filter *MitmFilter) {
+	if matchesMitmFilter(sum, start, filter, "status") && sum.StatusClass != "" {
+		f.Status[sum.StatusClass]++
+	}
+	if matchesMitmFilter(sum, start, filter, "method") && sum.Method != "" {
+		f.Method[sum.Method]++
+	}
+	if matchesMitmFilter(sum, start, filter, "kind") && sum.Kind != "" {
+		f.Kind[sum.Kind]++
+	}
+	if matchesMitmFilter(sum, start, filter, "app") {
+		appName := ""
+		if sum.App != nil {
+			appName = sum.App.Process
+		}
+		f.App[appName]++
+	}
+}
+
+func matchesMitmFilter(sum MitmExchangeSummary, start time.Time, f *MitmFilter, ignoreDim string) bool {
+	if f == nil {
+		return true
+	}
+	if ignoreDim != "status" && len(f.Statuses) > 0 {
+		if !slices.Contains(f.Statuses, sum.StatusClass) {
+			return false
+		}
+	}
+	if ignoreDim != "method" && len(f.Methods) > 0 {
+		found := false
+		for _, m := range f.Methods {
+			if strings.EqualFold(m, sum.Method) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	if ignoreDim != "kind" && len(f.Kinds) > 0 {
+		if !slices.Contains(f.Kinds, sum.Kind) {
+			return false
+		}
+	}
+	if len(f.Hosts) > 0 {
+		h := strings.ToLower(stripHostPort(sum.Host))
+		found := false
+		for _, want := range f.Hosts {
+			if strings.EqualFold(stripHostPort(want), h) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	if ignoreDim != "app" && len(f.Apps) > 0 {
+		appName := ""
+		if sum.App != nil {
+			appName = sum.App.Process
+		}
+		if !slices.Contains(f.Apps, appName) {
+			return false
+		}
+	}
+	if f.Rewritten != nil && sum.Rewritten != *f.Rewritten {
+		return false
+	}
+	if f.SlowMs != nil && sum.Duration < *f.SlowMs {
+		return false
+	}
+	if f.From != nil && start.UnixMilli() < *f.From {
+		return false
+	}
+	if f.To != nil && start.UnixMilli() > *f.To {
+		return false
+	}
+	if q := strings.ToLower(strings.TrimSpace(f.Text)); q != "" {
+		appName := ""
+		if sum.App != nil {
+			appName = sum.App.Process
+		}
+		if !strings.Contains(strings.ToLower(sum.URL), q) &&
+			!strings.Contains(strings.ToLower(sum.Method), q) &&
+			!strings.Contains(strings.ToLower(sum.Error), q) &&
+			!strings.Contains(strings.ToLower(appName), q) {
+			return false
+		}
+	}
+	return true
+}
+
+func isFailedStatus(sum MitmExchangeSummary) bool {
+	return sum.StatusClass == "4xx" || sum.StatusClass == "5xx" || sum.StatusClass == "failed"
 }
 
 func (s *mitmCaptureStore) GetExchange(id int64) *MitmExchange {
@@ -720,12 +935,12 @@ func classifyMitmKind(contentType, path string) string {
 	}
 }
 
-func makeStoredBody(raw []byte, contentEncoding string, limit int) storedMitmBody {
+func makeStoredBody(raw []byte, alreadyTruncated bool, contentEncoding string, limit int) storedMitmBody {
 	if len(raw) == 0 {
-		return storedMitmBody{}
+		return storedMitmBody{truncated: alreadyTruncated}
 	}
 	decoded, leftoverEnc := decodeHTTPBody(raw, contentEncoding)
-	truncated := false
+	truncated := alreadyTruncated
 	if limit > 0 && len(decoded) > limit {
 		decoded = decoded[:limit]
 		truncated = true

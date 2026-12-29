@@ -156,8 +156,8 @@ func handleMitmGenerateCertificate() (*MitmCertificate, error) {
 	return managedMitm.ca.Generate()
 }
 
-func handleMitmValidate(params MitmRulesInput) map[string][]MitmValidateIssue {
-	return validateMitmRules(params)
+func handleMitmValidate(params MitmRulesInput) MitmValidateResult {
+	return validateMitmRulesWithViews(params)
 }
 
 func handleMitmIssueCertificate(params MitmIssueCertParams) (string, error) {
